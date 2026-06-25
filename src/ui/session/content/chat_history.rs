@@ -146,12 +146,12 @@ mod imp {
                 }
 
                 if imp.is_auto_scrolling.get() {
-                    if adj.value() + adj.page_size() >= adj.upper() {
+                    if adj.value() + adj.page_size() + 5.0 >= adj.upper() {
                         imp.is_auto_scrolling.set(false);
                         obj.set_sticky(true);
                     }
                 } else {
-                    obj.set_sticky(adj.value() + adj.page_size() >= adj.upper());
+                    obj.set_sticky(adj.value() + adj.page_size() + 5.0 >= adj.upper());
 
                     if adj.value() >= adj.page_size() * 2.0 && adj.upper() > adj.page_size() * 2.0 {
                         return;
@@ -410,6 +410,8 @@ impl ChatHistory {
             let handler = chat.connect_new_message(clone!(#[weak(rename_to = obj)] self, move |_, msg| {
                 if msg.is_outgoing() {
                     obj.imp().background.animate();
+                    obj.set_sticky(true);
+                    obj.scroll_down();
                 }
             }));
             imp.chat_handler.replace(Some(handler));
@@ -444,8 +446,11 @@ impl ChatHistory {
 
         imp.is_auto_scrolling.set(true);
 
-        imp.scrolled_window
-            .emit_by_name::<bool>("scroll-child", &[&gtk::ScrollType::End, &false]);
+        glib::idle_add_local_once(clone!(#[weak(rename_to = obj)] self, move || {
+            let imp = obj.imp();
+            let adj = imp.list_view.vadjustment().unwrap();
+            adj.set_value(adj.upper() - adj.page_size());
+        }));
     }
 
     pub(crate) fn view_messages(&self) {
