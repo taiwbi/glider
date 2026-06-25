@@ -9,13 +9,18 @@
     <file preprocess="xml-stripblanks">icons/scalable/actions/ghost-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/move-archived-chats-to-chat-list-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/all-chats-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/application-exit-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/avatar-map-marker-hull-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/emblem-ok-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/mail-attachment-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/map-marker-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/message-failed-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/message-pending-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/message-read-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/message-unread-left-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/message-unread-right-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/user-available-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/user-bookmarks-symbolic.svg</file>
 
     <file compressed="true">images/pattern.svg</file>
 
