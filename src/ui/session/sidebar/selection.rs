@@ -228,7 +228,9 @@ impl Selection {
             if old_position == gtk::INVALID_LIST_POSITION {
                 self.selection_changed(position, 1);
             } else if position == gtk::INVALID_LIST_POSITION {
-                self.selection_changed(old_position.min(self.n_items() - 1), 1);
+                if self.n_items() > 0 {
+                    self.selection_changed(old_position.min(self.n_items() - 1), 1);
+                }
             } else if position < old_position {
                 self.selection_changed(
                     position,
