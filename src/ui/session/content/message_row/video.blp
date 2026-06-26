@@ -4,23 +4,35 @@ using Adw 1;
 template $PaplMessageVideo : $PaplMessageBase {
   layout-manager: BinLayout {};
 
-  $PaplMessageBubble message_bubble {
-    styles ["media"]
+  Box {
+    orientation: vertical;
+    spacing: 2;
 
-    prefix: Overlay {
-      $PaplMessageMediaPicture picture {}
+    Label video_note_forward_label {
+      styles ["caption", "dim-label"]
+      ellipsize: end;
+      xalign: 0;
+      visible: false;
+    }
 
-      [overlay]
-      Label indicator {
-        halign: start;
-        valign: start;
+    $PaplMessageBubble message_bubble {
+      styles ["media"]
 
-        styles ["osd-indicator"]
-      }
+      prefix: Overlay {
+        $PaplMessageMediaPicture picture {}
 
-      GestureClick click {
-        button: 1;
-      }
-    };
+        [overlay]
+        Label indicator {
+          halign: start;
+          valign: start;
+
+          styles ["osd-indicator"]
+        }
+
+        GestureClick click {
+          button: 1;
+        }
+      };
+    }
   }
 }

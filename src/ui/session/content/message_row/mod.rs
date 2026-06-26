@@ -71,6 +71,9 @@ mod imp {
             klass.install_action("message-row.reply", None, move |widget, _, _| {
                 widget.reply()
             });
+            klass.install_action("message-row.forward", None, move |widget, _, _| {
+                widget.forward()
+            });
             klass.install_action("message-row.edit", None, move |widget, _, _| widget.edit());
             klass.install_action("message-row.revoke-delete", None, move |widget, _, _| {
                 widget.show_delete_dialog(true)
@@ -153,6 +156,13 @@ impl Row {
     fn reply(&self) {
         if let Ok(message) = self.message().downcast::<model::Message>() {
             self.activate_action("chat-history.reply", Some(&message.id().to_variant()))
+                .unwrap();
+        }
+    }
+
+    fn forward(&self) {
+        if let Ok(message) = self.message().downcast::<model::Message>() {
+            self.activate_action("chat-history.forward", Some(&message.id().to_variant()))
                 .unwrap();
         }
     }
@@ -292,6 +302,14 @@ impl Row {
         }
     }
 
+    fn can_forward_message(&self) -> bool {
+        if let Some(message) = self.message().downcast_ref::<model::Message>() {
+            message.can_be_forwarded()
+        } else {
+            false
+        }
+    }
+
     fn can_edit_message(&self) -> bool {
         if let Some(message) = self.message().downcast_ref::<model::Message>() {
             let is_text_message = matches!(
@@ -310,6 +328,7 @@ impl Row {
 
     fn update_actions(&self) {
         self.action_set_enabled("message-row.reply", self.can_reply_to_message());
+        self.action_set_enabled("message-row.forward", self.can_forward_message());
         self.action_set_enabled("message-row.edit", self.can_edit_message());
 
         if let Some(message) = self.message().downcast_ref::<model::Message>() {

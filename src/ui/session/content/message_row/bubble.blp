@@ -10,6 +10,14 @@ template $PaplMessageBubble {
       Box {
         orientation: vertical;
 
+        Label forward_label {
+          styles ["caption", "dim-label"]
+          ellipsize: end;
+          xalign: 0;
+          margin-bottom: 4;
+          visible: false;
+        }
+
         Label sender_label {
           styles ["caption-heading"]
 

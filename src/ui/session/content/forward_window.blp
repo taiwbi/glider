@@ -1,0 +1,78 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplForwardWindow : Adw.Window {
+  default-width: 420;
+  default-height: 600;
+  modal: true;
+  title: _("Forward Message");
+
+  content: Adw.ToolbarView {
+    [top]
+    HeaderBar {}
+
+    Box {
+      orientation: vertical;
+
+      ScrolledWindow {
+        hexpand: true;
+        vexpand: true;
+        hscrollbar-policy: never;
+
+        Adw.Clamp {
+          maximum-size: 600;
+
+          ListView list_view {
+            margin-top: 12;
+            margin-bottom: 12;
+            margin-start: 12;
+            margin-end: 12;
+            styles ["boxed-list", "forward-listview"]
+            single-click-activate: true;
+          }
+        }
+      }
+    }
+
+    [bottom]
+    Revealer options_revealer {
+      transition-type: slide_up;
+      reveal-child: false;
+
+      Adw.Clamp {
+        maximum-size: 600;
+
+        Box {
+          orientation: vertical;
+          spacing: 18;
+          margin-top: 12;
+          margin-bottom: 18;
+          margin-start: 12;
+          margin-end: 12;
+
+          Adw.PreferencesGroup {
+            Adw.ActionRow hide_sender_row {
+              title: _("Hide sender's name");
+              activatable-widget: hide_sender_switch;
+              [suffix]
+              Switch hide_sender_switch { valign: center; }
+            }
+
+            Adw.ActionRow remove_caption_row {
+              title: _("Remove caption");
+              activatable-widget: remove_caption_switch;
+              [suffix]
+              Switch remove_caption_switch { valign: center; }
+            }
+          }
+
+          Button forward_button {
+            label: _("Forward");
+            styles ["suggested-action", "pill"]
+            action-name: "forward-window.forward";
+          }
+        }
+      }
+    }
+  };
+}

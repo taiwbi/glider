@@ -527,7 +527,9 @@ splitbutton.small-pill:dir(ltr) > menubutton > button {
   border-bottom-right-radius: 18px;
 }
 
-messagebubble.video-note {
+messagebubble.video-note,
+.fallback messagebubble.video-note,
+messagebubble.outgoing.video-note {
   background: transparent;
   box-shadow: none;
   border-radius: 9999px;
@@ -544,4 +546,20 @@ messagebubble.video-note mediapicture {
   max-width: 240px;
   max-height: 240px;
   margin: 0;
+}
+
+messagebubble.media:not(.video-note).with-forward mediapicture,
+messagebubble.location.with-forward map,
+messagebubble.venue.with-forward map {
+  border-top-right-radius: 0;
+  border-top-left-radius: 0;
+  margin-top: 3px;
+}
+
+.forward-listview.boxed-list {
+  background: transparent;
+}
+
+.forward-listview.boxed-list > row {
+  border-radius: 12px;
 }

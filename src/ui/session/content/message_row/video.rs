@@ -3,6 +3,7 @@ use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use glib::clone;
+use gettextrs::gettext;
 use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
@@ -10,6 +11,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
+use crate::expressions;
 use crate::model;
 use crate::ui;
 use crate::ui::MessageBaseExt;
@@ -25,6 +27,9 @@ mod imp {
         pub(super) message: glib::WeakRef<model::Message>,
         pub(super) is_animation: Cell<bool>,
         pub(super) downloaded_path: RefCell<Option<String>>,
+        pub(super) forward_binding: RefCell<Option<gtk::ExpressionWatch>>,
+        #[template_child]
+        pub(super) video_note_forward_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
         #[template_child]
@@ -120,6 +125,8 @@ impl ui::MessageBaseExt for MessageVideo {
             }));
         imp.handler_id.replace(Some(handler_id));
 
+        self.update_video_note_forward_label(message);
+
         self.update_content(message.content().0, &message.chat_().session_());
 
         imp.message.set(Some(message));
@@ -128,6 +135,62 @@ impl ui::MessageBaseExt for MessageVideo {
 }
 
 impl MessageVideo {
+    fn update_video_note_forward_label(&self, message: &model::Message) {
+        let imp = self.imp();
+
+        if let Some(binding) = imp.forward_binding.take() {
+            binding.unwatch();
+        }
+
+        let is_video_note = matches!(
+            message.content().0,
+            tdlib::enums::MessageContent::MessageVideoNote(_)
+        );
+
+        if !is_video_note {
+            imp.video_note_forward_label.set_visible(false);
+            return;
+        }
+
+        if let Some(forward_info) = message.forward_info() {
+            imp.video_note_forward_label.set_visible(true);
+
+            let bind_forward = |label: &gtk::Label, expr: gtk::Expression, binding_cell: &RefCell<Option<gtk::ExpressionWatch>>| {
+                let fmt = gtk::ClosureExpression::new::<String>(
+                    [&expr],
+                    gtk::glib::closure!(|_: Option<glib::Object>, name: String| -> String {
+                        gettext("Forwarded from {}").replace("{}", &name)
+                    }),
+                );
+                let binding = fmt.bind(label, "label", glib::Object::NONE);
+                binding_cell.replace(Some(binding));
+            };
+
+            match forward_info.origin() {
+                model::MessageForwardOrigin::User(user) => {
+                    let expr = expressions::user_display_name(
+                        &gtk::ConstantExpression::new(&user).upcast(),
+                    );
+                    bind_forward(&imp.video_note_forward_label, expr, &imp.forward_binding);
+                }
+                model::MessageForwardOrigin::Chat { chat, .. }
+                | model::MessageForwardOrigin::Channel { chat, .. } => {
+                    let expr = expressions::chat_display_name(
+                        &gtk::ConstantExpression::new(&chat).upcast(),
+                    );
+                    bind_forward(&imp.video_note_forward_label, expr, &imp.forward_binding);
+                }
+                model::MessageForwardOrigin::HiddenUser { sender_name }
+                | model::MessageForwardOrigin::MessageImport { sender_name } => {
+                    imp.video_note_forward_label
+                        .set_label(&gettext("Forwarded from {}").replace("{}", &sender_name));
+                }
+            }
+        } else {
+            imp.video_note_forward_label.set_visible(false);
+        }
+    }
+
     fn update_content(
         &self,
         content: tdlib::enums::MessageContent,

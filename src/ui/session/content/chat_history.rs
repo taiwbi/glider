@@ -78,6 +78,19 @@ mod imp {
                 },
             );
             klass.install_action(
+                "chat-history.forward",
+                Some(glib::VariantTy::INT64),
+                move |widget, _, variant| {
+                    let message_id = variant.and_then(|v| v.get()).unwrap();
+                    if let Some(chat) = widget.chat() {
+                        if let Some(message) = chat.message(message_id) {
+                            let parent = widget.root().and_downcast::<gtk::Window>().unwrap();
+                            ui::ForwardWindow::new(&parent, &chat.session_(), &message).present();
+                        }
+                    }
+                },
+            );
+            klass.install_action(
                 "chat-history.edit",
                 Some(glib::VariantTy::INT64),
                 move |widget, _, variant| {

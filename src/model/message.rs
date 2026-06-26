@@ -61,6 +61,8 @@ mod imp {
         #[property(get, set, construct_only)]
         pub(super) is_outgoing: OnceCell<bool>,
         #[property(get, set, construct_only)]
+        pub(super) can_be_forwarded: OnceCell<bool>,
+        #[property(get, set, construct_only)]
         pub(super) can_be_edited: OnceCell<bool>,
         #[property(get, set, construct_only)]
         pub(super) can_be_deleted_only_for_self: OnceCell<bool>,
@@ -117,6 +119,7 @@ impl Message {
                 model::MessageSender::new(&chat.session_(), &td_message.sender_id),
             )
             .property("is-outgoing", td_message.is_outgoing)
+            .property("can-be-forwarded", td_message.can_be_forwarded)
             .property("can-be-edited", td_message.can_be_edited)
             .property(
                 "can-be-deleted-only-for-self",

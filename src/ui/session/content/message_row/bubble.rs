@@ -9,9 +9,11 @@ use gtk::glib;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
+use crate::expressions;
 use crate::model;
 use crate::ui;
 use crate::utils;
+use gettextrs::gettext;
 
 const MAX_WIDTH: i32 = 400;
 const SENDER_COLOR_CLASSES: &[&str] = &[
@@ -32,10 +34,13 @@ mod imp {
     pub(crate) struct MessageBubble {
         pub(super) sender_color_class: RefCell<Option<String>>,
         pub(super) sender_binding: RefCell<Option<gtk::ExpressionWatch>>,
+        pub(super) forward_binding: RefCell<Option<gtk::ExpressionWatch>>,
         #[template_child]
         pub(super) box_: TemplateChild<gtk::Box>,
         #[template_child]
         pub(super) overlay: TemplateChild<gtk::Overlay>,
+        #[template_child]
+        pub(super) forward_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) sender_label: TemplateChild<gtk::Label>,
         #[template_child]
@@ -153,6 +158,52 @@ impl MessageBubble {
 
         if let Some(binding) = imp.sender_binding.take() {
             binding.unwatch();
+        }
+
+        if let Some(binding) = imp.forward_binding.take() {
+            binding.unwatch();
+        }
+
+        // For video notes, the forward label lives outside the bubble to avoid
+        // stretching its circular clip. It is rendered by MessageVideo directly.
+        let is_video_note = matches!(
+            message.content().0,
+            tdlib::enums::MessageContent::MessageVideoNote(_)
+        );
+
+        if let Some(forward_info) = message.forward_info().filter(|_| !is_video_note) {
+            imp.forward_label.set_visible(true);
+
+            let bind_forward = |expr: gtk::Expression| {
+                let formatted_expr = gtk::ClosureExpression::new::<String>(
+                    [&expr],
+                    gtk::glib::closure!(|_: Option<glib::Object>, name: String| -> String {
+                        gettext("Forwarded from {}").replace("{}", &name)
+                    }),
+                );
+                let binding = formatted_expr.bind(&*imp.forward_label, "label", glib::Object::NONE);
+                imp.forward_binding.replace(Some(binding));
+            };
+
+            match forward_info.origin() {
+                model::MessageForwardOrigin::User(user) => {
+                    let expr = expressions::user_display_name(&gtk::ConstantExpression::new(&user).upcast());
+                    bind_forward(expr);
+                }
+                model::MessageForwardOrigin::Chat { chat, .. }
+                | model::MessageForwardOrigin::Channel { chat, .. } => {
+                    let expr = expressions::chat_display_name(&gtk::ConstantExpression::new(&chat).upcast());
+                    bind_forward(expr);
+                }
+                model::MessageForwardOrigin::HiddenUser { sender_name }
+                | model::MessageForwardOrigin::MessageImport { sender_name } => {
+                    imp.forward_label.set_label(&gettext("Forwarded from {}").replace("{}", &sender_name));
+                }
+            }
+            self.add_css_class("with-forward");
+        } else {
+            imp.forward_label.set_visible(false);
+            self.remove_css_class("with-forward");
         }
 
         let show_sender = if force_hide_sender {
