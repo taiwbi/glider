@@ -5,6 +5,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gettextrs::gettext;
 use gtk::glib;
+use gtk::prelude::*;
 
 use crate::model;
 use crate::strings;
@@ -25,6 +26,10 @@ mod imp {
         const NAME: &'static str = "PaplChatHistoryRow";
         type Type = super::ChatHistoryRow;
         type ParentType = adw::Bin;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.set_css_name("chathistoryrow");
+        }
     }
 
     impl ObjectImpl for ChatHistoryRow {
@@ -60,6 +65,9 @@ mod imp {
         fn map(&self) {
             self.parent_map();
             self.perform_history_action(ui::ChatHistory::add_to_viewed_message_ids);
+
+            let chat_history = utils::ancestor::<_, ui::ChatHistory>(&*self.obj());
+            chat_history.check_and_highlight(&self.obj());
         }
 
         fn unmap(&self) {
@@ -192,5 +200,45 @@ impl ChatHistoryRow {
             self.set_child(Some(&child));
             child
         }
+    }
+
+    pub(crate) fn highlight(&self) {
+        self.center_in_scrolled_window();
+        self.add_css_class("highlight");
+
+        glib::timeout_add_seconds_local_once(
+            2,
+            glib::clone!(#[weak(rename_to = row)] self, move || {
+                row.remove_css_class("highlight");
+            }),
+        );
+    }
+
+    fn center_in_scrolled_window(&self) {
+        let Some(scrolled) = self
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok())
+        else {
+            return;
+        };
+
+        let adj = scrolled.vadjustment();
+        let viewport_height = scrolled.height() as f64;
+        let row_height = self.height() as f64;
+
+        // Translate the row's top-left corner into the scrolled window's coordinate space.
+        let (_, row_y) = self
+            .translate_coordinates(&scrolled, 0.0, 0.0)
+            .unwrap_or((0.0, 0.0));
+
+        // Current scroll value accounts for the fact that translate_coordinates already
+        // returns coordinates relative to the visible viewport origin.
+        let current_value = adj.value();
+        let absolute_y = current_value + row_y;
+
+        // Target: row centre sits at viewport centre.
+        let desired = absolute_y - (viewport_height / 2.0) + (row_height / 2.0);
+        let clamped = desired.max(adj.lower()).min(adj.upper() - adj.page_size());
+        adj.set_value(clamped);
     }
 }

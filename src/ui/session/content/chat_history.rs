@@ -33,6 +33,7 @@ mod imp {
         pub(super) sticky: Cell<bool>,
         pub(super) viewed_message_ids: RefCell<HashSet<i64>>,
         pub(super) viewed_message_ids_changed: Cell<bool>,
+        pub(super) target_highlight_message_id: RefCell<Option<i64>>,
         #[template_child]
         pub(super) window_title: TemplateChild<adw::WindowTitle>,
         #[template_child]
@@ -66,6 +67,14 @@ mod imp {
                 move |widget, _, variant| {
                     let message_id = variant.and_then(|v| v.get()).unwrap();
                     widget.imp().chat_action_bar.reply_to_message_id(message_id);
+                },
+            );
+            klass.install_action(
+                "chat-history.scroll-to-message",
+                Some(glib::VariantTy::INT64),
+                move |widget, _, variant| {
+                    let message_id = variant.and_then(|v| v.get()).unwrap();
+                    widget.scroll_to_message(message_id);
                 },
             );
             klass.install_action(
@@ -472,6 +481,171 @@ impl ChatHistory {
             });
         }
     }
+
+    pub(crate) fn scroll_to_message(&self, message_id: i64) {
+        let obj = self.clone();
+        utils::spawn(async move {
+            obj.scroll_to_message_inner(message_id).await;
+        });
+    }
+
+    async fn scroll_to_message_inner(&self, target_message_id: i64) {
+        let imp = self.imp();
+        imp.target_highlight_message_id.replace(Some(target_message_id));
+
+        for _ in 0..15 {
+            let model = match imp.model.borrow().clone() {
+                Some(model) => model,
+                None => return,
+            };
+
+            let n_items = model.n_items();
+            let mut found_position = None;
+            for i in 0..n_items {
+                if let Some(item_obj) = model.item(i) {
+                    if let Ok(item) = item_obj.downcast::<model::ChatHistoryItem>() {
+                        if let Some(msg) = item.message() {
+                            if msg.id() == target_message_id {
+                                found_position = Some(i);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(_pos) = found_position {
+                let actual_model = match imp.list_view.model() {
+                    Some(m) => m,
+                    None => return,
+                };
+
+                let mut found_actual_index = None;
+                for i in 0..actual_model.n_items() {
+                    if let Some(item_obj) = actual_model.item(i) {
+                        if let Ok(item) = item_obj.downcast::<model::ChatHistoryItem>() {
+                            if let Some(msg) = item.message() {
+                                if msg.id() == target_message_id {
+                                    found_actual_index = Some(i);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Some(i) = found_actual_index {
+                    self.set_sticky(false);
+
+                    let scroll_info = gtk::ScrollInfo::new();
+                    scroll_info.set_enable_vertical(true);
+                    imp.list_view.scroll_to(i, gtk::ListScrollFlags::empty(), Some(scroll_info));
+
+                    if let Some(row) = self.find_row_by_message_id(target_message_id) {
+                        row.highlight();
+                        imp.target_highlight_message_id.replace(None);
+                    } else {
+                        glib::timeout_add_local_once(
+                            std::time::Duration::from_millis(150),
+                            clone!(#[weak(rename_to = chat_history)] self, move || {
+                                if let Some(row) = chat_history.find_row_by_message_id(target_message_id) {
+                                    row.highlight();
+                                    chat_history.imp().target_highlight_message_id.replace(None);
+                                }
+                            }),
+                        );
+                    }
+                }
+                return;
+            }
+
+            // Target not found in current model. Check if it's older than the oldest loaded message.
+            let mut oldest_message_id = None;
+            for i in (0..n_items).rev() {
+                if let Some(item_obj) = model.item(i) {
+                    if let Ok(item) = item_obj.downcast::<model::ChatHistoryItem>() {
+                        if let Some(msg) = item.message() {
+                            oldest_message_id = Some(msg.id());
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if let Some(oldest_id) = oldest_message_id {
+                if target_message_id < oldest_id {
+                    // Try to load older messages
+                    imp.is_loading_messages.set(true);
+                    let load_result = model.load_older_messages(20).await;
+                    imp.is_loading_messages.set(false);
+
+                    match load_result {
+                        Ok(can_load_more) => {
+                            if !can_load_more {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                } else {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn check_and_highlight(&self, row: &ui::ChatHistoryRow) {
+        let Some(target_id) = *self.imp().target_highlight_message_id.borrow() else {
+            return;
+        };
+
+        if let Some(item) = row.item() {
+            if let Some(history_item) = item.downcast_ref::<model::ChatHistoryItem>() {
+                if let Some(msg) = history_item.message() {
+                    if msg.id() == target_id {
+                        self.imp().target_highlight_message_id.replace(None);
+                        row.highlight();
+                    }
+                }
+            }
+        }
+    }
+
+    fn find_row_by_message_id(&self, target_message_id: i64) -> Option<ui::ChatHistoryRow> {
+        let mut next_child = self.imp().list_view.first_child();
+        while let Some(child) = next_child {
+            next_child = child.next_sibling();
+            if let Some(row) = find_row_in_widget(&child, target_message_id) {
+                return Some(row);
+            }
+        }
+        None
+    }
+}
+
+fn find_row_in_widget(widget: &gtk::Widget, target_message_id: i64) -> Option<ui::ChatHistoryRow> {
+    if let Ok(row) = widget.clone().downcast::<ui::ChatHistoryRow>() {
+        if let Some(item) = row.item() {
+            if let Some(history_item) = item.downcast_ref::<model::ChatHistoryItem>() {
+                if let Some(msg) = history_item.message() {
+                    if msg.id() == target_message_id {
+                        return Some(row);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut next_child = widget.first_child();
+    while let Some(child) = next_child {
+        if let Some(row) = find_row_in_widget(&child, target_message_id) {
+            return Some(row);
+        }
+        next_child = child.next_sibling();
+    }
+    None
 }
 
 fn perform_chat_action<F, Fut>(chat: &model::Chat, op: F)

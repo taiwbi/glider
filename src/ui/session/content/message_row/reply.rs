@@ -35,6 +35,8 @@ mod imp {
         pub(super) sender_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) message_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) click: TemplateChild<gtk::GestureClick>,
     }
 
     #[glib::object_subclass]
@@ -72,6 +74,10 @@ mod imp {
             let obj = self.obj();
             utils::spawn(clone!(#[weak] obj, async move {
                 obj.load_replied_message().await;
+            }));
+
+            self.click.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
+                obj.on_click();
             }));
         }
 
@@ -175,5 +181,19 @@ impl MessageReply {
 
         let caption = strings::message_content(replied_message.clone().as_ref());
         imp.message_label.set_label(&caption);
+    }
+
+    fn on_click(&self) {
+        if let Some(message) = self.message() {
+            if let Some(reply_to) = message.reply_to() {
+                if let tdlib::enums::MessageReplyTo::Message(reply_to_msg) = reply_to.0 {
+                    let target_message_id = reply_to_msg.message_id;
+                    let _ = self.activate_action(
+                        "chat-history.scroll-to-message",
+                        Some(&target_message_id.to_variant()),
+                    );
+                }
+            }
+        }
     }
 }
