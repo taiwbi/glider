@@ -24,6 +24,7 @@ pub(crate) use self::content::ChatInfoWindow;
 pub(crate) use self::content::Content;
 pub(crate) use self::content::EventRow;
 pub(crate) use self::content::ForwardWindow;
+pub(crate) use self::content::PinnedMessagesWindow;
 pub(crate) use self::content::MediaPicture;
 pub(crate) use self::content::MessageBase;
 pub(crate) use self::content::MessageBaseExt;

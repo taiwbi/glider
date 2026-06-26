@@ -56,6 +56,7 @@ mod imp {
         pub(super) message: RefCell<Option<glib::Object>>,
         pub(super) content: RefCell<Option<gtk::Widget>>,
         pub(super) avatar: RefCell<Option<ui::Avatar>>,
+        pub(super) message_handler: RefCell<Option<glib::SignalHandlerId>>,
     }
 
     #[glib::object_subclass]
@@ -80,6 +81,12 @@ mod imp {
             });
             klass.install_action("message-row.delete", None, move |widget, _, _| {
                 widget.show_delete_dialog(false)
+            });
+            klass.install_action("message-row.pin", None, move |widget, _, _| {
+                widget.pin()
+            });
+            klass.install_action("message-row.unpin", None, move |widget, _, _| {
+                widget.unpin()
             });
         }
 
@@ -117,6 +124,13 @@ mod imp {
         }
 
         fn dispose(&self) {
+            let obj = self.obj();
+            if let Some(old_message) = self.message.borrow().as_ref() {
+                if let Some(handler) = self.message_handler.replace(None) {
+                    old_message.disconnect(handler);
+                }
+            }
+
             if let Some(avatar) = self.avatar.borrow().as_ref() {
                 avatar.unparent();
             }
@@ -174,6 +188,26 @@ impl Row {
         }
     }
 
+    fn pin(&self) {
+        if let Ok(message) = self.message().downcast::<model::Message>() {
+            utils::spawn(async move {
+                if let Err(e) = message.pin(false, false).await {
+                    log::warn!("Error pinning message: {:?}", e);
+                }
+            });
+        }
+    }
+
+    fn unpin(&self) {
+        if let Ok(message) = self.message().downcast::<model::Message>() {
+            utils::spawn(async move {
+                if let Err(e) = message.unpin().await {
+                    log::warn!("Error unpinning message: {:?}", e);
+                }
+            });
+        }
+    }
+
     fn show_delete_dialog(&self, revoke: bool) {
         let window: gtk::Window = self.root().and_then(|root| root.downcast().ok()).unwrap();
 
@@ -220,7 +254,17 @@ impl Row {
             return;
         }
 
+        if let Some(old_message) = imp.message.borrow().as_ref() {
+            if let Some(handler) = imp.message_handler.replace(None) {
+                old_message.disconnect(handler);
+            }
+        }
+
         if let Some(message) = message.downcast_ref::<model::Message>() {
+            let handler = message.connect_is_pinned_notify(clone!(#[weak(rename_to = obj)] self, move |_| {
+                obj.update_actions();
+            }));
+            imp.message_handler.replace(Some(handler));
             let show_avatar = if message.is_outgoing() {
                 false
             } else if message.chat_().is_own_chat() {
@@ -337,9 +381,13 @@ impl Row {
                 "message-row.revoke-delete",
                 message.can_be_deleted_for_all_users(),
             );
+            self.action_set_enabled("message-row.pin", message.can_be_pinned() && !message.is_pinned());
+            self.action_set_enabled("message-row.unpin", message.can_be_pinned() && message.is_pinned());
         } else {
             self.action_set_enabled("message-row.delete", false);
             self.action_set_enabled("message-row.revoke-delete", false);
+            self.action_set_enabled("message-row.pin", false);
+            self.action_set_enabled("message-row.unpin", false);
         }
     }
 

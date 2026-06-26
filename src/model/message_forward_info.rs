@@ -83,21 +83,26 @@ impl MessageForwardInfo {
 
         let origin = match forward_info.origin {
             User(data) => MessageForwardOrigin::User(chat.session_().user(data.sender_user_id)),
-            Chat(data) => MessageForwardOrigin::Chat {
-                // author_signature: data.author_signature,
-                chat: chat.session_().chat(data.sender_chat_id),
-            },
+            Chat(data) => {
+                if let Some(chat) = chat.session_().try_chat(data.sender_chat_id) {
+                    MessageForwardOrigin::Chat {
+                        chat,
+                    }
+                } else {
+                    MessageForwardOrigin::HiddenUser {
+                        sender_name: "Unknown Chat".to_string(),
+                    }
+                }
+            }
             Channel(data) => {
-                let chat = chat.session_().chat(data.chat_id);
-                // let message = {
-                //     let weak = glib::WeakRef::new();
-                //     weak.set(chat.history().message_by_id(data.message_id).as_ref());
-                //     weak
-                // };
-                MessageForwardOrigin::Channel {
-                    // author_signature: data.author_signature,
-                    chat,
-                    // message,
+                if let Some(chat) = chat.session_().try_chat(data.chat_id) {
+                    MessageForwardOrigin::Channel {
+                        chat,
+                    }
+                } else {
+                    MessageForwardOrigin::HiddenUser {
+                        sender_name: "Unknown Channel".to_string(),
+                    }
                 }
             }
             HiddenUser(data) => MessageForwardOrigin::HiddenUser {

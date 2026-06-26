@@ -82,6 +82,10 @@ mod imp {
         pub(super) content: RefCell<model::BoxedMessageContent>,
         #[property(get)]
         pub(super) is_edited: Cell<bool>,
+        #[property(get, set, construct_only)]
+        pub(super) can_be_pinned: OnceCell<bool>,
+        #[property(get)]
+        pub(super) is_pinned: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -111,6 +115,41 @@ glib::wrapper! {
 
 impl Message {
     pub(crate) fn new(chat: &model::Chat, td_message: tdlib::types::Message) -> Self {
+        let can_be_pinned = match chat.chat_type() {
+            model::ChatType::Private(_) | model::ChatType::Secret(_) => true,
+            model::ChatType::BasicGroup(basic_group) => {
+                let status = &basic_group.status().0;
+                match status {
+                    tdlib::enums::ChatMemberStatus::Creator(_) => true,
+                    tdlib::enums::ChatMemberStatus::Administrator(admin) => {
+                        admin.rights.can_pin_messages
+                    }
+                    _ => chat.permissions().0.can_pin_messages,
+                }
+            }
+            model::ChatType::Supergroup(supergroup) => {
+                let status = &supergroup.status().0;
+                let is_channel = supergroup.is_channel();
+                match status {
+                    tdlib::enums::ChatMemberStatus::Creator(_) => true,
+                    tdlib::enums::ChatMemberStatus::Administrator(admin) => {
+                        if is_channel {
+                            admin.rights.can_edit_messages
+                        } else {
+                            admin.rights.can_pin_messages
+                        }
+                    }
+                    _ => {
+                        if is_channel {
+                            false
+                        } else {
+                            chat.permissions().0.can_pin_messages
+                        }
+                    }
+                }
+            }
+        };
+
         let obj: Self = glib::Object::builder()
             .property("chat", chat)
             .property("id", td_message.id)
@@ -150,6 +189,7 @@ impl Message {
                 "reply-to",
                 td_message.reply_to.map(model::BoxedMessageReplyTo),
             )
+            .property("can-be-pinned", can_be_pinned)
             .build();
 
         let imp = obj.imp();
@@ -157,6 +197,7 @@ impl Message {
         imp.content
             .replace(model::BoxedMessageContent(td_message.content));
         imp.is_edited.set(td_message.edit_date > 0);
+        imp.is_pinned.set(td_message.is_pinned);
 
         obj
     }
@@ -238,9 +279,43 @@ impl Message {
                         gtk::ConstantExpression::new(sender_name).upcast()
                     }
                 })
-                .unwrap_or_else(|| self.sender_display_name_expression())
+                .unwrap_or_else(|| self.sender_name_expression())
         } else {
             self.sender_name_expression()
         }
+    }
+
+    pub(crate) fn set_is_pinned(&self, is_pinned: bool) {
+        if self.is_pinned() == is_pinned {
+            return;
+        }
+        self.imp().is_pinned.set(is_pinned);
+        self.notify_is_pinned();
+    }
+
+    pub(crate) async fn pin(
+        &self,
+        disable_notification: bool,
+        only_for_self: bool,
+    ) -> Result<(), tdlib::types::Error> {
+        let chat = self.chat_();
+        tdlib::functions::pin_chat_message(
+            chat.id(),
+            self.id(),
+            disable_notification,
+            only_for_self,
+            chat.session_().client_().id(),
+        )
+        .await
+    }
+
+    pub(crate) async fn unpin(&self) -> Result<(), tdlib::types::Error> {
+        let chat = self.chat_();
+        tdlib::functions::unpin_chat_message(
+            chat.id(),
+            self.id(),
+            chat.session_().client_().id(),
+        )
+        .await
     }
 }

@@ -109,15 +109,19 @@ impl MessageReply {
         match message.reply_to().unwrap().0 {
             tdlib::enums::MessageReplyTo::Message(reply_to) => {
                 let chat = if reply_to.chat_id != 0 {
-                    message.chat_().session_().chat(reply_to.chat_id)
+                    message.chat_().session_().try_chat(reply_to.chat_id)
                 } else {
-                    message.chat_()
+                    Some(message.chat_())
                 };
 
-                match chat.fetch_message(reply_to.message_id).await {
-                    Ok(message) => self.update_from_message(&message, is_outgoing),
-                    Err(_) => imp.message_label.set_label("Deleted message"),
-                };
+                if let Some(chat) = chat {
+                    match chat.fetch_message(reply_to.message_id).await {
+                        Ok(message) => self.update_from_message(&message, is_outgoing),
+                        Err(_) => imp.message_label.set_label("Deleted message"),
+                    };
+                } else {
+                    imp.message_label.set_label("Message from unknown chat");
+                }
             }
             tdlib::enums::MessageReplyTo::Story(_) => {
                 // TODO: Implement story replies

@@ -110,6 +110,8 @@ mod imp {
         pub(super) actions: OnceCell<model::ChatActionList>,
         #[property(get)]
         pub(super) permissions: RefCell<model::BoxedChatPermissions>,
+        #[property(get)]
+        pub(super) pinned_message_id: Cell<MessageId>,
     }
 
     #[glib::object_subclass]
@@ -195,11 +197,23 @@ impl Chat {
         imp.permissions
             .replace(model::BoxedChatPermissions(td_chat.permissions));
 
+        let client_id = session.client_().id();
+        glib::spawn_future_local(glib::clone!(#[weak] obj, async move {
+            let chat_id = obj.id();
+            if let Ok(message) = tdlib::functions::get_chat_pinned_message(chat_id, client_id).await {
+                let msg_id = match message {
+                    tdlib::enums::Message::Message(m) => m.id,
+                };
+                obj.set_pinned_message_id(msg_id);
+            }
+        }));
+
         obj
     }
 
     pub(crate) fn handle_update(&self, update: tdlib::enums::Update) {
         use tdlib::enums::Update::*;
+        use std::option::Option;
 
         let imp = self.imp();
 
@@ -227,6 +241,21 @@ impl Chat {
             }
             ChatPermissions(update) => {
                 self.set_permissions(model::BoxedChatPermissions(update.permissions))
+            }
+            MessageIsPinned(update) => {
+                let client_id = self.session_().client_().id();
+                glib::spawn_future_local(glib::clone!(#[weak(rename_to = obj)] self, async move {
+                    let chat_id = obj.id();
+                    let pinned_msg_id = match tdlib::functions::get_chat_pinned_message(chat_id, client_id).await {
+                        Ok(message) => {
+                            match message {
+                                tdlib::enums::Message::Message(m) => m.id,
+                            }
+                        }
+                        Err(_) => 0,
+                    };
+                    obj.set_pinned_message_id(pinned_msg_id);
+                }));
             }
             ChatPhoto(update) => self.set_avatar(update.photo.map(Into::into)),
             ChatReadInbox(update) => self.set_unread_count(update.unread_count),
@@ -513,5 +542,46 @@ impl Chat {
             self.session_().client_().id(),
         )
         .await
+    }
+
+    fn set_pinned_message_id(&self, id: MessageId) {
+        if self.pinned_message_id() == id {
+            return;
+        }
+        self.imp().pinned_message_id.set(id);
+        self.notify_pinned_message_id();
+    }
+
+    pub(crate) async fn get_pinned_messages(
+        &self,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        let client_id = self.session_().client_().id();
+        let result = tdlib::functions::search_chat_messages(
+            self.id(),
+            "".to_owned(),
+            None,
+            0,
+            0,
+            100,
+            Some(tdlib::enums::SearchMessagesFilter::Pinned),
+            0,
+            client_id,
+        )
+        .await;
+
+        let tdlib::enums::FoundChatMessages::FoundChatMessages(data) = result?;
+
+        let mut messages = self.imp().messages.borrow_mut();
+        let loaded_messages: Vec<model::Message> = data
+            .messages
+            .into_iter()
+            .map(|m| model::Message::new(self, m))
+            .collect();
+
+        for message in &loaded_messages {
+            messages.insert(message.id(), message.clone());
+        }
+
+        Ok(loaded_messages)
     }
 }

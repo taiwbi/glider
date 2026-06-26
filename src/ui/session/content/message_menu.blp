@@ -37,6 +37,18 @@ menu model {
       action: "message-row.open";
       hidden-when: "action-disabled";
     }
+
+    item {
+      label: _("_Pin");
+      action: "message-row.pin";
+      hidden-when: "action-disabled";
+    }
+
+    item {
+      label: _("Un_pin");
+      action: "message-row.unpin";
+      hidden-when: "action-disabled";
+    }
   }
 }
 

@@ -38,6 +38,7 @@ pub(crate) use self::session::ContactsWindow;
 pub(crate) use self::session::Content;
 pub(crate) use self::session::EventRow;
 pub(crate) use self::session::ForwardWindow;
+pub(crate) use self::session::PinnedMessagesWindow;
 pub(crate) use self::session::MediaPicture;
 pub(crate) use self::session::MessageBase;
 pub(crate) use self::session::MessageBaseExt;
@@ -96,6 +97,7 @@ pub(crate) fn init() {
     Content::static_type();
     EventRow::static_type();
     ForwardWindow::static_type();
+    PinnedMessagesWindow::static_type();
     IconMapMarker::static_type();
     Login::static_type();
     LoginCode::static_type();

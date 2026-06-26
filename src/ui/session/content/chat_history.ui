@@ -5,23 +5,112 @@
     <child>
       <object class="AdwToolbarView">
         <child type="top">
-          <object class="GtkOverlay">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
             <child>
-              <object class="AdwHeaderBar">
-                <child type="title">
-                  <object class="AdwWindowTitle" id="window_title"/>
+              <object class="GtkOverlay">
+                <child>
+                  <object class="AdwHeaderBar">
+                    <child type="title">
+                      <object class="AdwWindowTitle" id="window_title"/>
+                    </child>
+                    <child type="end">
+                      <object class="GtkMenuButton">
+                        <property name="icon-name">view-more-symbolic</property>
+                        <property name="menu-model">chat-menu-model</property>
+                      </object>
+                    </child>
+                  </object>
                 </child>
-                <child type="end">
-                  <object class="GtkMenuButton">
-                    <property name="icon-name">view-more-symbolic</property>
-                    <property name="menu-model">chat-menu-model</property>
+                <child type="overlay">
+                  <object class="PaplSnow" id="PaplSnow">
+                    <property name="sensitive">False</property>
                   </object>
                 </child>
               </object>
             </child>
-            <child type="overlay">
-              <object class="PaplSnow" id="PaplSnow">
-                <property name="sensitive">False</property>
+            <child>
+              <object class="GtkRevealer" id="pinned_bar_revealer">
+                <property name="transition-type">slide-down</property>
+                <property name="reveal-child">False</property>
+                <child>
+                  <object class="GtkBox" id="pinned_bar_box">
+                    <property name="orientation">horizontal</property>
+                    <style>
+                      <class name="pinned-bar"/>
+                    </style>
+                    <child>
+                      <object class="GtkBox" id="pinned_msg_button">
+                        <property name="hexpand">True</property>
+                        <property name="halign">fill</property>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">horizontal</property>
+                            <property name="spacing">8</property>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">view-pin-symbolic</property>
+                                <style>
+                                  <class name="dim-label"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <property name="valign">center</property>
+                                <property name="hexpand">True</property>
+                                <child>
+                                  <object class="GtkLabel" id="pinned_title_label">
+                                    <property name="label" translatable="yes">Pinned Message</property>
+                                    <property name="xalign">0</property>
+                                    <style>
+                                      <class name="bold"/>
+                                      <class name="caption"/>
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkLabel" id="pinned_preview_label">
+                                    <property name="label"></property>
+                                    <property name="hexpand">True</property>
+                                    <property name="xalign">0</property>
+                                    <property name="ellipsize">end</property>
+                                    <property name="single-line-mode">True</property>
+                                    <style>
+                                      <class name="caption"/>
+                                      <class name="dim-label"/>
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="show_all_pinned_button">
+                        <property name="icon-name">view-list-symbolic</property>
+                        <property name="valign">center</property>
+                        <property name="tooltip-text" translatable="yes">Show all pinned messages</property>
+                        <style>
+                          <class name="flat"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkButton" id="unpin_message_button">
+                        <property name="icon-name">window-close-symbolic</property>
+                        <property name="valign">center</property>
+                        <property name="tooltip-text" translatable="yes">Unpin message</property>
+                        <style>
+                          <class name="flat"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
               </object>
             </child>
           </object>

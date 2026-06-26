@@ -556,10 +556,16 @@ messagebubble.venue.with-forward map {
   margin-top: 3px;
 }
 
-.forward-listview.boxed-list {
+.boxed-list {
   background: transparent;
 }
 
-.forward-listview.boxed-list > row {
+.boxed-list > row {
   border-radius: 12px;
+}
+
+.pinned-bar {
+  background-color: @view_bg_color;
+  border-bottom: 1px solid @borders;
+  padding: 4px 8px;
 }

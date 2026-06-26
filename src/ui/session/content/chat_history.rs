@@ -15,6 +15,7 @@ use gtk::CompositeTemplate;
 
 use crate::expressions;
 use crate::model;
+use crate::strings;
 use crate::ui;
 use crate::utils;
 
@@ -26,6 +27,7 @@ mod imp {
     pub(crate) struct ChatHistory {
         pub(super) chat: glib::WeakRef<model::Chat>,
         pub(super) chat_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) chat_pinned_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) model: RefCell<Option<model::ChatHistoryModel>>,
         pub(super) message_menu: OnceCell<gtk::PopoverMenu>,
         pub(super) is_auto_scrolling: Cell<bool>,
@@ -44,6 +46,18 @@ mod imp {
         pub(super) list_view: TemplateChild<gtk::ListView>,
         #[template_child]
         pub(super) chat_action_bar: TemplateChild<ui::ChatActionBar>,
+        #[template_child]
+        pub(super) pinned_bar_revealer: TemplateChild<gtk::Revealer>,
+        #[template_child]
+        pub(super) pinned_title_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) pinned_preview_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) pinned_msg_button: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) show_all_pinned_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) unpin_message_button: TemplateChild<gtk::Button>,
     }
 
     #[glib::object_subclass]
@@ -199,6 +213,39 @@ mod imp {
                 if obj.sticky() || obj.imp().is_auto_scrolling.get() {
                     obj.scroll_down();
                 }
+            }));
+
+            let click_gesture = gtk::GestureClick::new();
+            click_gesture.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
+                if let Some(chat) = obj.chat() {
+                    let pinned_message_id = chat.pinned_message_id();
+                    if pinned_message_id > 0 {
+                        obj.activate_action("chat-history.scroll-to-message", Some(&pinned_message_id.to_variant())).unwrap();
+                    }
+                }
+            }));
+            self.pinned_msg_button.add_controller(click_gesture);
+
+            self.unpin_message_button.connect_clicked(clone!(#[weak] obj, move |_| {
+                if let Some(chat) = obj.chat() {
+                    let pinned_message_id = chat.pinned_message_id();
+                    if pinned_message_id > 0 {
+                        utils::spawn(clone!(#[weak] chat, async move {
+                            let client_id = chat.session_().client_().id();
+                            if let Err(e) = tdlib::functions::unpin_chat_message(
+                                chat.id(),
+                                pinned_message_id,
+                                client_id,
+                            ).await {
+                                log::warn!("Failed to unpin message: {:?}", e);
+                            }
+                        }));
+                    }
+                }
+            }));
+
+            self.show_all_pinned_button.connect_clicked(clone!(#[weak] obj, move |_| {
+                obj.open_pinned_messages_window();
             }));
         }
 
@@ -361,6 +408,9 @@ impl ChatHistory {
 
         if let Some(chat) = old_chat {
             chat.disconnect(imp.chat_handler.replace(None).unwrap());
+            if let Some(handler) = imp.chat_pinned_handler.replace(None) {
+                chat.disconnect(handler);
+            }
             perform_chat_action(chat.as_ref(), tdlib::functions::close_chat);
         }
 
@@ -438,12 +488,21 @@ impl ChatHistory {
             }));
             imp.chat_handler.replace(Some(handler));
 
+            let pinned_handler = chat.connect_pinned_message_id_notify(clone!(#[weak(rename_to = obj)] self, move |chat| {
+                obj.update_pinned_bar(chat);
+            }));
+            imp.chat_pinned_handler.replace(Some(pinned_handler));
+
+            self.update_pinned_bar(chat);
+
             let selection = gtk::NoSelection::new(Some(list_view_model));
             imp.list_view.set_model(Some(&selection));
 
             imp.model.replace(Some(model));
 
             perform_chat_action(chat, tdlib::functions::open_chat);
+        } else {
+            imp.pinned_bar_revealer.set_reveal_child(false);
         }
 
         imp.chat.set(chat);
@@ -506,7 +565,7 @@ impl ChatHistory {
         let imp = self.imp();
         imp.target_highlight_message_id.replace(Some(target_message_id));
 
-        for _ in 0..15 {
+        for _ in 0..50 {
             let model = match imp.model.borrow().clone() {
                 Some(model) => model,
                 None => return,
@@ -554,20 +613,16 @@ impl ChatHistory {
                     scroll_info.set_enable_vertical(true);
                     imp.list_view.scroll_to(i, gtk::ListScrollFlags::empty(), Some(scroll_info));
 
-                    if let Some(row) = self.find_row_by_message_id(target_message_id) {
-                        row.highlight();
-                        imp.target_highlight_message_id.replace(None);
-                    } else {
-                        glib::timeout_add_local_once(
-                            std::time::Duration::from_millis(150),
-                            clone!(#[weak(rename_to = chat_history)] self, move || {
-                                if let Some(row) = chat_history.find_row_by_message_id(target_message_id) {
-                                    row.highlight();
-                                    chat_history.imp().target_highlight_message_id.replace(None);
-                                }
-                            }),
-                        );
-                    }
+                    glib::timeout_add_local_once(
+                        std::time::Duration::from_millis(150),
+                        clone!(#[weak(rename_to = chat_history)] self, move || {
+                            let imp = chat_history.imp();
+                            if let Some(row) = chat_history.find_row_by_message_id(target_message_id) {
+                                row.highlight();
+                                imp.target_highlight_message_id.replace(None);
+                            }
+                        }),
+                    );
                 }
                 return;
             }
@@ -635,6 +690,46 @@ impl ChatHistory {
             }
         }
         None
+    }
+
+    fn update_pinned_bar(&self, chat: &model::Chat) {
+        let pinned_message_id = chat.pinned_message_id();
+        if pinned_message_id > 0 {
+            utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] chat, async move {
+                match chat.fetch_message(pinned_message_id).await {
+                    Ok(message) => {
+                        // Check if the chat is still the selected one when request finishes
+                        if Some(chat) == obj.chat() {
+                            let sender_name = strings::message_sender(&message.sender(), false);
+                            let content_text = strings::message_content(&message)
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            obj.imp().pinned_title_label.set_label(&format!("Pinned Message from {}", sender_name));
+                            obj.imp().pinned_preview_label.set_label(&content_text);
+                            obj.imp().pinned_bar_revealer.set_reveal_child(true);
+                            obj.imp().unpin_message_button.set_visible(message.can_be_pinned());
+                        }
+                    }
+                    Err(e) => {
+                        log::warn!("Failed to fetch pinned message {}: {:?}", pinned_message_id, e);
+                        if Some(chat) == obj.chat() {
+                            obj.imp().pinned_bar_revealer.set_reveal_child(false);
+                        }
+                    }
+                }
+            }));
+        } else {
+            self.imp().pinned_bar_revealer.set_reveal_child(false);
+        }
+    }
+
+    fn open_pinned_messages_window(&self) {
+        if let Some(chat) = self.chat() {
+            let parent = self.root().and_downcast::<gtk::Window>().unwrap();
+            let window = ui::PinnedMessagesWindow::new(&parent, &chat, self);
+            window.present();
+        }
     }
 }
 
