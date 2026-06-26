@@ -359,7 +359,7 @@ impl Row {
                 }
                 MessageAnimatedEmoji(data)
                     if data.animated_emoji.sticker.clone().map(
-                        |s| matches!(s.format, tdlib::enums::StickerFormat::Webp | tdlib::enums::StickerFormat::Tgs)
+                        |s| matches!(s.format, tdlib::enums::StickerFormat::Webp | tdlib::enums::StickerFormat::Tgs | tdlib::enums::StickerFormat::Webm)
                     ).unwrap_or_default() => {
                     self.update_specific_content::<_, ui::MessageSticker>(message_);
                 }
@@ -370,7 +370,7 @@ impl Row {
                     self.update_specific_content::<_, ui::MessagePhoto>(message_);
                 }
                 MessageSticker(data)
-                    if matches!(data.sticker.format, tdlib::enums::StickerFormat::Webp | tdlib::enums::StickerFormat::Tgs) =>
+                    if matches!(data.sticker.format, tdlib::enums::StickerFormat::Webp | tdlib::enums::StickerFormat::Tgs | tdlib::enums::StickerFormat::Webm) =>
                 {
                     self.update_specific_content::<_, ui::MessageSticker>(message_);
                 }

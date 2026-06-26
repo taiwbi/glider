@@ -6,6 +6,7 @@ use adw::subclass::prelude::*;
 use glib::clone;
 use gtk::gio;
 use gtk::glib;
+use gtk::prelude::*;
 
 use crate::model;
 use crate::utils;
@@ -127,10 +128,16 @@ impl Sticker {
     }
 
     pub(crate) fn play_animation(&self) {
-        if let Some(animation) = &*self.imp().child.borrow() {
-            if let Some(animation) = animation.downcast_ref::<rlt::Animation>() {
+        if let Some(child) = &*self.imp().child.borrow() {
+            if let Some(animation) = child.downcast_ref::<rlt::Animation>() {
                 if !animation.is_playing() {
                     animation.play();
+                }
+            } else if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
+                if let Some(paintable) = picture.paintable() {
+                    if let Ok(media) = paintable.downcast::<gtk::MediaFile>() {
+                        media.play();
+                    }
                 }
             }
         }
@@ -185,6 +192,15 @@ impl Sticker {
                         return;
                     }
                 }
+            }
+            tdlib::enums::StickerFormat::Webm => {
+                let media = gtk::MediaFile::for_filename(&path);
+                media.set_muted(true);
+                media.set_loop(looped);
+                media.play();
+                let picture = gtk::Picture::new();
+                picture.set_paintable(Some(&media));
+                picture.upcast()
             }
             _ => unimplemented!(),
         };
