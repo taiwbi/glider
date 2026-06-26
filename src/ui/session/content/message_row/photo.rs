@@ -25,10 +25,13 @@ mod imp {
         pub(super) binding: RefCell<Option<gtk::ExpressionWatch>>,
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) message: glib::WeakRef<model::Message>,
+        pub(super) downloaded_path: RefCell<Option<String>>,
         #[template_child]
         pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
         #[template_child]
         pub(super) picture: TemplateChild<ui::MediaPicture>,
+        #[template_child]
+        pub(super) click: TemplateChild<gtk::GestureClick>,
     }
 
     #[glib::object_subclass]
@@ -75,9 +78,14 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
 
-            self.obj().connect_scale_factor_notify(|obj| {
+            let obj = self.obj();
+            obj.connect_scale_factor_notify(|obj| {
                 obj.update_photo(&obj.imp().message.upgrade().unwrap());
             });
+
+            self.click.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
+                obj.open_photo();
+            }));
         }
     }
 
@@ -167,8 +175,10 @@ impl MessagePhoto {
                 .set_aspect_ratio(photo_size.width as f64 / photo_size.height as f64);
 
             if photo_size.photo.local.is_downloading_completed {
+                imp.downloaded_path.replace(Some(photo_size.photo.local.path.clone()));
                 self.load_photo(photo_size.photo.local.path);
             } else {
+                imp.downloaded_path.replace(None);
                 imp.picture.set_paintable(
                     data.photo
                         .minithumbnail
@@ -193,6 +203,7 @@ impl MessagePhoto {
     async fn download_photo(&self, file_id: i32, session: &model::ClientStateSession) {
         match session.download_file(file_id).await {
             Ok(file) => {
+                self.imp().downloaded_path.replace(Some(file.local.path.clone()));
                 self.load_photo(file.local.path);
             }
             Err(e) => {
@@ -224,6 +235,14 @@ impl MessagePhoto {
                     }
                 }
             }));
+        }
+    }
+
+    fn open_photo(&self) {
+        if let Some(path) = self.imp().downloaded_path.borrow().as_ref() {
+            let file = gio::File::for_path(path);
+            let launcher = gtk::FileLauncher::new(Some(&file));
+            launcher.launch(gtk::Window::NONE, gio::Cancellable::NONE, |_| {});
         }
     }
 }

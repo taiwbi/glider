@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 
 use glib::clone;
 use gtk::gdk;
+use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -23,12 +24,15 @@ mod imp {
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) message: glib::WeakRef<model::Message>,
         pub(super) is_animation: Cell<bool>,
+        pub(super) downloaded_path: RefCell<Option<String>>,
         #[template_child]
         pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
         #[template_child]
         pub(super) picture: TemplateChild<ui::MediaPicture>,
         #[template_child]
         pub(super) indicator: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) click: TemplateChild<gtk::GestureClick>,
     }
 
     #[glib::object_subclass]
@@ -70,6 +74,15 @@ mod imp {
                 "message" => self.message.upgrade().to_value(),
                 _ => unimplemented!(),
             }
+        }
+
+        fn constructed(&self) {
+            self.parent_constructed();
+
+            let obj = self.obj();
+            self.click.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
+                obj.open_video();
+            }));
         }
     }
 
@@ -167,8 +180,10 @@ impl MessageVideo {
         imp.picture.set_aspect_ratio(aspect_ratio);
 
         if file.local.is_downloading_completed {
+            imp.downloaded_path.replace(Some(file.local.path.clone()));
             self.load_video(&file.local.path);
         } else {
+            imp.downloaded_path.replace(None);
             imp.picture.set_paintable(
                 minithumbnail
                     .and_then(|m| {
@@ -190,6 +205,7 @@ impl MessageVideo {
     async fn download_video(&self, file_id: i32, session: &model::ClientStateSession) {
         match session.download_file(file_id).await {
             Ok(file) => {
+                self.imp().downloaded_path.replace(Some(file.local.path.clone()));
                 self.load_video(&file.local.path);
             }
             Err(e) => {
@@ -227,6 +243,18 @@ impl MessageVideo {
                 .set_label(&format!("{hours}:{minutes:02}:{seconds:02}"));
         } else {
             imp.indicator.set_label(&format!("{minutes}:{seconds:02}"));
+        }
+    }
+
+    fn open_video(&self) {
+        if self.imp().is_animation.get() {
+            return;
+        }
+
+        if let Some(path) = self.imp().downloaded_path.borrow().as_ref() {
+            let file_uri = gio::File::for_path(path);
+            let launcher = gtk::FileLauncher::new(Some(&file_uri));
+            launcher.launch(gtk::Window::NONE, gio::Cancellable::NONE, |_| {});
         }
     }
 }
