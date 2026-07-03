@@ -569,3 +569,121 @@ messagebubble.venue.with-forward map {
   border-bottom: 1px solid @borders;
   padding: 4px 8px;
 }
+
+/* Message Reactions */
+flowbox.message-reactions {
+  margin-top: 4px;
+}
+
+flowbox.message-reactions > flowboxchild,
+flowbox.reaction-grid > flowboxchild {
+  padding: 0;
+  margin: 0;
+  background: none;
+  border-radius: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+flowbox.message-reactions > flowboxchild:hover,
+flowbox.message-reactions > flowboxchild:active,
+flowbox.message-reactions > flowboxchild:focus,
+flowbox.message-reactions > flowboxchild:selected,
+flowbox.reaction-grid > flowboxchild:hover,
+flowbox.reaction-grid > flowboxchild:active,
+flowbox.reaction-grid > flowboxchild:focus,
+flowbox.reaction-grid > flowboxchild:selected {
+  background: none;
+  box-shadow: none;
+  outline: none;
+}
+
+button.reaction-pill {
+  background-color: alpha(@window_fg_color, 0.08);
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  padding: 2px 6px;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  box-shadow: none;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+button.reaction-pill:hover {
+  background-color: alpha(@window_fg_color, 0.15);
+}
+
+button.reaction-pill:active {
+  background-color: alpha(@window_fg_color, 0.2);
+}
+
+button.reaction-pill.chosen {
+  background-color: alpha(@accent_color, 0.15);
+  border-color: alpha(@accent_color, 0.4);
+  color: @accent_color;
+}
+
+button.reaction-pill.chosen:hover {
+  background-color: alpha(@accent_color, 0.25);
+}
+
+button.reaction-pill.chosen:active {
+  background-color: alpha(@accent_color, 0.3);
+}
+
+label.reaction-emoji {
+  font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", "Twemoji", emoji, sans-serif;
+  font-size: 14px;
+}
+
+label.reaction-count {
+  font-size: 11px;
+  font-weight: bold;
+}
+
+/* Reactions Context Menu */
+button.reaction-menu-pill {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: 9999px;
+  padding: 0;
+  margin: 0;
+  box-shadow: none;
+  background-color: transparent;
+  transition: background-color 150ms ease;
+}
+
+button.reaction-menu-pill:hover {
+  background-color: alpha(@window_fg_color, 0.08);
+}
+
+button.reaction-menu-pill:active {
+  background-color: alpha(@window_fg_color, 0.15);
+}
+
+button.reaction-menu-pill.chosen {
+  background-color: alpha(@accent_color, 0.15);
+  color: @accent_color;
+}
+
+button.reaction-menu-pill.chosen:hover {
+  background-color: alpha(@accent_color, 0.25);
+}
+
+label.reaction-menu-emoji {
+  font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", "Twemoji", emoji, sans-serif;
+  font-size: 16px;
+}
+
+button.reaction-expand-button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  margin: 0;
+  border-radius: 9999px;
+}
+
+.reaction-submenu-header {
+  padding: 6px 6px 2px 6px;
+}

@@ -5,6 +5,7 @@ use std::hash::Hasher;
 use std::sync::OnceLock;
 
 use adw::prelude::*;
+use glib::clone;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
@@ -53,6 +54,10 @@ mod imp {
         pub(super) indicators: TemplateChild<ui::MessageIndicators>,
         #[template_child]
         pub(super) suffix_bin: TemplateChild<adw::Bin>,
+        #[template_child]
+        pub(super) reactions_bar: TemplateChild<ui::MessageReactions>,
+        #[template_child]
+        pub(super) indicators_bin: TemplateChild<adw::Bin>,
     }
 
     #[glib::object_subclass]
@@ -143,6 +148,17 @@ impl MessageBubble {
         let imp = self.imp();
 
         imp.indicators.set_message(message.upcast_ref());
+        imp.reactions_bar.set_message(Some(message));
+
+        // Re-run layout whenever reactions become visible/hidden (async TDLib load)
+        imp.reactions_bar.connect_notify_local(
+            Some("visible"),
+            glib::clone!(#[weak(rename_to = bubble)] self, move |_, _| {
+                bubble.update_indicators_position();
+            }),
+        );
+
+        self.update_indicators_position();
 
         let is_channel = if let model::ChatType::Supergroup(data) = message.chat_().chat_type() {
             data.is_channel()
@@ -275,6 +291,8 @@ impl MessageBubble {
         let imp = self.imp();
 
         imp.indicators.set_message(sponsored_message.upcast_ref());
+        imp.reactions_bar.set_message(None);
+        self.update_indicators_position();
 
         self.remove_css_class("outgoing");
 
@@ -341,14 +359,28 @@ impl MessageBubble {
     fn update_indicators_position(&self) {
         let imp = self.imp();
 
-        if imp.message_label.label().is_empty() && imp.message_label.indicators().is_some() {
-            imp.message_label.set_indicators(None);
-            imp.overlay.add_overlay(&*imp.indicators);
-        } else if !imp.message_label.label().is_empty() && imp.message_label.indicators().is_none()
-        {
+        // Detach indicators from wherever they currently live
+        imp.message_label.set_indicators(None);
+        if imp.indicators_bin.child().is_some() {
+            imp.indicators_bin.set_child(None::<&gtk::Widget>);
+        }
+        // Only remove from overlay if it's currently there to avoid GTK warnings
+        if imp.indicators.parent().as_ref() == Some(imp.overlay.upcast_ref()) {
             imp.overlay.remove_overlay(&*imp.indicators);
+        }
+
+        let has_reactions = imp.reactions_bar.is_visible();
+
+        if has_reactions {
+            imp.indicators_bin.set_child(Some(&*imp.indicators));
+            imp.indicators_bin.set_visible(true);
+        } else if imp.message_label.label().is_empty() {
+            imp.overlay.add_overlay(&*imp.indicators);
+            imp.indicators_bin.set_visible(false);
+        } else {
             imp.message_label
                 .set_indicators(Some(imp.indicators.clone()));
+            imp.indicators_bin.set_visible(false);
         }
     }
 }

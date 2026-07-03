@@ -1,0 +1,30 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplMessageReactionPill : Adw.Bin {
+  Button button_ {
+    styles ["reaction-pill"]
+    focus-on-click: false;
+    
+    Box {
+      orientation: horizontal;
+      spacing: 4;
+      valign: center;
+
+      Label emoji_label {
+        styles ["reaction-emoji"]
+        xalign: 0.5;
+      }
+
+      $PaplSticker sticker {
+        longer-side-size: 20;
+        visible: false;
+      }
+
+      Label count_label {
+        styles ["reaction-count"]
+        xalign: 0.5;
+      }
+    }
+  }
+}

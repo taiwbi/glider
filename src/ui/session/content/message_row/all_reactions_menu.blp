@@ -1,0 +1,51 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplMessageAllReactionsMenu : Adw.Bin {
+  Box main_box {
+    orientation: vertical;
+    width-request: 250;
+
+    Box header_box {
+      orientation: horizontal;
+      spacing: 6;
+      styles ["reaction-submenu-header"]
+
+      Button back_button {
+        styles ["flat", "circular"]
+        icon-name: "go-previous-symbolic";
+        focus-on-click: false;
+        valign: center;
+        tooltip-text: _("Back");
+      }
+
+      Label title_label {
+        label: _("Reactions");
+        valign: center;
+        styles ["bold"]
+        hexpand: true;
+        halign: start;
+      }
+    }
+
+    ScrolledWindow scrolled_window {
+      hscrollbar-policy: never;
+      min-content-height: 150;
+      max-content-height: 250;
+      propagate-natural-height: true;
+
+      FlowBox grid_flowbox {
+        styles ["reaction-grid"]
+        selection-mode: none;
+        max-children-per-line: 5;
+        min-children-per-line: 5;
+        row-spacing: 2;
+        column-spacing: 2;
+        margin-start: 6;
+        margin-end: 6;
+        margin-top: 2;
+        margin-bottom: 6;
+      }
+    }
+  }
+}

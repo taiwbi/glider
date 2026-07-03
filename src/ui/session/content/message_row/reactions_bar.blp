@@ -1,0 +1,15 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplMessageReactions : Adw.Bin {
+  FlowBox flowbox_ {
+    styles ["message-reactions"]
+    selection-mode: none;
+    max-children-per-line: 15;
+    min-children-per-line: 1;
+    row-spacing: 4;
+    column-spacing: 4;
+    halign: start;
+    valign: end;
+  }
+}

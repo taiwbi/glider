@@ -318,4 +318,35 @@ impl Message {
         )
         .await
     }
+
+    pub(crate) async fn add_reaction(
+        &self,
+        reaction_type: tdlib::enums::ReactionType,
+        is_big: bool,
+    ) -> Result<(), tdlib::types::Error> {
+        let chat = self.chat_();
+        tdlib::functions::add_message_reaction(
+            chat.id(),
+            self.id(),
+            reaction_type,
+            is_big,
+            true, // update_recent_reactions
+            chat.session_().client_().id(),
+        )
+        .await
+    }
+
+    pub(crate) async fn remove_reaction(
+        &self,
+        reaction_type: tdlib::enums::ReactionType,
+    ) -> Result<(), tdlib::types::Error> {
+        let chat = self.chat_();
+        tdlib::functions::remove_message_reaction(
+            chat.id(),
+            self.id(),
+            reaction_type,
+            chat.session_().client_().id(),
+        )
+        .await
+    }
 }

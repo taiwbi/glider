@@ -374,11 +374,18 @@ impl ChatHistory {
 
     pub(crate) fn message_menu(&self) -> &gtk::PopoverMenu {
         self.imp().message_menu.get_or_init(|| {
-            let menu = gtk::Builder::from_resource(
+            let builder = gtk::Builder::from_resource(
                 "/app/drey/paper-plane/ui/session/content/message_menu.ui",
-            )
-            .object::<gtk::PopoverMenu>("menu")
-            .unwrap();
+            );
+            
+            let menu = builder.object::<gtk::PopoverMenu>("menu").unwrap();
+            let all_reactions_menu = builder.object::<ui::MessageAllReactionsMenu>("all_reactions_menu").unwrap();
+
+            if let Some(stack) = find_stack(menu.upcast_ref::<gtk::Widget>()) {
+                stack.add_named(&all_reactions_menu, Some("all_reactions"));
+            } else {
+                log::warn!("Could not find GtkStack inside PopoverMenu");
+            }
 
             menu.set_halign(if self.direction() == gtk::TextDirection::Rtl {
                 gtk::Align::End
@@ -769,4 +776,18 @@ where
         .await
         .unwrap();
     }));
+}
+
+fn find_stack(widget: &gtk::Widget) -> Option<gtk::Stack> {
+    if let Ok(stack) = widget.clone().downcast::<gtk::Stack>() {
+        return Some(stack);
+    }
+    let mut child = widget.first_child();
+    while let Some(c) = child {
+        if let Some(stack) = find_stack(&c) {
+            return Some(stack);
+        }
+        child = c.next_sibling();
+    }
+    None
 }

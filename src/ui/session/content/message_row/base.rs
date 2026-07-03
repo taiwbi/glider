@@ -5,6 +5,7 @@ use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
 use crate::ui;
+use crate::model;
 use crate::utils;
 
 mod imp {
@@ -51,6 +52,19 @@ mod imp {
             menu.set_pointing_to(Some(&gdk::Rectangle::new(x, y, 0, 0)));
             menu.unparent();
             menu.set_parent(obj);
+            menu.set_visible_submenu(Some("main"));
+
+            if let Some(message_obj) = obj.property::<Option<glib::Object>>("message") {
+                if let Ok(message) = message_obj.downcast::<model::Message>() {
+                    if let Some(reactions_menu) = find_child_by_type::<ui::MessageReactionsMenu>(menu) {
+                        reactions_menu.set_message(&message);
+                    }
+                    if let Some(all_reactions_menu) = find_child_by_type::<ui::MessageAllReactionsMenu>(menu) {
+                        all_reactions_menu.set_message(&message);
+                    }
+                }
+            }
+
             menu.popup();
         }
     }
@@ -66,6 +80,20 @@ mod imp {
     }
 
     impl WidgetImpl for MessageBase {}
+}
+
+fn find_child_by_type<W: IsA<gtk::Widget>>(parent: &impl IsA<gtk::Widget>) -> Option<W> {
+    let mut next = parent.first_child();
+    while let Some(child) = next {
+        if let Ok(target) = child.clone().downcast::<W>() {
+            return Some(target);
+        }
+        if let Some(target) = find_child_by_type::<W>(&child) {
+            return Some(target);
+        }
+        next = child.next_sibling();
+    }
+    None
 }
 
 glib::wrapper! {

@@ -1,0 +1,29 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplMessageReactionsMenu : Adw.Bin {
+  Box main_box {
+    orientation: horizontal;
+    spacing: 2;
+    margin-start: 6;
+    margin-end: 6;
+    margin-top: 6;
+    margin-bottom: 6;
+
+    Box reactions_box {
+      orientation: horizontal;
+      spacing: 2;
+      hexpand: true;
+      homogeneous: true;
+    }
+
+    Button expand_button {
+      styles ["flat", "reaction-expand-button"]
+      icon-name: "go-next-symbolic";
+      focus-on-click: false;
+      valign: center;
+      visible: false;
+      tooltip-text: _("More reactions");
+    }
+  }
+}
