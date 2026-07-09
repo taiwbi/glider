@@ -77,7 +77,7 @@ impl ClientStateAuth {
             });
         }
 
-        self.set_state(Some(match update.authorization_state {
+        let new_state = match update.authorization_state {
             WaitPhoneNumber => model::ClientStateAuthPhoneNumber::from(self).upcast(),
             WaitCode(data) => match self
                 .state()
@@ -109,7 +109,14 @@ impl ClientStateAuth {
             WaitRegistration(registration) => {
                 model::ClientStateAuthRegistration::new(self, registration).upcast()
             }
-            other => unreachable!("Unsupported state during auth: {other:?}"),
-        }));
+            other => {
+                // TODO: Support email-based login and premium-purchase gating
+                // (WaitEmailAddress, WaitEmailCode, WaitPremiumPurchase).
+                log::error!("Unsupported state during auth: {other:?}");
+                return;
+            }
+        };
+
+        self.set_state(Some(new_state));
     }
 }

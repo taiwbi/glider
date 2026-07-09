@@ -421,6 +421,10 @@ messagereply label.message {
   color: @window_fg_color;
 }
 
+messagereply.quoted label.message {
+  font-style: italic;
+}
+
 messagesticker {
   border-spacing: 6px;
 }

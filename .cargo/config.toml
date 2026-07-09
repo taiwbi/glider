@@ -1,5 +1,10 @@
 [source.crates-io]
 replace-with = "vendored-sources"
 
+[source."git+https://github.com/FedericoBruzzone/tdlib-rs?tag=v1.4.0"]
+git = "https://github.com/FedericoBruzzone/tdlib-rs"
+tag = "v1.4.0"
+replace-with = "vendored-sources"
+
 [source.vendored-sources]
 directory = "vendor/cargo-crates"

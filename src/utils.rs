@@ -80,6 +80,12 @@ pub(crate) fn convert_to_markup(text: String, entity: &tdlib::enums::TextEntityT
         Strikethrough => format!("<s>{text}</s>"),
         Code | Pre | PreCode(_) => format!("<tt>{text}</tt>"),
         TextUrl(data) => format!("<a href='{}'>{}</a>", escape(&data.url), text),
+        // TODO: Give ExpandableBlockQuote a collapse/expand affordance instead of always
+        // rendering it in full.
+        BlockQuote | ExpandableBlockQuote => {
+            let quoted = text.replace('\n', "\n▎ ");
+            format!("<span background='black' background_alpha='15%'>▎ {quoted}</span>")
+        }
         _ => text,
     }
 }

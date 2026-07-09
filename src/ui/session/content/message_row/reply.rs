@@ -116,7 +116,9 @@ impl MessageReply {
 
                 if let Some(chat) = chat {
                     match chat.fetch_message(reply_to.message_id).await {
-                        Ok(message) => self.update_from_message(&message, is_outgoing),
+                        Ok(message) => {
+                            self.update_from_message(&message, is_outgoing, reply_to.quote)
+                        }
                         Err(_) => imp.message_label.set_label("Deleted message"),
                     };
                 } else {
@@ -135,7 +137,12 @@ impl MessageReply {
         self.imp().sender_label.set_max_width_chars(n_chars);
     }
 
-    fn update_from_message(&self, replied_message: &model::Message, is_outgoing: bool) {
+    fn update_from_message(
+        &self,
+        replied_message: &model::Message,
+        is_outgoing: bool,
+        quote: Option<tdlib::types::TextQuote>,
+    ) {
         let imp = self.imp();
         let mut bindings = imp.bindings.borrow_mut();
         while let Some(binding) = bindings.pop() {
@@ -183,8 +190,18 @@ impl MessageReply {
 
         // Set content label expression
 
-        let caption = strings::message_content(replied_message.clone().as_ref());
-        imp.message_label.set_label(&caption);
+        match quote {
+            Some(quote) => {
+                self.add_css_class("quoted");
+                imp.message_label
+                    .set_markup(&utils::parse_formatted_text(quote.text));
+            }
+            None => {
+                self.remove_css_class("quoted");
+                let caption = strings::message_content(replied_message.clone().as_ref());
+                imp.message_label.set_label(&caption);
+            }
+        };
     }
 
     fn on_click(&self) {

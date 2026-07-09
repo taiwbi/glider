@@ -216,6 +216,7 @@ impl SendMediaWindow {
                 thumbnail: None,
                 duration: 0,
                 length,
+                self_destruct_type: None,
             })
         } else if is_video {
             let paintable = imp.picture.paintable().unwrap();
@@ -227,11 +228,14 @@ impl SendMediaWindow {
             InputMessageContent::InputMessageVideo(InputMessageVideo {
                 video: file,
                 thumbnail: None,
+                cover: None,
+                start_timestamp: 0,
                 added_sticker_file_ids: vec![],
                 duration: 0,
                 width,
                 height,
                 caption,
+                show_caption_above_media: false,
                 self_destruct_type: None,
                 has_spoiler: false,
                 supports_streaming: true,
@@ -250,6 +254,7 @@ impl SendMediaWindow {
                 width,
                 height,
                 caption,
+                show_caption_above_media: false,
                 self_destruct_type: None,
                 has_spoiler: false,
             })
@@ -259,12 +264,18 @@ impl SendMediaWindow {
         let chat_id = chat.id();
         let client_id = chat.session_().client_().id();
 
-        let reply_to = Some(MessageReplyTo::Message(MessageReplyToMessage {
-            chat_id,
-            message_id: *imp.reply_to.get().unwrap(),
-        }));
+        let message_id = *imp.reply_to.get().unwrap();
+        let reply_to = (message_id != 0).then(|| {
+            InputMessageReplyTo::Message(InputMessageReplyToMessage {
+                message_id,
+                quote: None,
+                checklist_task_id: 0,
+            })
+        });
 
-        match tdlib::functions::send_message(chat_id, 0, reply_to, None, content, client_id).await {
+        match tdlib::functions::send_message(chat_id, None, reply_to, None, content, client_id)
+            .await
+        {
             Ok(_) => self.close(),
             Err(e) => imp.toast_overlay.add_toast(
                 adw::Toast::builder()

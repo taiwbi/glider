@@ -107,6 +107,11 @@ impl MessageReactionPill {
                 imp.sticker.set_visible(true);
                 self.load_custom_emoji(custom_data.custom_emoji_id, &session);
             }
+            tdlib::enums::ReactionType::Paid => {
+                imp.emoji_label.set_label("⭐");
+                imp.emoji_label.set_visible(true);
+                imp.sticker.set_visible(false);
+            }
         }
     }
 
@@ -401,6 +406,11 @@ impl MessageReactionsMenu {
                 button.set_child(Some(&sticker));
                 self.load_custom_emoji_sticker(c.custom_emoji_id, &sticker, session);
             }
+            tdlib::enums::ReactionType::Paid => {
+                let label = gtk::Label::new(Some("⭐"));
+                label.add_css_class("reaction-menu-emoji");
+                button.set_child(Some(&label));
+            }
         }
 
         let reaction_type = reaction.r#type.clone();
@@ -624,6 +634,11 @@ impl MessageAllReactionsMenu {
                 sticker.set_longer_side_size(28);
                 button.set_child(Some(&sticker));
                 self.load_custom_emoji_sticker(c.custom_emoji_id, &sticker, session);
+            }
+            tdlib::enums::ReactionType::Paid => {
+                let label = gtk::Label::new(Some("⭐"));
+                label.add_css_class("reaction-menu-emoji");
+                button.set_child(Some(&label));
             }
         }
 

@@ -558,13 +558,13 @@ impl Chat {
         let client_id = self.session_().client_().id();
         let result = tdlib::functions::search_chat_messages(
             self.id(),
+            None,
             "".to_owned(),
             None,
             0,
             0,
             100,
             Some(tdlib::enums::SearchMessagesFilter::Pinned),
-            0,
             client_id,
         )
         .await;

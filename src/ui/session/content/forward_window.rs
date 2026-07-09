@@ -256,13 +256,12 @@ impl ForwardWindow {
         for chat_id in selected {
             let result = tdlib::functions::forward_messages(
                 chat_id,
-                0, // message_thread_id
+                None, // topic_id
                 from_chat_id,
                 message_ids.clone(),
                 None, // options
                 hide_sender,
                 remove_caption,
-                false, // only_preview
                 client_id,
             )
             .await;
@@ -288,7 +287,7 @@ fn can_send_messages_in_chat(chat: &model::Chat) -> bool {
         .map(|s| match s.0 {
             Creator(_) => true,
             Administrator(_) => true,
-            Member => chat.permissions().0.can_send_basic_messages,
+            Member(_) => chat.permissions().0.can_send_basic_messages,
             Restricted(data) => {
                 chat.permissions().0.can_send_basic_messages
                     && data.permissions.can_send_basic_messages

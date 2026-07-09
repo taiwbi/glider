@@ -91,7 +91,8 @@ fn extract_info(interaction_info: Option<tdlib::types::MessageInteractionInfo>) 
         let reply_count = info.reply_info
             .map(|reply_info| reply_info.reply_count)
             .unwrap_or(0) as u32;
-        (reply_count, info.reactions)
+        let reactions = info.reactions.map(|r| r.reactions).unwrap_or_default();
+        (reply_count, reactions)
     } else {
         (0, Vec::new())
     }
