@@ -190,6 +190,7 @@
 <interface>
   <template class="GtkListItem">
     <property name="activatable">False</property>
+    <property name="focusable">False</property>
     <property name="child">
       <object class="PaplChatHistoryRow">
         <binding name="item">
