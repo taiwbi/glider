@@ -409,7 +409,6 @@ messagesticker messagereply {
 
 messagereply {
   border-spacing: 6px;
-  cursor: pointer;
 }
 
 messagereply separator {
@@ -547,8 +546,6 @@ messagebubble.video-note mediapicture {
   border-radius: 9999px;
   min-width: 240px;
   min-height: 240px;
-  max-width: 240px;
-  max-height: 240px;
   margin: 0;
 }
 
