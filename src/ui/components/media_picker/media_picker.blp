@@ -1,0 +1,51 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplMediaPicker : Popover {
+  styles ["media-picker"]
+
+  child: Box {
+    orientation: vertical;
+
+    Adw.InlineViewSwitcher {
+      stack: stack;
+      homogeneous: true;
+      display-mode: icons;
+      margin-top: 6;
+      margin-bottom: 6;
+      margin-start: 6;
+      margin-end: 6;
+
+      styles ["flat"]
+    }
+
+    Separator {}
+
+    Adw.ViewStack stack {
+      width-request: 360;
+      height-request: 420;
+      vexpand: true;
+
+      Adw.ViewStackPage {
+        name: "emoji";
+        icon-name: "emoji-people-symbolic";
+        title: _("Emoji");
+        child: $PaplMediaPickerEmojiPage emoji_page {};
+      }
+
+      Adw.ViewStackPage {
+        name: "stickers";
+        icon-name: "emoji-symbols-symbolic";
+        title: _("Stickers");
+        child: $PaplMediaPickerStickerPage sticker_page {};
+      }
+
+      Adw.ViewStackPage {
+        name: "gifs";
+        icon-name: "gif-symbolic";
+        title: _("GIFs");
+        child: $PaplMediaPickerGifPage gif_page {};
+      }
+    }
+  };
+}

@@ -1,9 +1,11 @@
 use std::cell::Cell;
 use std::cell::RefCell;
+use std::path::Path;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use glib::clone;
+use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
@@ -20,6 +22,13 @@ mod imp {
         pub(super) file_id: Cell<i32>,
         pub(super) aspect_ratio: Cell<f64>,
         pub(super) child: RefCell<Option<gtk::Widget>>,
+        pub(super) session: glib::WeakRef<model::ClientStateSession>,
+        pub(super) hovered: Cell<bool>,
+        pub(super) hover_play: Cell<bool>,
+        pub(super) is_video: Cell<bool>,
+        pub(super) video_path: RefCell<Option<String>>,
+        pub(super) thumbnail: RefCell<Option<gdk::Texture>>,
+        pub(super) media: RefCell<Option<gtk::MediaFile>>,
 
         #[property(get, set = Self::set_longer_side_size)]
         pub(super) longer_side_size: Cell<i32>,
@@ -103,12 +112,83 @@ impl Sticker {
         looped: bool,
         session: model::ClientStateSession,
     ) {
+        self.imp().hover_play.set(false);
+        self.update(sticker, looped, session);
+    }
+
+    pub(crate) fn update_sticker_thumbnail(
+        &self,
+        sticker: tdlib::types::Sticker,
+        session: model::ClientStateSession,
+    ) {
+        let imp = self.imp();
+        imp.hover_play.set(true);
+
+        if !matches!(sticker.format, tdlib::enums::StickerFormat::Webm) {
+            return self.update(sticker, false, session);
+        }
+        let Some(thumbnail) = sticker.thumbnail.clone() else {
+            return self.update(sticker, false, session);
+        };
+
+        let file_id = sticker.sticker.id;
+        if imp.file_id.replace(file_id) == file_id {
+            return;
+        }
+
+        imp.session.set(Some(&session));
+        imp.is_video.set(true);
+        imp.media.take();
+        imp.thumbnail.replace(None);
+        imp.video_path.replace(
+            (sticker.sticker.local.is_downloading_completed
+                && Path::new(&sticker.sticker.local.path).exists())
+            .then(|| sticker.sticker.local.path.clone()),
+        );
+
+        self.set_child(None);
+
+        let aspect_ratio = sticker.width as f64 / sticker.height as f64;
+        imp.aspect_ratio.set(aspect_ratio);
+
+        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
+            let path = if thumbnail.file.local.is_downloading_completed
+                && Path::new(&thumbnail.file.local.path).exists()
+            {
+                thumbnail.file.local.path
+            } else {
+                match session.download_file(thumbnail.file.id).await {
+                    Ok(file) => file.local.path,
+                    Err(e) => {
+                        log::warn!("Failed to download a sticker thumbnail: {e:?}");
+                        return;
+                    }
+                }
+            };
+
+            obj.load_sticker(path, file_id, false, tdlib::enums::StickerFormat::Webp)
+                .await;
+        }));
+    }
+
+    fn update(
+        &self,
+        sticker: tdlib::types::Sticker,
+        looped: bool,
+        session: model::ClientStateSession,
+    ) {
         let imp = self.imp();
 
         let file_id = sticker.sticker.id;
-        if self.imp().file_id.replace(file_id) == file_id {
+        if imp.file_id.replace(file_id) == file_id {
             return;
         }
+
+        imp.session.set(Some(&session));
+        imp.is_video.set(false);
+        imp.media.take();
+        imp.thumbnail.replace(None);
+        imp.video_path.replace(None);
 
         // TODO: draw sticker outline with cairo
         self.set_child(None);
@@ -119,12 +199,139 @@ impl Sticker {
         let format = sticker.format;
 
         utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-                if sticker.sticker.local.is_downloading_completed {
-                    obj.load_sticker(sticker.sticker.local.path, file_id, looped, format).await;
-                } else {
+            if sticker.sticker.local.is_downloading_completed
+                && Path::new(&sticker.sticker.local.path).exists()
+            {
+                obj.load_sticker(sticker.sticker.local.path, file_id, looped, format).await;
+            } else {
                 obj.download_sticker(file_id, &session, looped, format).await
             }
         }));
+    }
+
+    pub(crate) fn set_hovered(&self, hovered: bool) {
+        let imp = self.imp();
+        if imp.hovered.replace(hovered) == hovered {
+            return;
+        }
+
+        if imp.is_video.get() {
+            if hovered {
+                self.start_video();
+            } else {
+                self.stop_video();
+            }
+            return;
+        }
+
+        if let Some(child) = &*imp.child.borrow() {
+            if let Some(animation) = child.downcast_ref::<rlt::Animation>() {
+                if hovered {
+                    if !animation.is_playing() {
+                        animation.play();
+                    }
+                } else if animation.is_playing() {
+                    animation.pause();
+                }
+            } else if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
+                if let Some(media) = picture.paintable().and_downcast::<gtk::MediaFile>() {
+                    if hovered {
+                        media.play();
+                    } else {
+                        media.pause();
+                    }
+                }
+            }
+        }
+    }
+
+    fn start_video(&self) {
+        let imp = self.imp();
+
+        if let Some(media) = imp.media.borrow().clone() {
+            media.play();
+            if media.is_prepared() {
+                if let Some(child) = &*imp.child.borrow() {
+                    if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
+                        picture.set_paintable(Some(&media));
+                    }
+                }
+            }
+            return;
+        }
+
+        let path = imp
+            .video_path
+            .borrow()
+            .clone()
+            .filter(|path| Path::new(path).exists());
+        if let Some(path) = path {
+            self.play_video(&path);
+            return;
+        }
+
+        let file_id = imp.file_id.get();
+        let Some(session) = imp.session.upgrade() else {
+            return;
+        };
+        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
+            match session.download_file(file_id).await {
+                Ok(file) => {
+                    let imp = obj.imp();
+                    if imp.file_id.get() != file_id {
+                        return;
+                    }
+
+                    imp.video_path.replace(Some(file.local.path.clone()));
+                    if imp.hovered.get() {
+                        obj.play_video(&file.local.path);
+                    }
+                }
+                Err(e) => log::warn!("Failed to download a sticker: {e:?}"),
+            }
+        }));
+    }
+
+    fn play_video(&self, path: &str) {
+        let imp = self.imp();
+
+        let media = gtk::MediaFile::for_filename(path);
+        media.set_muted(true);
+        media.set_loop(true);
+        media.play();
+
+        // Keep the thumbnail on screen until the first frame is decoded, so
+        // that the sticker doesn't briefly go blank when the hover starts
+        media.connect_prepared_notify(clone!(#[weak(rename_to = obj)] self, move |media| {
+            if !media.is_prepared() {
+                return;
+            }
+
+            let imp = obj.imp();
+            if imp.media.borrow().as_ref() != Some(media) {
+                return;
+            }
+            if let Some(child) = &*imp.child.borrow() {
+                if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
+                    picture.set_paintable(Some(media));
+                }
+            };
+        }));
+
+        imp.media.replace(Some(media));
+    }
+
+    fn stop_video(&self) {
+        let imp = self.imp();
+
+        if imp.media.take().is_some() {
+            let thumbnail = imp.thumbnail.borrow().clone();
+            if let Some(child) = &*imp.child.borrow() {
+                if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
+                    picture.set_paintable(thumbnail.as_ref());
+                }
+            }
+        }
     }
 
     pub(crate) fn play_animation(&self) {
@@ -171,9 +378,18 @@ impl Sticker {
         let widget: gtk::Widget = match format {
             tdlib::enums::StickerFormat::Tgs => {
                 let animation = rlt::Animation::from_filename(&path);
-                animation.set_loop(looped);
-                animation.use_cache(looped);
-                animation.play();
+                if self.imp().hover_play.get() {
+                    // A never-played animation still renders its first frame,
+                    // so unhovered stickers show up as static previews
+                    animation.set_loop(true);
+                    if self.imp().hovered.get() {
+                        animation.play();
+                    }
+                } else {
+                    animation.set_loop(looped);
+                    animation.use_cache(looped);
+                    animation.play();
+                }
                 animation.upcast()
             }
             tdlib::enums::StickerFormat::Webp => {
@@ -183,6 +399,11 @@ impl Sticker {
 
                 match result {
                     Ok(texture) => {
+                        let texture = texture.upcast::<gdk::Texture>();
+                        if self.imp().file_id.get() == file_id {
+                            self.imp().thumbnail.replace(Some(texture.clone()));
+                        }
+
                         let picture = gtk::Picture::new();
                         picture.set_paintable(Some(&texture));
                         picture.upcast()
@@ -196,8 +417,17 @@ impl Sticker {
             tdlib::enums::StickerFormat::Webm => {
                 let media = gtk::MediaFile::for_filename(&path);
                 media.set_muted(true);
-                media.set_loop(looped);
-                media.play();
+                if self.imp().hover_play.get() {
+                    // GStreamer prerolls the first frame of a never-played
+                    // media file, so it works as a static preview
+                    media.set_loop(true);
+                    if self.imp().hovered.get() {
+                        media.play();
+                    }
+                } else {
+                    media.set_loop(looped);
+                    media.play();
+                }
                 let picture = gtk::Picture::new();
                 picture.set_paintable(Some(&media));
                 picture.upcast()

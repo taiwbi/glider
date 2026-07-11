@@ -13,6 +13,10 @@
     <file compressed="true" preprocess="xml-stripblanks">components/icon_map_marker.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">components/map.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">components/map_window.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">components/media_picker/media_picker.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">components/media_picker/emoji_page.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">components/media_picker/gif_page.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">components/media_picker/sticker_page.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">components/message_entry.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">components/phone_number_input.ui</file>
 

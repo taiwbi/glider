@@ -691,3 +691,31 @@ button.reaction-expand-button {
 .reaction-submenu-header {
   padding: 6px 6px 2px 6px;
 }
+
+/* Media Picker */
+popover.media-picker contents {
+  padding: 0;
+}
+
+label.media-picker-emoji {
+  font-family: "Noto Color Emoji", "Apple Color Emoji", "Segoe UI Emoji", "Twemoji", emoji, sans-serif;
+  font-size: 20px;
+  padding: 4px;
+}
+
+popover.media-picker gridview child {
+  border-radius: 6px;
+}
+
+.media-picker-gif {
+  border-radius: 6px;
+}
+
+/* Keep the grid item size deterministic: (gtk_popover_native_layout rejects surfaces smaller than the minimum size) */
+button.media-picker-item {
+  padding: 2px;
+}
+
+popover.media-picker flowboxchild {
+  padding: 0;
+}
