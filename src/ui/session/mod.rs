@@ -131,6 +131,16 @@ mod imp {
             klass.install_action("session.paste", None, move |widget, _, _| {
                 widget.handle_paste_action();
             });
+
+            klass.install_action(
+                "session.show-message",
+                Some(glib::VariantTy::new("(xx)").unwrap()),
+                move |widget, _, variant| {
+                    let (chat_id, message_id) =
+                        variant.and_then(|v| v.get::<(ChatId, i64)>()).unwrap();
+                    widget.show_message(chat_id, message_id);
+                },
+            );
         }
 
         fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
@@ -196,6 +206,44 @@ impl Session {
                 }
             })),
         }
+    }
+
+    /// Opens a chat at a message, e.g. the source of a reply/quote/forward in another chat.
+    pub(crate) fn show_message(&self, chat_id: ChatId, message_id: i64) {
+        let Some(session) = self.model() else {
+            return;
+        };
+
+        match session.try_chat(chat_id) {
+            Some(chat) => self.show_message_in_chat(&chat, message_id),
+            None => utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
+                // Fetching the chat makes it known locally if we have access to it
+                match tdlib::functions::get_chat(chat_id, obj.model().unwrap().client_().id()).await {
+                    Ok(tdlib::enums::Chat::Chat(data)) => {
+                        match obj.model().unwrap().try_chat(data.id) {
+                            Some(chat) => obj.show_message_in_chat(&chat, message_id),
+                            None => log::warn!("Chat {} is not available", chat_id),
+                        }
+                    }
+                    Err(e) => log::warn!("Failed to get chat {}: {:?}", chat_id, e),
+                }
+            })),
+        }
+    }
+
+    fn show_message_in_chat(&self, chat: &model::Chat, message_id: i64) {
+        let imp = self.imp();
+
+        if imp.content.chat().as_ref() == Some(chat) {
+            imp.content.chat_history().scroll_to_message(message_id);
+        } else {
+            imp.content
+                .chat_history()
+                .set_pending_scroll_to_message(message_id);
+            imp.sidebar.set_selected_chat(Some(chat));
+        }
+
+        imp.split_view.set_show_content(true);
     }
 
     pub(crate) fn handle_paste_action(&self) {

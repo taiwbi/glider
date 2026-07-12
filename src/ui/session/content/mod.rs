@@ -138,6 +138,10 @@ impl Content {
         self.imp().chat_history.handle_paste_action();
     }
 
+    pub(crate) fn chat_history(&self) -> ChatHistory {
+        self.imp().chat_history.get()
+    }
+
     pub(crate) fn chat(&self) -> Option<model::Chat> {
         self.imp().chat.upgrade()
     }

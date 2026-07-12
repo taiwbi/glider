@@ -203,7 +203,6 @@ impl ChatHistoryRow {
     }
 
     pub(crate) fn highlight(&self) {
-        self.center_in_scrolled_window();
         self.add_css_class("highlight");
 
         glib::timeout_add_seconds_local_once(
@@ -212,33 +211,5 @@ impl ChatHistoryRow {
                 row.remove_css_class("highlight");
             }),
         );
-    }
-
-    fn center_in_scrolled_window(&self) {
-        let Some(scrolled) = self
-            .ancestor(gtk::ScrolledWindow::static_type())
-            .and_then(|w| w.downcast::<gtk::ScrolledWindow>().ok())
-        else {
-            return;
-        };
-
-        let adj = scrolled.vadjustment();
-        let viewport_height = scrolled.height() as f64;
-        let row_height = self.height() as f64;
-
-        // Translate the row's top-left corner into the scrolled window's coordinate space.
-        let (_, row_y) = self
-            .translate_coordinates(&scrolled, 0.0, 0.0)
-            .unwrap_or((0.0, 0.0));
-
-        // Current scroll value accounts for the fact that translate_coordinates already
-        // returns coordinates relative to the visible viewport origin.
-        let current_value = adj.value();
-        let absolute_y = current_value + row_y;
-
-        // Target: row centre sits at viewport centre.
-        let desired = absolute_y - (viewport_height / 2.0) + (row_height / 2.0);
-        let clamped = desired.max(adj.lower()).min(adj.upper() - adj.page_size());
-        adj.set_value(clamped);
     }
 }

@@ -208,10 +208,17 @@ impl MessageReply {
         if let Some(message) = self.message() {
             if let Some(reply_to) = message.reply_to() {
                 if let tdlib::enums::MessageReplyTo::Message(reply_to_msg) = reply_to.0 {
-                    let target_message_id = reply_to_msg.message_id;
+                    // The replied message may live in another chat, e.g. when quoting
+                    // a message from a channel.
+                    let chat_id = if reply_to_msg.chat_id != 0 {
+                        reply_to_msg.chat_id
+                    } else {
+                        message.chat_().id()
+                    };
+
                     let _ = self.activate_action(
-                        "chat-history.scroll-to-message",
-                        Some(&target_message_id.to_variant()),
+                        "session.show-message",
+                        Some(&(chat_id, reply_to_msg.message_id).to_variant()),
                     );
                 }
             }

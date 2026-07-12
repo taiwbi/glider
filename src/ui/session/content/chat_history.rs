@@ -36,6 +36,9 @@ mod imp {
         pub(super) viewed_message_ids: RefCell<HashSet<i64>>,
         pub(super) viewed_message_ids_changed: Cell<bool>,
         pub(super) target_highlight_message_id: RefCell<Option<i64>>,
+        pub(super) pending_scroll_message_id: Cell<Option<i64>>,
+        pub(super) centering_generation: Cell<u64>,
+        pub(super) scroll_to_active: Cell<bool>,
         #[template_child]
         pub(super) window_title: TemplateChild<adw::WindowTitle>,
         #[template_child]
@@ -181,39 +184,88 @@ mod imp {
                     return;
                 }
 
+                // Don't fight the centering with stickiness/loading updates while it's active
+                if imp.scroll_to_active.get() {
+                    return;
+                }
+
+                let model = imp.model.borrow().clone();
+                let is_at_end = model.as_ref().map(|m| m.is_at_end()).unwrap_or(true);
+                let is_at_bottom = adj.value() + adj.page_size() + 5.0 >= adj.upper();
+
                 if imp.is_auto_scrolling.get() {
-                    if adj.value() + adj.page_size() + 5.0 >= adj.upper() {
+                    if is_at_bottom {
                         imp.is_auto_scrolling.set(false);
-                        obj.set_sticky(true);
+                        obj.set_sticky(is_at_end);
                     }
                 } else {
-                    obj.set_sticky(adj.value() + adj.page_size() + 5.0 >= adj.upper());
+                    obj.set_sticky(is_at_end && is_at_bottom);
 
-                    if adj.value() >= adj.page_size() * 2.0 && adj.upper() > adj.page_size() * 2.0 {
+                    let Some(model) = model else {
                         return;
-                    }
+                    };
 
-                    if let Some(model) = imp.model.borrow().as_ref() {
+                    // Load newer messages when nearing the bottom of a history with a gap
+                    if !is_at_end && adj.value() + adj.page_size() * 2.0 >= adj.upper() {
                         imp.is_loading_messages.set(true);
 
                         utils::spawn(clone!(#[weak] obj, #[weak] model, async move {
                             obj.imp().is_loading_messages.set(false);
 
                             if let Err(model::ChatHistoryError::Tdlib(e)) =
-                                model.load_older_messages(2).await
+                                model.load_newer_messages(10).await
                             {
-                                log::warn!("Couldn't load more chat messages: {:?}", e);
+                                log::warn!("Couldn't load newer chat messages: {:?}", e);
                             }
                         }));
                     }
+
+                    if adj.value() >= adj.page_size() * 2.0 && adj.upper() > adj.page_size() * 2.0 {
+                        return;
+                    }
+
+                    imp.is_loading_messages.set(true);
+
+                    utils::spawn(clone!(#[weak] obj, #[weak] model, async move {
+                        obj.imp().is_loading_messages.set(false);
+
+                        if let Err(model::ChatHistoryError::Tdlib(e)) =
+                            model.load_older_messages(2).await
+                        {
+                            log::warn!("Couldn't load more chat messages: {:?}", e);
+                        }
+                    }));
                 }
             }));
 
             adj.connect_upper_notify(clone!(#[weak] obj, move |_| {
-                if obj.sticky() || obj.imp().is_auto_scrolling.get() {
+                let imp = obj.imp();
+
+                // Don't snap to bottom while scroll-to is running, or it'll undo the centering
+                if imp.scroll_to_active.get() {
+                    return;
+                }
+
+                if obj.sticky() || imp.is_auto_scrolling.get() {
                     obj.scroll_down();
                 }
             }));
+
+            // A manual scroll takes over from any ongoing centering operation.
+            let scroll_controller =
+                gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+            scroll_controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+            scroll_controller.connect_scroll(clone!(
+                #[weak]
+                obj,
+                #[upgrade_or]
+                glib::Propagation::Proceed,
+                move |_, _, _| {
+                    obj.cancel_centering();
+                    glib::Propagation::Proceed
+                }
+            ));
+            self.scrolled_window.add_controller(scroll_controller);
 
             let click_gesture = gtk::GestureClick::new();
             click_gesture.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
@@ -413,6 +465,8 @@ impl ChatHistory {
 
         let imp = self.imp();
 
+        self.cancel_centering();
+
         if let Some(chat) = old_chat {
             chat.disconnect(imp.chat_handler.replace(None).unwrap());
             if let Some(handler) = imp.chat_pinned_handler.replace(None) {
@@ -456,40 +510,17 @@ impl ChatHistory {
             };
 
             utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] model, async move {
-                let imp = obj.imp();
-
-                imp.is_loading_messages.set(true);
-
-                let scrollbar = imp.scrolled_window.vscrollbar();
-                scrollbar.set_visible(false);
-
-                let adj = imp.list_view.vadjustment().unwrap();
-                adj.set_value(0.0);
-
-                while adj.value() == 0.0 {
-                    match model.load_older_messages(2).await {
-                        Ok(can_load_more) => if !can_load_more {
-                            break;
-                        }
-                        Err(e) => {
-                            log::warn!("Couldn't load initial history messages: {}", e);
-                            break;
-                        }
-                    }
+                if let Some(target_message_id) = obj.imp().pending_scroll_message_id.take() {
+                    obj.scroll_to_message_inner(target_message_id).await;
+                    obj.view_messages();
+                } else {
+                    obj.load_initial_history(&model).await;
                 }
-
-                scrollbar.set_visible(true);
-
-                imp.is_loading_messages.set(false);
-                obj.set_sticky(true);
-
-                obj.view_messages();
             }));
 
             let handler = chat.connect_new_message(clone!(#[weak(rename_to = obj)] self, move |_, msg| {
                 if msg.is_outgoing() {
                     obj.imp().background.animate();
-                    obj.set_sticky(true);
                     obj.scroll_down();
                 }
             }));
@@ -532,6 +563,24 @@ impl ChatHistory {
     fn scroll_down(&self) {
         let imp = self.imp();
 
+        self.cancel_centering();
+
+        // When the loaded history has a gap to the chat's last message, discard it and
+        // load the history again from the bottom.
+        if let Some(model) = imp.model.borrow().clone() {
+            if !model.is_at_end() {
+                if imp.is_loading_messages.get() {
+                    return;
+                }
+
+                utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
+                    model.reset_to_latest();
+                    obj.load_initial_history(&model).await;
+                }));
+                return;
+            }
+        }
+
         imp.is_auto_scrolling.set(true);
 
         glib::idle_add_local_once(clone!(#[weak(rename_to = obj)] self, move || {
@@ -539,6 +588,39 @@ impl ChatHistory {
             let adj = imp.list_view.vadjustment().unwrap();
             adj.set_value(adj.upper() - adj.page_size());
         }));
+    }
+
+    /// Loads history from the chat's last message until the viewport fills, then sticks to bottom.
+    async fn load_initial_history(&self, model: &model::ChatHistoryModel) {
+        let imp = self.imp();
+
+        imp.is_loading_messages.set(true);
+
+        let scrollbar = imp.scrolled_window.vscrollbar();
+        scrollbar.set_visible(false);
+
+        let adj = imp.list_view.vadjustment().unwrap();
+        adj.set_value(0.0);
+
+        while adj.value() == 0.0 {
+            match model.load_older_messages(2).await {
+                Ok(can_load_more) => if !can_load_more {
+                    break;
+                }
+                Err(e) => {
+                    log::warn!("Couldn't load initial history messages: {}", e);
+                    break;
+                }
+            }
+        }
+
+        scrollbar.set_visible(true);
+
+        imp.is_loading_messages.set(false);
+        self.set_sticky(true);
+        self.scroll_down();
+
+        self.view_messages();
     }
 
     pub(crate) fn view_messages(&self) {
@@ -568,106 +650,284 @@ impl ChatHistory {
         });
     }
 
+    /// Sets a message to scroll to next time this chat is displayed.
+    pub(crate) fn set_pending_scroll_to_message(&self, message_id: i64) {
+        self.imp().pending_scroll_message_id.set(Some(message_id));
+    }
+
     async fn scroll_to_message_inner(&self, target_message_id: i64) {
         let imp = self.imp();
+
+        let model = match imp.model.borrow().clone() {
+            Some(model) => model,
+            None => return,
+        };
+
+        // Take over from any centering operation that is still in progress.
+        self.cancel_centering();
+
+        imp.scroll_to_active.set(true);
         imp.target_highlight_message_id.replace(Some(target_message_id));
 
-        for _ in 0..50 {
-            let model = match imp.model.borrow().clone() {
-                Some(model) => model,
-                None => return,
-            };
+        // Turn off sticky/auto-scroll first, or upper-notify would undo the scroll-to
+        imp.is_auto_scrolling.set(false);
+        self.set_sticky(false);
 
-            let n_items = model.n_items();
-            let mut found_position = None;
-            for i in 0..n_items {
-                if let Some(item_obj) = model.item(i) {
-                    if let Ok(item) = item_obj.downcast::<model::ChatHistoryItem>() {
-                        if let Some(msg) = item.message() {
-                            if msg.id() == target_message_id {
-                                found_position = Some(i);
-                                break;
-                            }
-                        }
-                    }
+        // Cancel any in-flight kinetic deceleration, which would otherwise fight the centering
+        if imp.scrolled_window.is_kinetic_scrolling() {
+            imp.scrolled_window.set_kinetic_scrolling(false);
+            imp.scrolled_window.set_kinetic_scrolling(true);
+        }
+
+        // Load history around the target instead of looping through everything in between
+        let was_loaded = model_contains_message(model.upcast_ref(), target_message_id);
+        if !was_loaded {
+            imp.is_loading_messages.set(true);
+            let result = model.load_around_message(target_message_id).await;
+            imp.is_loading_messages.set(false);
+
+            if let Err(e) = result {
+                log::warn!(
+                    "Couldn't load chat history around message {}: {}",
+                    target_message_id,
+                    e
+                );
+                imp.target_highlight_message_id.replace(None);
+                imp.scroll_to_active.set(false);
+                return;
+            }
+        }
+
+        let Some(position) = self.find_position_by_message_id(target_message_id) else {
+            imp.target_highlight_message_id.replace(None);
+            imp.scroll_to_active.set(false);
+            return;
+        };
+
+        let realized_row = self.find_row_by_message_id(target_message_id);
+
+        // If already fully visible, just highlight it (skip right after a reload,
+        // since rows haven't been laid out yet and bounds are stale)
+        if was_loaded {
+            if let Some(row) = &realized_row {
+                if self.is_row_fully_visible(row) {
+                    imp.target_highlight_message_id.replace(None);
+                    imp.scroll_to_active.set(false);
+                    row.highlight();
+                    return;
                 }
             }
+        }
 
-            if let Some(_pos) = found_position {
-                let actual_model = match imp.list_view.model() {
-                    Some(m) => m,
-                    None => return,
-                };
+        // Only a mapped row with real bounds can be centered on without jumping first
+        let row_usable = realized_row.as_ref().is_some_and(|row| {
+            row.is_mapped()
+                && row
+                    .compute_bounds(&*imp.list_view)
+                    .is_some_and(|bounds| bounds.height() > 0.0)
+        });
 
-                let mut found_actual_index = None;
-                for i in 0..actual_model.n_items() {
-                    if let Some(item_obj) = actual_model.item(i) {
-                        if let Ok(item) = item_obj.downcast::<model::ChatHistoryItem>() {
-                            if let Some(msg) = item.message() {
-                                if msg.id() == target_message_id {
-                                    found_actual_index = Some(i);
-                                    break;
+        if !was_loaded || !row_usable {
+            self.jump_to_position(position);
+        }
+
+        self.start_centering(target_message_id);
+    }
+
+    fn jump_to_position(&self, position: u32) {
+        let scroll_info = gtk::ScrollInfo::new();
+        scroll_info.set_enable_vertical(true);
+        self.imp()
+            .list_view
+            .scroll_to(position, gtk::ListScrollFlags::empty(), Some(scroll_info));
+    }
+
+    /// Keeps nudging the scroll position each frame until the target row is centered,
+    /// then highlights it. Needed because GtkListView uses estimated row sizes and
+    /// keeps correcting them over several frames, so one jump usually overshoots.
+    fn start_centering(&self, target_message_id: i64) {
+        let imp = self.imp();
+
+        let generation = imp.centering_generation.get().wrapping_add(1);
+        imp.centering_generation.set(generation);
+
+        let ticks = Cell::new(0u32);
+        let stable_ticks = Cell::new(0u32);
+        let ticks_since_jump = Cell::new(0u32);
+
+        self.add_tick_callback(move |obj, _clock| {
+            let imp = obj.imp();
+
+            // A newer scroll request or a manual scroll took over.
+            if imp.centering_generation.get() != generation {
+                return glib::ControlFlow::Break;
+            }
+
+            ticks.set(ticks.get() + 1);
+            ticks_since_jump.set(ticks_since_jump.get() + 1);
+
+            let row = obj.find_row_by_message_id(target_message_id);
+
+            let settled = match &row {
+                Some(row) => {
+                    match obj.centering_delta(row) {
+                        Some(delta) if delta.abs() <= 2.0 => {
+                            stable_ticks.set(stable_ticks.get() + 1);
+                        }
+                        Some(delta) => {
+                            // Ease short corrections so they read as a smooth scroll
+                            let step = if delta.abs() <= 12.0 {
+                                delta
+                            } else {
+                                delta * 0.35
+                            };
+                            let moved = obj.scroll_by(step);
+
+                            if moved.abs() >= 0.5 {
+                                stable_ticks.set(0);
+                            } else if obj.is_row_fully_visible(row) {
+                                // Clamped at the edge of the history: as centered as it gets
+                                stable_ticks.set(stable_ticks.get() + 1);
+                            } else {
+                                // Clamped but not fully visible: size estimates are still
+                                // off, jump to re-anchor
+                                stable_ticks.set(0);
+                                if ticks_since_jump.get() >= 10 {
+                                    ticks_since_jump.set(0);
+                                    if let Some(position) =
+                                        obj.find_position_by_message_id(target_message_id)
+                                    {
+                                        obj.jump_to_position(position);
+                                    }
+                                }
+                            }
+                        }
+                        None => {
+                            stable_ticks.set(0);
+
+                            // Row exists but isn't allocated yet: jump to it again
+                            if ticks_since_jump.get() >= 10 {
+                                ticks_since_jump.set(0);
+                                if let Some(position) =
+                                    obj.find_position_by_message_id(target_message_id)
+                                {
+                                    obj.jump_to_position(position);
                                 }
                             }
                         }
                     }
+
+                    // Wait for several stable frames to catch late size corrections (GIFs, stickers)
+                    stable_ticks.get() >= 10
                 }
+                None => {
+                    stable_ticks.set(0);
 
-                if let Some(i) = found_actual_index {
-                    self.set_sticky(false);
+                    // Row fell out of the realized range due to a size re-estimation
+                    if ticks_since_jump.get() >= 10 {
+                        ticks_since_jump.set(0);
 
-                    let scroll_info = gtk::ScrollInfo::new();
-                    scroll_info.set_enable_vertical(true);
-                    imp.list_view.scroll_to(i, gtk::ListScrollFlags::empty(), Some(scroll_info));
-
-                    glib::timeout_add_local_once(
-                        std::time::Duration::from_millis(150),
-                        clone!(#[weak(rename_to = chat_history)] self, move || {
-                            let imp = chat_history.imp();
-                            if let Some(row) = chat_history.find_row_by_message_id(target_message_id) {
-                                row.highlight();
-                                imp.target_highlight_message_id.replace(None);
+                        match obj.find_position_by_message_id(target_message_id) {
+                            Some(position) => {
+                                obj.jump_to_position(position);
+                                false
                             }
-                        }),
-                    );
-                }
-                return;
-            }
-
-            // Target not found in current model. Check if it's older than the oldest loaded message.
-            let mut oldest_message_id = None;
-            for i in (0..n_items).rev() {
-                if let Some(item_obj) = model.item(i) {
-                    if let Ok(item) = item_obj.downcast::<model::ChatHistoryItem>() {
-                        if let Some(msg) = item.message() {
-                            oldest_message_id = Some(msg.id());
-                            break;
+                            // The message disappeared from the model: give up.
+                            None => true,
                         }
+                    } else {
+                        false
                     }
                 }
-            }
+            };
 
-            if let Some(oldest_id) = oldest_message_id {
-                if target_message_id < oldest_id {
-                    // Try to load older messages
-                    imp.is_loading_messages.set(true);
-                    let load_result = model.load_older_messages(20).await;
-                    imp.is_loading_messages.set(false);
-
-                    match load_result {
-                        Ok(can_load_more) => {
-                            if !can_load_more {
-                                break;
-                            }
-                        }
-                        Err(_) => break,
-                    }
-                } else {
-                    break;
+            if settled || ticks.get() >= 240 {
+                if let Some(row) = row {
+                    row.highlight();
                 }
-            } else {
-                break;
+                imp.target_highlight_message_id.replace(None);
+                imp.scroll_to_active.set(false);
+                return glib::ControlFlow::Break;
             }
+
+            glib::ControlFlow::Continue
+        });
+    }
+
+    /// Cancels an ongoing centering operation.
+    fn cancel_centering(&self) {
+        let imp = self.imp();
+        imp.scroll_to_active.set(false);
+        imp.centering_generation
+            .set(imp.centering_generation.get().wrapping_add(1));
+    }
+
+    /// Position in the list view model, which may differ from the history model
+    /// (channels wrap it in a GtkFlattenListModel for sponsored messages).
+    fn find_position_by_message_id(&self, target_message_id: i64) -> Option<u32> {
+        let model = self.imp().list_view.model()?;
+
+        (0..model.n_items()).find(|&i| {
+            model
+                .item(i)
+                .and_then(|obj| obj.downcast::<model::ChatHistoryItem>().ok())
+                .is_some_and(|item| {
+                    item.message()
+                        .is_some_and(|msg| msg.id() == target_message_id)
+                })
+        })
+    }
+
+    /// Distance from having the row vertically centered. Rows taller than the
+    /// viewport count as centered when their top aligns with the viewport's top.
+    fn centering_delta(&self, row: &ui::ChatHistoryRow) -> Option<f64> {
+        let imp = self.imp();
+        let adj = imp.list_view.vadjustment().unwrap();
+
+        let bounds = row.compute_bounds(&*imp.list_view)?;
+
+        // An unallocated row has a zero-sized rect: there is no valid position to
+        // compute a delta from.
+        if bounds.height() <= 0.0 {
+            return None;
+        }
+
+        let page_size = adj.page_size();
+        let row_top = bounds.y() as f64;
+        let row_height = bounds.height() as f64;
+
+        Some(if row_height >= page_size {
+            row_top
+        } else {
+            row_top + row_height / 2.0 - page_size / 2.0
+        })
+    }
+
+    /// Moves the scroll position by the given amount, clamped to range. Returns the actual delta.
+    fn scroll_by(&self, delta: f64) -> f64 {
+        let adj = self.imp().list_view.vadjustment().unwrap();
+
+        let old_value = adj.value();
+        let max_value = (adj.upper() - adj.page_size()).max(adj.lower());
+        adj.set_value((old_value + delta).clamp(adj.lower(), max_value));
+
+        adj.value() - old_value
+    }
+
+    fn is_row_fully_visible(&self, row: &ui::ChatHistoryRow) -> bool {
+        let imp = self.imp();
+        let adj = imp.list_view.vadjustment().unwrap();
+
+        if !row.is_mapped() {
+            return false;
+        }
+
+        match row.compute_bounds(&*imp.list_view) {
+            // Zero-sized rect means the row was never allocated; ignore its position
+            Some(bounds) if bounds.height() > 0.0 => {
+                bounds.y() >= 0.0 && (bounds.y() + bounds.height()) as f64 <= adj.page_size()
+            }
+            _ => false,
         }
     }
 
@@ -675,6 +935,11 @@ impl ChatHistory {
         let Some(target_id) = *self.imp().target_highlight_message_id.borrow() else {
             return;
         };
+
+        // The centering loop highlights the row itself once it settles
+        if self.imp().scroll_to_active.get() {
+            return;
+        }
 
         if let Some(item) = row.item() {
             if let Some(history_item) = item.downcast_ref::<model::ChatHistoryItem>() {
@@ -738,6 +1003,15 @@ impl ChatHistory {
             window.present();
         }
     }
+}
+
+fn model_contains_message(model: &gio::ListModel, message_id: i64) -> bool {
+    (0..model.n_items()).any(|i| {
+        model
+            .item(i)
+            .and_then(|obj| obj.downcast::<model::ChatHistoryItem>().ok())
+            .is_some_and(|item| item.message().is_some_and(|msg| msg.id() == message_id))
+    })
 }
 
 fn find_row_in_widget(widget: &gtk::Widget, target_message_id: i64) -> Option<ui::ChatHistoryRow> {

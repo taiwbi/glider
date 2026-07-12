@@ -491,11 +491,12 @@ impl Chat {
     pub(crate) async fn get_chat_history(
         &self,
         from_id: MessageId,
+        offset: i32,
         limit: i32,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
         let client_id = self.session_().client_().id();
         let result =
-            tdlib::functions::get_chat_history(self.id(), from_id, 0, limit, false, client_id)
+            tdlib::functions::get_chat_history(self.id(), from_id, offset, limit, false, client_id)
                 .await;
 
         let tdlib::enums::Messages::Messages(data) = result?;

@@ -28,6 +28,7 @@ mod imp {
     pub(crate) struct ChatHistoryModel {
         pub(super) chat: glib::WeakRef<model::Chat>,
         pub(super) is_loading: Cell<bool>,
+        pub(super) is_at_end: Cell<bool>,
         pub(super) list: RefCell<VecDeque<model::ChatHistoryItem>>,
     }
 
@@ -87,15 +88,24 @@ impl ChatHistoryModel {
         let obj: ChatHistoryModel = glib::Object::new();
 
         obj.imp().chat.set(Some(chat));
+        obj.imp().is_at_end.set(true);
 
         chat.connect_new_message(clone!(#[weak] obj, move |_, message| {
-            obj.push_front(message);
+            // avoid a gap: only append if we're not missing any messages already
+            if obj.is_at_end() {
+                obj.push_front(message);
+            }
         }));
         chat.connect_deleted_message(clone!(#[weak] obj, move |_, message| {
             obj.remove(message);
         }));
 
         obj
+    }
+
+    /// Whether the loaded history reaches the chat's last message.
+    pub(crate) fn is_at_end(&self) -> bool {
+        self.imp().is_at_end.get()
     }
 
     /// Loads older messages from this chat history.
@@ -119,7 +129,7 @@ impl ChatHistoryModel {
 
         imp.is_loading.set(true);
 
-        let result = self.chat().get_chat_history(oldest_message_id, limit).await;
+        let result = self.chat().get_chat_history(oldest_message_id, 0, limit).await;
 
         imp.is_loading.set(false);
 
@@ -131,6 +141,170 @@ impl ChatHistoryModel {
 
         self.append(messages);
         Ok(true)
+    }
+
+    /// Loads newer messages, useful after `load_around_message` left a gap at the front.
+    /// Returns `true` when more newer messages can be loaded.
+    pub(crate) async fn load_newer_messages(&self, limit: i32) -> Result<bool, ChatHistoryError> {
+        let imp = self.imp();
+
+        if imp.is_at_end.get() {
+            return Ok(false);
+        }
+
+        if imp.is_loading.get() {
+            return Err(ChatHistoryError::AlreadyLoading);
+        }
+
+        let newest_message_id = imp
+            .list
+            .borrow()
+            .iter()
+            .find_map(|item| item.message())
+            .map(|m| m.id());
+
+        let Some(newest_message_id) = newest_message_id else {
+            imp.is_at_end.set(true);
+            return Ok(false);
+        };
+
+        imp.is_loading.set(true);
+
+        // Negative offset asks TDLib for newer messages; retry since it may return none.
+        let mut newer = vec![];
+        for _ in 0..3 {
+            match self
+                .chat()
+                .get_chat_history(newest_message_id, -limit, limit + 1)
+                .await
+            {
+                Ok(messages) => {
+                    newer = messages
+                        .into_iter()
+                        .filter(|m| m.id() > newest_message_id)
+                        .collect::<Vec<_>>();
+
+                    if !newer.is_empty() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    imp.is_loading.set(false);
+                    return Err(ChatHistoryError::Tdlib(e));
+                }
+            }
+        }
+
+        imp.is_loading.set(false);
+
+        if newer.is_empty() {
+            imp.is_at_end.set(true);
+            return Ok(false);
+        }
+
+        let newest_loaded_id = newer.first().map(|m| m.id()).unwrap();
+
+        // Reverse: they come newest-first, but we prepend oldest-first.
+        for message in newer.into_iter().rev() {
+            self.push_front(message);
+        }
+
+        let at_end = self
+            .chat()
+            .last_message()
+            .map(|m| newest_loaded_id >= m.id())
+            .unwrap_or(false);
+        imp.is_at_end.set(at_end);
+
+        Ok(!at_end)
+    }
+
+    /// Replaces the history with the given message plus ~5 older and ~10 newer ones.
+    pub(crate) async fn load_around_message(
+        &self,
+        message_id: i64,
+    ) -> Result<(), ChatHistoryError> {
+        let imp = self.imp();
+
+        if imp.is_loading.get() {
+            return Err(ChatHistoryError::AlreadyLoading);
+        }
+
+        imp.is_loading.set(true);
+
+        let chat = self.chat();
+
+        // Anchor the history request on the target message; make sure it's fetched first.
+        if let Err(e) = chat.fetch_message(message_id).await {
+            imp.is_loading.set(false);
+            return Err(ChatHistoryError::Tdlib(e));
+        }
+
+        // Retry until we get the target message along with some surrounding context.
+        let mut messages = vec![];
+        for _ in 0..4 {
+            match chat.get_chat_history(message_id, -10, 16).await {
+                Ok(msgs) => {
+                    let has_target = msgs.iter().any(|m| m.id() == message_id);
+                    let len = msgs.len();
+                    messages = msgs;
+
+                    if has_target && len >= 5 {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    imp.is_loading.set(false);
+                    return Err(ChatHistoryError::Tdlib(e));
+                }
+            }
+        }
+
+        if !messages.iter().any(|m| m.id() == message_id) {
+            // At the very least show the target message itself.
+            match chat.fetch_message(message_id).await {
+                Ok(message) => messages = vec![message],
+                Err(e) => {
+                    imp.is_loading.set(false);
+                    return Err(ChatHistoryError::Tdlib(e));
+                }
+            }
+        }
+
+        imp.is_loading.set(false);
+
+        self.clear();
+
+        let newest_loaded_id = messages.first().map(|m| m.id()).unwrap();
+        self.append(messages);
+
+        let at_end = chat
+            .last_message()
+            .map(|m| newest_loaded_id >= m.id())
+            .unwrap_or(true);
+        imp.is_at_end.set(at_end);
+
+        Ok(())
+    }
+
+    /// Clears the model so the history reloads from the chat's last message.
+    pub(crate) fn reset_to_latest(&self) {
+        self.clear();
+        self.imp().is_at_end.set(true);
+    }
+
+    fn clear(&self) {
+        let removed = {
+            let mut list = self.imp().list.borrow_mut();
+            let removed = list.len();
+            list.clear();
+            removed
+        };
+
+        if removed > 0 {
+            self.upcast_ref::<gio::ListModel>()
+                .items_changed(0, removed as u32, 0);
+        }
     }
 
     fn items_changed(&self, position: u32, removed: u32, added: u32) {
@@ -269,25 +443,28 @@ impl ChatHistoryModel {
             // The elements in this list are ordered. While the day dividers are ordered
             // only by their date time, the messages are additionally sorted by their id. We
             // can exploit this by applying a binary search.
-            let index = list
-                .binary_search_by(|m| match m.type_() {
-                    model::ChatHistoryItemType::Message(other_message) => {
-                        message.id().cmp(&other_message.id())
+            let index = match list.binary_search_by(|m| match m.type_() {
+                model::ChatHistoryItemType::Message(other_message) => {
+                    message.id().cmp(&other_message.id())
+                }
+                model::ChatHistoryItemType::DayDivider(date_time) => {
+                    let ordering = glib::DateTime::from_unix_utc(message.date() as i64)
+                        .unwrap()
+                        .cmp(date_time);
+                    if let Ordering::Equal = ordering {
+                        // We found the day divider of the message. Therefore, the message
+                        // must be among the following elements.
+                        Ordering::Greater
+                    } else {
+                        ordering
                     }
-                    model::ChatHistoryItemType::DayDivider(date_time) => {
-                        let ordering = glib::DateTime::from_unix_utc(message.date() as i64)
-                            .unwrap()
-                            .cmp(date_time);
-                        if let Ordering::Equal = ordering {
-                            // We found the day divider of the message. Therefore, the message
-                            // must be among the following elements.
-                            Ordering::Greater
-                        } else {
-                            ordering
-                        }
-                    }
-                })
-                .unwrap();
+                }
+            }) {
+                Ok(index) => index,
+                // The message may not be part of the loaded history, e.g. when the model
+                // was centered around an old message.
+                Err(_) => return,
+            };
 
             list.remove(index);
             index as u32
