@@ -45,6 +45,7 @@ pub(crate) use self::session::EventRow;
 pub(crate) use self::session::ForwardWindow;
 pub(crate) use self::session::PinnedMessagesWindow;
 pub(crate) use self::session::MediaPicture;
+pub(crate) use self::session::MessageAudio;
 pub(crate) use self::session::MessageBase;
 pub(crate) use self::session::MessageBaseExt;
 pub(crate) use self::session::MessageBaseImpl;
@@ -65,6 +66,7 @@ pub(crate) use self::session::MessageSticker;
 pub(crate) use self::session::MessageText;
 pub(crate) use self::session::MessageVenue;
 pub(crate) use self::session::MessageVideo;
+pub(crate) use self::session::MessageVoiceNote;
 pub(crate) use self::session::PreferencesWindow;
 pub(crate) use self::session::Row as SessionRow;
 pub(crate) use self::session::SendMediaWindow;
@@ -86,6 +88,7 @@ pub(crate) use self::session::SidebarSearchSectionRow;
 pub(crate) use self::session::SidebarSearchSectionType;
 pub(crate) use self::session::SidebarSelection;
 pub(crate) use self::session::Switcher as SessionSwitcher;
+pub(crate) use self::session::VoiceNoteWaveform;
 pub(crate) use self::window::Window;
 
 pub(crate) fn init() {
@@ -123,6 +126,7 @@ pub(crate) fn init() {
     MediaPickerStickerPage::static_type();
     GifItem::static_type();
     MediaPicture::static_type();
+    MessageAudio::static_type();
     MessageBase::static_type();
     MessageBubble::static_type();
     MessageDocument::static_type();
@@ -142,6 +146,7 @@ pub(crate) fn init() {
     MessageText::static_type();
     MessageVenue::static_type();
     MessageVideo::static_type();
+    MessageVoiceNote::static_type();
     PhoneNumberInput::static_type();
     PreferencesWindow::static_type();
     SendMediaWindow::static_type();
@@ -165,5 +170,6 @@ pub(crate) fn init() {
     SidebarSearchSectionType::static_type();
     Snow::static_type();
     Sticker::static_type();
+    VoiceNoteWaveform::static_type();
     Window::static_type();
 }

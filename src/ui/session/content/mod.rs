@@ -25,6 +25,7 @@ pub(crate) use self::event_row::EventRow;
 pub(crate) use self::forward_window::ForwardWindow;
 pub(crate) use self::pinned_messages_window::PinnedMessagesWindow;
 pub(crate) use self::message_row::MediaPicture;
+pub(crate) use self::message_row::MessageAudio;
 pub(crate) use self::message_row::MessageBase;
 pub(crate) use self::message_row::MessageBaseExt;
 pub(crate) use self::message_row::MessageBaseImpl;
@@ -44,7 +45,9 @@ pub(crate) use self::message_row::MessageSticker;
 pub(crate) use self::message_row::MessageText;
 pub(crate) use self::message_row::MessageVenue;
 pub(crate) use self::message_row::MessageVideo;
+pub(crate) use self::message_row::MessageVoiceNote;
 pub(crate) use self::message_row::Row as MessageRow;
+pub(crate) use self::message_row::VoiceNoteWaveform;
 pub(crate) use self::send_media_window::SendMediaWindow;
 use crate::model;
 

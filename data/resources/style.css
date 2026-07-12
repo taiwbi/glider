@@ -370,6 +370,29 @@ messagebubble.document .file.with-thumbnail:active > overlay > picture {
   filter: brightness(1.08);
 }
 
+messagebubble.document.voice-note {
+  min-width: 200px;
+}
+
+voicenotewaveform {
+  color: @accent_color;
+  min-height: 24px;
+}
+
+messagebubble.document.outgoing voicenotewaveform {
+  /* depends on bubble color */
+  color: #79c271;
+}
+
+messagebubble.document.voice-note label.listened-dot {
+  color: @accent_color;
+  font-size: 6pt;
+}
+
+messagebubble.document.outgoing.voice-note label.listened-dot {
+  color: #79c271;
+}
+
 messagebubble.media.with-label mediapicture {
   border-bottom-right-radius: 0;
   border-bottom-left-radius: 0;

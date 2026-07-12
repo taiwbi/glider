@@ -1,3 +1,4 @@
+mod audio;
 mod base;
 mod bubble;
 mod document;
@@ -24,6 +25,9 @@ use gtk::glib;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
+pub(crate) use self::audio::MessageAudio;
+pub(crate) use self::audio::MessageVoiceNote;
+pub(crate) use self::audio::VoiceNoteWaveform;
 pub(crate) use self::base::MessageBase;
 pub(crate) use self::base::MessageBaseExt;
 pub(crate) use self::base::MessageBaseImpl;
@@ -426,6 +430,12 @@ impl Row {
                     if matches!(data.sticker.format, tdlib::enums::StickerFormat::Webp | tdlib::enums::StickerFormat::Tgs | tdlib::enums::StickerFormat::Webm) =>
                 {
                     self.update_specific_content::<_, ui::MessageSticker>(message_);
+                }
+                MessageAudio(_) => {
+                    self.update_specific_content::<_, ui::MessageAudio>(message_);
+                }
+                MessageVoiceNote(_) => {
+                    self.update_specific_content::<_, ui::MessageVoiceNote>(message_);
                 }
                 MessageDocument(_) => {
                     self.update_specific_content::<_, ui::MessageDocument>(message_);

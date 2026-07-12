@@ -120,4 +120,8 @@ impl StatusIndicator {
         imp.loading_indicator.set_progress(progress);
         imp.status_image.set_icon_name(Some(icon_name));
     }
+
+    pub(crate) fn set_icon_name(&self, icon_name: &str) {
+        self.imp().status_image.set_icon_name(Some(icon_name));
+    }
 }

@@ -12,6 +12,7 @@ ellipse = "0.2"
 emojis = "0.7"
 futures = { version = "0.3", default-features = false }
 gettext-rs = { version = "0.7", features = ["gettext-system"] }
+gst = { version = "0.24", package = "gstreamer" }
 gtk = { version = "0.10", package = "gtk4", features = ["gnome_49", "blueprint"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap = "2"

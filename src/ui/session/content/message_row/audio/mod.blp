@@ -1,0 +1,60 @@
+using Gtk 4.0;
+
+template $PaplMessageAudio : $PaplMessageBase {
+  layout-manager: BinLayout {};
+
+  $PaplMessageBubble message_bubble {
+    styles ["document", "audio"]
+
+    prefix: Box file_box {
+      spacing: 6;
+
+      styles ["file"]
+
+      GestureClick click {
+        button: 1;
+      }
+
+      Overlay {
+
+        [overlay]
+        Picture album_cover_picture {
+          content-fit: cover;
+          visible: false;
+        }
+
+        [overlay]
+        $PaplMessageDocumentStatusIndicator status_indicator {
+          halign: center;
+          valign: center;
+        }
+      }
+
+
+      Box {
+        hexpand: true;
+        valign: center;
+        orientation: vertical;
+
+        Label title_label {
+          xalign: 0;
+          ellipsize: middle;
+        }
+
+        Label performer_label {
+          styles ["dim-label", "caption"]
+
+          xalign: 0;
+          ellipsize: end;
+          visible: false;
+        }
+
+        Label time_label {
+          styles ["numeric", "dim-label", "caption"]
+
+          xalign: 0;
+        }
+      }
+    };
+  }
+}

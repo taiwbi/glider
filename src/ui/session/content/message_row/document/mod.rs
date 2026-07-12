@@ -1,4 +1,4 @@
-mod file_status;
+pub(super) mod file_status;
 mod status_indicator;
 
 use std::cell::RefCell;

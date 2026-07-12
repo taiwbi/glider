@@ -1,0 +1,55 @@
+using Gtk 4.0;
+
+template $PaplMessageVoiceNote : $PaplMessageBase {
+  layout-manager: BinLayout {};
+
+  $PaplMessageBubble message_bubble {
+    styles ["document", "voice-note"]
+
+    prefix: Box file_box {
+      spacing: 6;
+
+      styles ["file"]
+
+      GestureClick click {
+        button: 1;
+      }
+
+      Overlay {
+
+        [overlay]
+        $PaplMessageDocumentStatusIndicator status_indicator {
+          halign: center;
+          valign: center;
+          masked: true;
+        }
+      }
+
+      Box {
+        hexpand: true;
+        valign: center;
+        orientation: vertical;
+        spacing: 3;
+
+        $PaplVoiceNoteWaveform waveform {}
+
+        Box {
+          spacing: 3;
+
+          Label time_label {
+            styles ["numeric", "dim-label", "caption"]
+
+            xalign: 0;
+          }
+
+          Label listened_dot {
+            styles ["caption", "listened-dot"]
+
+            label: "●";
+            visible: false;
+          }
+        }
+      }
+    };
+  }
+}

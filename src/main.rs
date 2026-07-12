@@ -43,6 +43,7 @@ fn main() -> glib::ExitCode {
             std::ops::ControlFlow::Break(glib::ExitCode::from(0))
         } else {
             adw::init().expect("Failed to init GTK/libadwaita");
+            gst::init().expect("Failed to init GStreamer");
             ui::init();
 
             // Prepare i18n
