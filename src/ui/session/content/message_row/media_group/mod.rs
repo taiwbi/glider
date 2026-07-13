@@ -1,0 +1,190 @@
+mod cell;
+mod file_row;
+mod mosaic;
+
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
+use adw::prelude::*;
+use glib::clone;
+use gtk::glib;
+use gtk::subclass::prelude::*;
+use gtk::CompositeTemplate;
+
+pub(crate) use self::cell::AlbumCell;
+pub(crate) use self::file_row::AlbumFileRow;
+pub(crate) use self::mosaic::AlbumMosaic;
+use crate::model;
+use crate::ui;
+use crate::ui::MessageBaseExt;
+use crate::utils;
+
+mod imp {
+    use super::*;
+
+    #[derive(Debug, Default, CompositeTemplate)]
+    #[template(resource = "/app/drey/paper-plane/ui/session/content/message_row/media_group/mod.ui")]
+    pub(crate) struct MessageMediaGroup {
+        pub(super) media_group: glib::WeakRef<model::MediaGroup>,
+        pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
+        #[template_child]
+        pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
+        #[template_child]
+        pub(super) content_bin: TemplateChild<adw::Bin>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for MessageMediaGroup {
+        const NAME: &'static str = "PaplMessageMediaGroup";
+        type Type = super::MessageMediaGroup;
+        type ParentType = ui::MessageBase;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for MessageMediaGroup {
+        fn properties() -> &'static [glib::ParamSpec] {
+            static PROPERTIES: OnceLock<Vec<glib::ParamSpec>> = OnceLock::new();
+            PROPERTIES.get_or_init(|| {
+                vec![glib::ParamSpecObject::builder::<model::MediaGroup>("message")
+                    .explicit_notify()
+                    .build()]
+            })
+        }
+
+        fn set_property(&self, _id: usize, value: &glib::Value, pspec: &glib::ParamSpec) {
+            let obj = self.obj();
+
+            match pspec.name() {
+                "message" => obj.set_message(value.get().unwrap()),
+                _ => unimplemented!(),
+            }
+        }
+
+        fn property(&self, _id: usize, pspec: &glib::ParamSpec) -> glib::Value {
+            match pspec.name() {
+                "message" => self.media_group.upgrade().to_value(),
+                _ => unimplemented!(),
+            }
+        }
+    }
+
+    impl WidgetImpl for MessageMediaGroup {}
+    impl ui::MessageBaseImpl for MessageMediaGroup {}
+}
+
+glib::wrapper! {
+    pub(crate) struct MessageMediaGroup(ObjectSubclass<imp::MessageMediaGroup>)
+        @extends gtk::Widget, ui::MessageBase,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl ui::MessageBaseExt for MessageMediaGroup {
+    type Message = model::MediaGroup;
+
+    fn set_message(&self, media_group: &Self::Message) {
+        let imp = self.imp();
+
+        if imp.media_group.upgrade().as_ref() == Some(media_group) {
+            return;
+        }
+
+        if let Some(old_group) = imp.media_group.upgrade() {
+            if let Some(handler_id) = imp.handler_id.take() {
+                old_group.disconnect(handler_id);
+            }
+        }
+
+        imp.media_group.set(Some(media_group));
+
+        // The bubble draws the sender, reply and indicators off the album's
+        // oldest message, matching the order the messages were sent in.
+        imp.message_bubble
+            .update_from_message(&media_group.oldest_message(), false);
+
+        let handler_id =
+            media_group.connect_messages_changed(clone!(#[weak(rename_to = obj)] self, move |group| {
+                obj.rebuild(group);
+            }));
+        imp.handler_id.replace(Some(handler_id));
+
+        self.rebuild(media_group);
+
+        self.notify("message");
+    }
+}
+
+impl MessageMediaGroup {
+    fn rebuild(&self, media_group: &model::MediaGroup) {
+        let imp = self.imp();
+        let messages = media_group.messages();
+
+        let is_visual = messages.first().is_some_and(|message| {
+            matches!(
+                message.content().0,
+                tdlib::enums::MessageContent::MessagePhoto(_)
+                    | tdlib::enums::MessageContent::MessageVideo(_)
+                    | tdlib::enums::MessageContent::MessageAnimation(_)
+            )
+        });
+
+        if is_visual {
+            imp.message_bubble.add_css_class("media");
+            imp.message_bubble.remove_css_class("document");
+
+            let mosaic = AlbumMosaic::new();
+            for message in &messages {
+                let cell = AlbumCell::new();
+                cell.set_message(message);
+                mosaic.add_cell(&cell);
+            }
+            imp.content_bin.set_child(Some(&mosaic));
+        } else {
+            imp.message_bubble.remove_css_class("media");
+            imp.message_bubble.add_css_class("document");
+
+            let list = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .build();
+            list.add_css_class("album-files");
+            for message in &messages {
+                let row = AlbumFileRow::new();
+                row.set_message(message);
+                list.append(&row);
+            }
+            imp.content_bin.set_child(Some(&list));
+        }
+
+        // Albums carry their caption on a single message; show whichever one has it.
+        let caption = messages
+            .iter()
+            .find_map(|message| {
+                let text = utils::parse_formatted_text(message_caption(message));
+                (!text.is_empty()).then_some(text)
+            })
+            .unwrap_or_default();
+        imp.message_bubble.set_label(caption);
+    }
+}
+
+fn message_caption(message: &model::Message) -> tdlib::types::FormattedText {
+    use tdlib::enums::MessageContent::*;
+
+    match message.content().0 {
+        MessagePhoto(data) => data.caption,
+        MessageVideo(data) => data.caption,
+        MessageAnimation(data) => data.caption,
+        MessageAudio(data) => data.caption,
+        MessageDocument(data) => data.caption,
+        _ => tdlib::types::FormattedText {
+            text: String::new(),
+            entities: vec![],
+        },
+    }
+}

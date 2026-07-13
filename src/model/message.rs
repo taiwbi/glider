@@ -75,6 +75,8 @@ mod imp {
         #[property(get, set, construct_only)]
         pub(super) date: OnceCell<i32>,
         #[property(get, set, construct_only)]
+        pub(super) media_album_id: OnceCell<i64>,
+        #[property(get, set, construct_only)]
         pub(super) interaction_info: OnceCell<model::MessageInteractionInfo>,
         #[property(get, set, construct_only)]
         pub(super) forward_info: OnceCell<Option<model::MessageForwardInfo>>,
@@ -167,6 +169,7 @@ impl Message {
                     .map(model::BoxedMessageSendingState),
             )
             .property("date", td_message.date)
+            .property("media-album-id", td_message.media_album_id)
             .property(
                 "interaction-info",
                 model::MessageInteractionInfo::from(td_message.interaction_info),

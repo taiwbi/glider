@@ -123,7 +123,7 @@ impl ChatHistoryModel {
             .borrow()
             .iter()
             .rev()
-            .find_map(|item| item.message())
+            .find_map(|item| item.oldest_message())
             .map(|m| m.id())
             .unwrap_or_default();
 
@@ -160,7 +160,7 @@ impl ChatHistoryModel {
             .list
             .borrow()
             .iter()
-            .find_map(|item| item.message())
+            .find_map(|item| item.newest_message())
             .map(|m| m.id());
 
         let Some(newest_message_id) = newest_message_id else {
@@ -407,29 +407,56 @@ impl ChatHistoryModel {
             .items_changed(position, removed, added);
     }
 
+    /// Finds the already-loaded media group for the given album, if any.
+    /// Prevents Album messages from being split across load batches and separated by day dividers.
+    fn media_group_for(&self, album_id: i64) -> Option<model::MediaGroup> {
+        self.imp().list.borrow().iter().find_map(|item| {
+            item.media_group()
+                .filter(|group| group.album_id() == album_id)
+                .cloned()
+        })
+    }
+
     fn push_front(&self, message: model::Message) {
-        self.imp()
-            .list
-            .borrow_mut()
-            .push_front(model::ChatHistoryItem::for_message(message));
+        let imp = self.imp();
+
+        // Messages of the same album melt into their existing media group.
+        if message.media_album_id() != 0 {
+            if let Some(media_group) = self.media_group_for(message.media_album_id()) {
+                media_group.push_message(message);
+                return;
+            }
+        }
+
+        imp.list.borrow_mut().push_front(new_item(message));
 
         self.items_changed(0, 0, 1);
     }
 
     fn append(&self, messages: Vec<model::Message>) {
         let imp = self.imp();
-        let added = messages.len();
+        let mut added = 0;
 
-        imp.list.borrow_mut().reserve(added);
+        imp.list.borrow_mut().reserve(messages.len());
 
+        // Album messages merge into their existing media group wherever it is,
+        // otherwise they start a new one.
         for message in messages {
-            imp.list
-                .borrow_mut()
-                .push_back(model::ChatHistoryItem::for_message(message));
+            if message.media_album_id() != 0 {
+                if let Some(media_group) = self.media_group_for(message.media_album_id()) {
+                    media_group.push_message(message);
+                    continue;
+                }
+            }
+
+            imp.list.borrow_mut().push_back(new_item(message));
+            added += 1;
         }
 
-        let index = imp.list.borrow().len() - added;
-        self.items_changed(index as u32, 0, added as u32);
+        if added > 0 {
+            let index = imp.list.borrow().len() - added;
+            self.items_changed(index as u32, 0, added as u32);
+        }
     }
 
     fn remove(&self, message: model::Message) {
@@ -437,8 +464,8 @@ impl ChatHistoryModel {
 
         // Put this in a block, so that we only need to borrow the list once and the runtime
         // borrow checker does not panic in Self::items_changed when it borrows the list again.
-        let index = {
-            let mut list = imp.list.borrow_mut();
+        let (index, media_group) = {
+            let list = imp.list.borrow();
 
             // The elements in this list are ordered. While the day dividers are ordered
             // only by their date time, the messages are additionally sorted by their id. We
@@ -446,6 +473,15 @@ impl ChatHistoryModel {
             let index = match list.binary_search_by(|m| match m.type_() {
                 model::ChatHistoryItemType::Message(other_message) => {
                     message.id().cmp(&other_message.id())
+                }
+                model::ChatHistoryItemType::MediaGroup(media_group) => {
+                    if message.id() < media_group.oldest_message().id() {
+                        Ordering::Less
+                    } else if message.id() > media_group.newest_message().id() {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Equal
+                    }
                 }
                 model::ChatHistoryItemType::DayDivider(date_time) => {
                     let ordering = glib::DateTime::from_unix_utc(message.date() as i64)
@@ -466,14 +502,31 @@ impl ChatHistoryModel {
                 Err(_) => return,
             };
 
-            list.remove(index);
-            index as u32
+            (index, list.get(index).and_then(|item| item.media_group().cloned()))
         };
 
-        self.items_changed(index, 1, 0);
+        if let Some(media_group) = media_group {
+            // The group's widget updates itself; the item only goes away when
+            // its last message is deleted.
+            if !media_group.remove_message(message.id()) || !media_group.is_empty() {
+                return;
+            }
+        }
+
+        imp.list.borrow_mut().remove(index);
+
+        self.items_changed(index as u32, 1, 0);
     }
 
     pub(crate) fn chat(&self) -> model::Chat {
         self.imp().chat.upgrade().unwrap()
+    }
+}
+
+fn new_item(message: model::Message) -> model::ChatHistoryItem {
+    if message.media_album_id() != 0 {
+        model::ChatHistoryItem::for_media_group(model::MediaGroup::new(message))
+    } else {
+        model::ChatHistoryItem::for_message(message)
     }
 }

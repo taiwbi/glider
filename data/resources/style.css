@@ -346,6 +346,40 @@ messagebubble.media mediapicture {
   border-radius: 14px;
 }
 
+messagebubble.media albummosaic {
+  min-width: 150px;
+  min-height: 100px;
+  /* Negate margins to achieve 1px padding with the message bubble */
+  margin: -5px -8px;
+  /* Message bubble border-radius (15px) - padding (1px)  */
+  border-radius: 14px;
+}
+
+messagebubble.media.with-label albummosaic {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-bottom: 6px;
+}
+
+messagebubble.media.with-reply albummosaic {
+  border-top-right-radius: 0;
+  border-top-left-radius: 0;
+  margin-top: 3px;
+}
+
+albumcell picture {
+  background-color: alpha(black, 0.06);
+}
+
+/* File albums stack their rows, reusing the document row styling. */
+messagebubble.document box.album-files {
+  min-width: 220px;
+}
+
+messagebubble.document box.album-files > .file:not(:last-child) {
+  margin-bottom: 2px;
+}
+
 messagebubble.media.with-reply mediapicture,
 messagebubble.location.with-reply map,
 messagebubble.venue.with-reply map {

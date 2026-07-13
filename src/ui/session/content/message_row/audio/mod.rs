@@ -1,5 +1,5 @@
-mod playback;
-mod player;
+pub(super) mod playback;
+pub(super) mod player;
 mod voice_note;
 mod waveform;
 

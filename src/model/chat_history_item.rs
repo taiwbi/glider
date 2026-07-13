@@ -11,6 +11,7 @@ use crate::model;
 #[boxed_type(name = "ChatHistoryItemType")]
 pub(crate) enum ChatHistoryItemType {
     Message(model::Message),
+    MediaGroup(model::MediaGroup),
     DayDivider(glib::DateTime),
 }
 
@@ -61,6 +62,11 @@ impl ChatHistoryItem {
         glib::Object::builder().property("type", type_).build()
     }
 
+    pub(crate) fn for_media_group(media_group: model::MediaGroup) -> Self {
+        let type_ = ChatHistoryItemType::MediaGroup(media_group);
+        glib::Object::builder().property("type", type_).build()
+    }
+
     pub(crate) fn for_day_divider(day: glib::DateTime) -> Self {
         let type_ = ChatHistoryItemType::DayDivider(day);
         glib::Object::builder().property("type", type_).build()
@@ -78,15 +84,47 @@ impl ChatHistoryItem {
         }
     }
 
-    pub(crate) fn message_timestamp(&self) -> Option<glib::DateTime> {
-        if let ChatHistoryItemType::Message(message) = self.type_() {
-            Some(
-                glib::DateTime::from_unix_utc(message.date().into())
-                    .and_then(|t| t.to_local())
-                    .unwrap(),
-            )
+    pub(crate) fn media_group(&self) -> Option<&model::MediaGroup> {
+        if let ChatHistoryItemType::MediaGroup(media_group) = self.type_() {
+            Some(media_group)
         } else {
             None
         }
+    }
+
+    /// The newest message this item stands for, if it is a message item.
+    pub(crate) fn newest_message(&self) -> Option<model::Message> {
+        match self.type_() {
+            ChatHistoryItemType::Message(message) => Some(message.clone()),
+            ChatHistoryItemType::MediaGroup(media_group) => Some(media_group.newest_message()),
+            ChatHistoryItemType::DayDivider(_) => None,
+        }
+    }
+
+    /// The oldest message this item stands for, if it is a message item.
+    pub(crate) fn oldest_message(&self) -> Option<model::Message> {
+        match self.type_() {
+            ChatHistoryItemType::Message(message) => Some(message.clone()),
+            ChatHistoryItemType::MediaGroup(media_group) => Some(media_group.oldest_message()),
+            ChatHistoryItemType::DayDivider(_) => None,
+        }
+    }
+
+    pub(crate) fn contains_message(&self, message_id: i64) -> bool {
+        match self.type_() {
+            ChatHistoryItemType::Message(message) => message.id() == message_id,
+            ChatHistoryItemType::MediaGroup(media_group) => {
+                media_group.contains_message(message_id)
+            }
+            ChatHistoryItemType::DayDivider(_) => false,
+        }
+    }
+
+    pub(crate) fn message_timestamp(&self) -> Option<glib::DateTime> {
+        self.oldest_message().map(|message| {
+            glib::DateTime::from_unix_utc(message.date().into())
+                .and_then(|t| t.to_local())
+                .unwrap()
+        })
     }
 }

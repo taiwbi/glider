@@ -5,6 +5,7 @@ mod document;
 mod indicators;
 mod label;
 mod location;
+mod media_group;
 mod media_picture;
 mod photo;
 mod reactions;
@@ -37,6 +38,10 @@ pub(crate) use self::document::StatusIndicator as MessageDocumentStatusIndicator
 pub(crate) use self::indicators::MessageIndicators;
 pub(crate) use self::label::MessageLabel;
 pub(crate) use self::location::MessageLocation;
+pub(crate) use self::media_group::AlbumCell;
+pub(crate) use self::media_group::AlbumFileRow;
+pub(crate) use self::media_group::AlbumMosaic;
+pub(crate) use self::media_group::MessageMediaGroup;
 pub(crate) use self::media_picture::MediaPicture;
 pub(crate) use self::photo::MessagePhoto;
 pub(crate) use self::reactions::MessageReactionPill;
@@ -66,6 +71,9 @@ mod imp {
         pub(super) content: RefCell<Option<gtk::Widget>>,
         pub(super) avatar: RefCell<Option<ui::Avatar>>,
         pub(super) message_handler: RefCell<Option<glib::SignalHandlerId>>,
+        /// The message the pinned handler is connected to, which is the album's
+        /// oldest message for a media group.
+        pub(super) message_handler_target: RefCell<Option<model::Message>>,
     }
 
     #[glib::object_subclass]
@@ -134,9 +142,9 @@ mod imp {
 
         fn dispose(&self) {
             let obj = self.obj();
-            if let Some(old_message) = self.message.borrow().as_ref() {
+            if let Some(target) = self.message_handler_target.take() {
                 if let Some(handler) = self.message_handler.replace(None) {
-                    old_message.disconnect(handler);
+                    target.disconnect(handler);
                 }
             }
 
@@ -176,29 +184,54 @@ impl Row {
         }
     }
 
+    /// The message that stands in for this row in single-message operations
+    /// (reply, forward, pin, …). For a media group it is the oldest message.
+    fn representative_message(&self) -> Option<model::Message> {
+        let object = self.message();
+        object
+            .downcast_ref::<model::Message>()
+            .cloned()
+            .or_else(|| {
+                object
+                    .downcast_ref::<model::MediaGroup>()
+                    .map(|group| group.oldest_message())
+            })
+    }
+
     fn reply(&self) {
-        if let Ok(message) = self.message().downcast::<model::Message>() {
+        if let Some(message) = self.representative_message() {
             self.activate_action("chat-history.reply", Some(&message.id().to_variant()))
                 .unwrap();
         }
     }
 
     fn forward(&self) {
-        if let Ok(message) = self.message().downcast::<model::Message>() {
-            self.activate_action("chat-history.forward", Some(&message.id().to_variant()))
+        let object = self.message();
+
+        // Forward the whole album at once, or the single message otherwise.
+        let message_ids: Vec<i64> = if let Some(group) = object.downcast_ref::<model::MediaGroup>() {
+            group.messages().iter().map(|message| message.id()).collect()
+        } else if let Some(message) = object.downcast_ref::<model::Message>() {
+            vec![message.id()]
+        } else {
+            return;
+        };
+
+        if !message_ids.is_empty() {
+            self.activate_action("chat-history.forward", Some(&message_ids.to_variant()))
                 .unwrap();
         }
     }
 
     fn edit(&self) {
-        if let Ok(message) = self.message().downcast::<model::Message>() {
+        if let Some(message) = self.representative_message() {
             self.activate_action("chat-history.edit", Some(&message.id().to_variant()))
                 .unwrap();
         }
     }
 
     fn pin(&self) {
-        if let Ok(message) = self.message().downcast::<model::Message>() {
+        if let Some(message) = self.representative_message() {
             utils::spawn(async move {
                 if let Err(e) = message.pin(false, false).await {
                     log::warn!("Error pinning message: {:?}", e);
@@ -208,7 +241,7 @@ impl Row {
     }
 
     fn unpin(&self) {
-        if let Ok(message) = self.message().downcast::<model::Message>() {
+        if let Some(message) = self.representative_message() {
             utils::spawn(async move {
                 if let Err(e) = message.unpin().await {
                     log::warn!("Error unpinning message: {:?}", e);
@@ -220,16 +253,19 @@ impl Row {
     fn show_delete_dialog(&self, revoke: bool) {
         let window: gtk::Window = self.root().and_then(|root| root.downcast().ok()).unwrap();
 
-        let message = if revoke {
-            gettext("Do you want to delete this message for <b>everyone</b>?")
-        } else {
-            gettext("Do you want to delete this message?")
+        let is_group = self.message().is::<model::MediaGroup>();
+
+        let body = match (revoke, is_group) {
+            (true, true) => gettext("Do you want to delete this album for <b>everyone</b>?"),
+            (true, false) => gettext("Do you want to delete this message for <b>everyone</b>?"),
+            (false, true) => gettext("Do you want to delete this album?"),
+            (false, false) => gettext("Do you want to delete this message?"),
         };
 
         let dialog = adw::MessageDialog::builder()
             .heading(gettext("Confirm Message Deletion"))
             .body_use_markup(true)
-            .body(message)
+            .body(body)
             .transient_for(&window)
             .build();
 
@@ -241,10 +277,17 @@ impl Row {
             gio::Cancellable::NONE,
             clone!(#[weak(rename_to = obj)] self, move |response| {
                 if response == "yes" {
-                    if let Ok(message) = obj.message().downcast::<model::Message>() {
+                    let object = obj.message();
+                    if let Ok(message) = object.clone().downcast::<model::Message>() {
                         utils::spawn(async move {
                             if let Err(e) = message.delete(revoke).await {
                                 log::warn!("Error deleting a message (revoke = {}): {:?}", revoke, e);
+                            }
+                        });
+                    } else if let Ok(group) = object.downcast::<model::MediaGroup>() {
+                        utils::spawn(async move {
+                            if let Err(e) = group.delete(revoke).await {
+                                log::warn!("Error deleting an album (revoke = {}): {:?}", revoke, e);
                             }
                         });
                     }
@@ -263,17 +306,30 @@ impl Row {
             return;
         }
 
-        if let Some(old_message) = imp.message.borrow().as_ref() {
+        if let Some(target) = imp.message_handler_target.take() {
             if let Some(handler) = imp.message_handler.replace(None) {
-                old_message.disconnect(handler);
+                target.disconnect(handler);
             }
         }
 
-        if let Some(message) = message.downcast_ref::<model::Message>() {
+        // A media group stands in for its oldest message where a single one is
+        // needed (avatar, sender, etc.).
+        let repr = message
+            .downcast_ref::<model::Message>()
+            .cloned()
+            .or_else(|| {
+                message
+                    .downcast_ref::<model::MediaGroup>()
+                    .map(|group| group.oldest_message())
+            });
+
+        if let Some(message) = &repr {
             let handler = message.connect_is_pinned_notify(clone!(#[weak(rename_to = obj)] self, move |_| {
                 obj.update_actions();
             }));
             imp.message_handler.replace(Some(handler));
+            imp.message_handler_target.replace(Some(message.clone()));
+
             let show_avatar = if message.is_outgoing() {
                 false
             } else if message.chat_().is_own_chat() {
@@ -348,7 +404,7 @@ impl Row {
     }
 
     fn can_reply_to_message(&self) -> bool {
-        if let Some(message) = self.message().downcast_ref::<model::Message>() {
+        if let Some(message) = self.representative_message() {
             can_send_messages_in_chat(&message.chat_())
         } else {
             false
@@ -356,7 +412,7 @@ impl Row {
     }
 
     fn can_forward_message(&self) -> bool {
-        if let Some(message) = self.message().downcast_ref::<model::Message>() {
+        if let Some(message) = self.representative_message() {
             message.can_be_forwarded()
         } else {
             false
@@ -364,6 +420,7 @@ impl Row {
     }
 
     fn can_edit_message(&self) -> bool {
+        // Albums can never be edited, so only a plain text message qualifies here.
         if let Some(message) = self.message().downcast_ref::<model::Message>() {
             let is_text_message = matches!(
                 message.content().0,
@@ -384,7 +441,8 @@ impl Row {
         self.action_set_enabled("message-row.forward", self.can_forward_message());
         self.action_set_enabled("message-row.edit", self.can_edit_message());
 
-        if let Some(message) = self.message().downcast_ref::<model::Message>() {
+        let object = self.message();
+        if let Some(message) = object.downcast_ref::<model::Message>() {
             self.action_set_enabled("message-row.delete", message.can_be_deleted_only_for_self());
             self.action_set_enabled(
                 "message-row.revoke-delete",
@@ -392,6 +450,16 @@ impl Row {
             );
             self.action_set_enabled("message-row.pin", message.can_be_pinned() && !message.is_pinned());
             self.action_set_enabled("message-row.unpin", message.can_be_pinned() && message.is_pinned());
+        } else if let Some(group) = object.downcast_ref::<model::MediaGroup>() {
+            // An album can be deleted only when every one of its messages can.
+            let messages = group.messages();
+            let can_delete_for_self = messages.iter().all(|m| m.can_be_deleted_only_for_self());
+            let can_delete_for_all = messages.iter().all(|m| m.can_be_deleted_for_all_users());
+
+            self.action_set_enabled("message-row.delete", can_delete_for_self);
+            self.action_set_enabled("message-row.revoke-delete", can_delete_for_all);
+            self.action_set_enabled("message-row.pin", false);
+            self.action_set_enabled("message-row.unpin", false);
         } else {
             self.action_set_enabled("message-row.delete", false);
             self.action_set_enabled("message-row.revoke-delete", false);
@@ -449,6 +517,14 @@ impl Row {
             }
 
             is_outgoing
+        } else if let Some(group) = message.downcast_ref::<model::MediaGroup>() {
+            self.update_specific_content::<_, ui::MessageMediaGroup>(group);
+
+            let oldest = group.oldest_message();
+            match oldest.chat_().chat_type() {
+                model::ChatType::Supergroup(data) if data.is_channel() => false,
+                _ => oldest.is_outgoing(),
+            }
         } else {
             self.update_specific_content::<_, ui::MessageText>(&message);
             false

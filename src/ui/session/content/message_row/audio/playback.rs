@@ -10,7 +10,7 @@ thread_local! {
 
 /// Registers `stop` as the active playback, stopping whatever was playing before.
 /// This guarantees that at most one message holds a media pipeline at a time.
-pub(super) fn grab(widget: &impl IsA<gtk::Widget>, stop: impl Fn() + 'static) {
+pub(crate) fn grab(widget: &impl IsA<gtk::Widget>, stop: impl Fn() + 'static) {
     let widget = widget.upcast_ref::<gtk::Widget>();
 
     let prev = ACTIVE.with(|active| {
@@ -29,7 +29,7 @@ pub(super) fn grab(widget: &impl IsA<gtk::Widget>, stop: impl Fn() + 'static) {
 
 /// Removes the active playback entry if it belongs to `widget`, without invoking
 /// the stop closure. Callers use this while stopping themselves.
-pub(super) fn release(widget: &impl IsA<gtk::Widget>) {
+pub(crate) fn release(widget: &impl IsA<gtk::Widget>) {
     let widget = widget.upcast_ref::<gtk::Widget>();
 
     ACTIVE.with(|active| {

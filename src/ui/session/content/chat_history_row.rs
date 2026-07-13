@@ -83,8 +83,16 @@ mod imp {
 
             if let Some(item) = &*self.item.borrow() {
                 if let Some(item) = item.downcast_ref::<model::ChatHistoryItem>() {
-                    if let model::ChatHistoryItemType::Message(message) = item.type_() {
-                        op(&chat_history, message.id());
+                    match item.type_() {
+                        model::ChatHistoryItemType::Message(message) => {
+                            op(&chat_history, message.id());
+                        }
+                        model::ChatHistoryItemType::MediaGroup(media_group) => {
+                            for message in media_group.messages() {
+                                op(&chat_history, message.id());
+                            }
+                        }
+                        model::ChatHistoryItemType::DayDivider(_) => {}
                     }
                 } else if let Some(message) = item.downcast_ref::<model::SponsoredMessage>() {
                     op(&chat_history, message.message_id());
@@ -148,6 +156,9 @@ impl ChatHistoryRow {
                             }
                             _ => self.update_or_create_message_row(message.to_owned().upcast()),
                         }
+                    }
+                    model::ChatHistoryItemType::MediaGroup(media_group) => {
+                        self.update_or_create_message_row(media_group.to_owned().upcast());
                     }
                     model::ChatHistoryItemType::DayDivider(date) => {
                         let fmt = if date.year() == glib::DateTime::now_local().unwrap().year() {

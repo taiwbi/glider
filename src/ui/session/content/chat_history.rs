@@ -96,13 +96,18 @@ mod imp {
             );
             klass.install_action(
                 "chat-history.forward",
-                Some(glib::VariantTy::INT64),
+                Some(glib::VariantTy::new("ax").unwrap()),
                 move |widget, _, variant| {
-                    let message_id = variant.and_then(|v| v.get()).unwrap();
+                    let message_ids: Vec<i64> = variant.and_then(|v| v.get()).unwrap();
                     if let Some(chat) = widget.chat() {
-                        if let Some(message) = chat.message(message_id) {
+                        let messages: Vec<model::Message> = message_ids
+                            .iter()
+                            .filter_map(|id| chat.message(*id))
+                            .collect();
+
+                        if !messages.is_empty() {
                             let parent = widget.root().and_downcast::<gtk::Window>().unwrap();
-                            ui::ForwardWindow::new(&parent, &chat.session_(), &message).present();
+                            ui::ForwardWindow::new(&parent, &chat.session_(), &messages).present();
                         }
                     }
                 },
@@ -871,10 +876,7 @@ impl ChatHistory {
             model
                 .item(i)
                 .and_then(|obj| obj.downcast::<model::ChatHistoryItem>().ok())
-                .is_some_and(|item| {
-                    item.message()
-                        .is_some_and(|msg| msg.id() == target_message_id)
-                })
+                .is_some_and(|item| item.contains_message(target_message_id))
         })
     }
 
@@ -943,11 +945,9 @@ impl ChatHistory {
 
         if let Some(item) = row.item() {
             if let Some(history_item) = item.downcast_ref::<model::ChatHistoryItem>() {
-                if let Some(msg) = history_item.message() {
-                    if msg.id() == target_id {
-                        self.imp().target_highlight_message_id.replace(None);
-                        row.highlight();
-                    }
+                if history_item.contains_message(target_id) {
+                    self.imp().target_highlight_message_id.replace(None);
+                    row.highlight();
                 }
             }
         }
@@ -1010,7 +1010,7 @@ fn model_contains_message(model: &gio::ListModel, message_id: i64) -> bool {
         model
             .item(i)
             .and_then(|obj| obj.downcast::<model::ChatHistoryItem>().ok())
-            .is_some_and(|item| item.message().is_some_and(|msg| msg.id() == message_id))
+            .is_some_and(|item| item.contains_message(message_id))
     })
 }
 
@@ -1018,10 +1018,8 @@ fn find_row_in_widget(widget: &gtk::Widget, target_message_id: i64) -> Option<ui
     if let Ok(row) = widget.clone().downcast::<ui::ChatHistoryRow>() {
         if let Some(item) = row.item() {
             if let Some(history_item) = item.downcast_ref::<model::ChatHistoryItem>() {
-                if let Some(msg) = history_item.message() {
-                    if msg.id() == target_message_id {
-                        return Some(row);
-                    }
+                if history_item.contains_message(target_message_id) {
+                    return Some(row);
                 }
             }
         }

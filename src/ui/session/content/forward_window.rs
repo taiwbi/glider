@@ -23,7 +23,9 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/content/forward_window.ui")]
     pub(crate) struct ForwardWindow {
         pub(super) session: OnceCell<model::ClientStateSession>,
-        pub(super) message: OnceCell<model::Message>,
+        /// The messages to forward. For an album this holds every one of its
+        /// messages, ordered oldest first.
+        pub(super) messages: OnceCell<Vec<model::Message>>,
         
         pub(super) selected_chats: RefCell<HashSet<i64>>,
         pub(super) check_buttons: RefCell<HashMap<i64, gtk::CheckButton>>,
@@ -91,12 +93,12 @@ impl ForwardWindow {
     pub(crate) fn new(
         parent: &impl IsA<gtk::Window>,
         session: &model::ClientStateSession,
-        message: &model::Message,
+        messages: &[model::Message],
     ) -> Self {
         let obj: Self = glib::Object::new();
         obj.set_transient_for(Some(parent));
         obj.imp().session.set(session.clone()).unwrap();
-        obj.imp().message.set(message.clone()).unwrap();
+        obj.imp().messages.set(messages.to_vec()).unwrap();
         obj.setup();
 
         let key_controller = gtk::EventControllerKey::new();
@@ -115,7 +117,6 @@ impl ForwardWindow {
     fn setup(&self) {
         let imp = self.imp();
         let session = imp.session.get().unwrap();
-        let message = imp.message.get().unwrap();
 
         let filter = gtk::CustomFilter::new(|item| {
             if let Some(item) = item.downcast_ref::<model::ChatListItem>() {
@@ -227,10 +228,10 @@ impl ForwardWindow {
 
         let count = selected.len();
         imp.forward_button.set_sensitive(count > 0);
-        
-        let message = imp.message.get().unwrap();
-        let has_caption = has_caption(message);
-        
+
+        // An album carries its caption on a single one of its messages.
+        let has_caption = imp.messages.get().unwrap().iter().any(has_caption);
+
         if count > 0 {
             imp.options_revealer.set_reveal_child(true);
             imp.remove_caption_row.set_visible(has_caption);
@@ -242,7 +243,7 @@ impl ForwardWindow {
     async fn forward_messages(&self) {
         let imp = self.imp();
         let session = imp.session.get().unwrap();
-        let message = imp.message.get().unwrap();
+        let messages = imp.messages.get().unwrap();
 
         let hide_sender = imp.hide_sender_switch.is_active();
         let remove_caption = imp.remove_caption_switch.is_active();
@@ -250,8 +251,8 @@ impl ForwardWindow {
         let selected = imp.selected_chats.borrow().clone();
 
         let client_id = session.client_().id();
-        let from_chat_id = message.chat_().id();
-        let message_ids = vec![message.id()];
+        let from_chat_id = messages[0].chat_().id();
+        let message_ids: Vec<i64> = messages.iter().map(|message| message.id()).collect();
 
         for chat_id in selected {
             let result = tdlib::functions::forward_messages(
