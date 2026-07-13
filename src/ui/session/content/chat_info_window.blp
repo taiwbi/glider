@@ -1,53 +1,140 @@
 using Gtk 4.0;
 using Adw 1;
 
-template $PaplChatInfoWindow : Adw.Window {
+template $PaplChatInfoWindow : Adw.Dialog {
   styles ["chat-info"]
 
   EventControllerKey {
     key-pressed => $on_key_pressed() swapped;
   }
 
-  default-width: 360;
-  modal: true;
+  content-width: 390;
+  content-height: 550;
 
-  content: Adw.ToastOverlay toast_overlay {
-    child: Adw.ToolbarView {
-      [top]
-      Adw.HeaderBar {
-        show-title: false;
+  child: Adw.ToastOverlay toast_overlay {
+    child: Adw.NavigationView navigation_view {
+      Adw.NavigationPage {
+        title: _("Info");
+
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {
+            show-title: false;
+          }
+
+          content: ScrolledWindow {
+            hscrollbar-policy: never;
+
+            child: Adw.Clamp {
+              child: Box {
+                styles ["main-page"]
+
+                orientation: vertical;
+
+                $PaplAvatar {
+                  size: 128;
+                  item: bind template.chat;
+                }
+
+                Label name_label {
+                  styles ["title-1"]
+
+                  wrap: true;
+                  justify: center;
+                }
+
+                Inscription subtitle_label {
+                  text-overflow: ellipsize_middle;
+                  xalign: 0.5;
+                }
+
+                Box {
+                  styles ["profile-actions"]
+
+                  halign: center;
+                  spacing: 8;
+                  margin-top: 6;
+                  margin-bottom: 6;
+
+                  Button message_button {
+                    styles ["pill", "suggested-action"]
+
+                    label: _("Message");
+                    action-name: "chat-info.send-message";
+                  }
+
+                  Button mute_button {
+                    styles ["pill"]
+
+                    action-name: "chat-info.toggle-mute";
+                  }
+                }
+
+                ListBox personal_channel_list {
+                  styles ["boxed-list"]
+
+                  visible: false;
+                  selection-mode: none;
+                }
+
+                ListBox info_list {
+                  styles ["boxed-list"]
+
+                  selection-mode: none;
+                }
+
+                ListBox music_link_list {
+                  styles ["boxed-list"]
+
+                  visible: false;
+                  selection-mode: none;
+
+                  Adw.ActionRow music_row {
+                    title: _("Music");
+                    activatable: true;
+
+                    [suffix]
+                    Image {
+                      styles ["dim-label"]
+
+                      icon-name: "go-next-symbolic";
+                    }
+                  }
+                }
+              };
+            };
+          };
+        };
       }
 
-      content: Adw.Clamp {
-        child: Box {
-          styles ["main-page"]
+      Adw.NavigationPage music_page {
+        title: _("Music");
+        tag: "music";
 
-          orientation: vertical;
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {}
 
-          $PaplAvatar {
-            size: 128;
-            item: bind template.chat;
-          }
+          content: ScrolledWindow {
+            hscrollbar-policy: never;
 
-          Label name_label {
-            styles ["title-1"]
+            child: Adw.Clamp {
+              maximum-size: 400;
 
-            wrap: true;
-            justify: center;
-          }
+              child: ListBox music_list {
+                styles ["boxed-list"]
 
-          Inscription subtitle_label {
-            text-overflow: ellipsize_middle;
-            xalign: 0.5;
-          }
-
-          ListBox info_list {
-            styles ["boxed-list"]
-
-            selection-mode: none;
-          }
+                valign: start;
+                margin-top: 12;
+                margin-bottom: 12;
+                margin-start: 12;
+                margin-end: 12;
+                selection-mode: none;
+              };
+            };
+          };
         };
-      };
+      }
     };
   };
 }

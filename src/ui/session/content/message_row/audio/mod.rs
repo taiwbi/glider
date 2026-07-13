@@ -1,5 +1,5 @@
 pub(super) mod playback;
-pub(super) mod player;
+pub(crate) mod player;
 mod voice_note;
 mod waveform;
 

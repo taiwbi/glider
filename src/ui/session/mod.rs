@@ -28,6 +28,7 @@ pub(crate) use self::content::PinnedMessagesWindow;
 pub(crate) use self::content::AlbumCell;
 pub(crate) use self::content::AlbumFileRow;
 pub(crate) use self::content::AlbumMosaic;
+pub(crate) use self::content::AudioPlayer;
 pub(crate) use self::content::MediaPicture;
 pub(crate) use self::content::MessageAudio;
 pub(crate) use self::content::MessageMediaGroup;

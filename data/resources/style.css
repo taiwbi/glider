@@ -558,16 +558,16 @@ contactrow {
   margin: 6px 0;
 }
 
-window.chat-info .main-page {
+.chat-info .main-page {
   margin: 12px;
   border-spacing: 6px;
 }
 
-window.chat-info .main-page > avatar {
+.chat-info .main-page > avatar {
   margin-bottom: 6px;
 }
 
-window.chat-info .main-page > list {
+.chat-info .main-page > list {
   margin-top: 12px;
 }
 
@@ -616,10 +616,6 @@ messagebubble.venue.with-forward map {
 
 .boxed-list {
   background: transparent;
-}
-
-.boxed-list > row {
-  border-radius: 12px;
 }
 
 .pinned-bar {

@@ -26,6 +26,7 @@ use gtk::glib;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
+pub(crate) use self::audio::player::AudioPlayer;
 pub(crate) use self::audio::MessageAudio;
 pub(crate) use self::audio::MessageVoiceNote;
 pub(crate) use self::audio::VoiceNoteWaveform;

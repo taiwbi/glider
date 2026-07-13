@@ -47,6 +47,7 @@ pub(crate) use self::session::PinnedMessagesWindow;
 pub(crate) use self::session::AlbumCell;
 pub(crate) use self::session::AlbumFileRow;
 pub(crate) use self::session::AlbumMosaic;
+pub(crate) use self::session::AudioPlayer;
 pub(crate) use self::session::MediaPicture;
 pub(crate) use self::session::MessageAudio;
 pub(crate) use self::session::MessageMediaGroup;

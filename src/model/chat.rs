@@ -553,6 +553,39 @@ impl Chat {
         self.notify_pinned_message_id();
     }
 
+    pub(crate) async fn search_audio_messages(
+        &self,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        let client_id = self.session_().client_().id();
+        let result = tdlib::functions::search_chat_messages(
+            self.id(),
+            None,
+            "".to_owned(),
+            None,
+            0,
+            0,
+            50,
+            Some(tdlib::enums::SearchMessagesFilter::Audio),
+            client_id,
+        )
+        .await;
+
+        let tdlib::enums::FoundChatMessages::FoundChatMessages(data) = result?;
+
+        let mut messages = self.imp().messages.borrow_mut();
+        let loaded_messages: Vec<model::Message> = data
+            .messages
+            .into_iter()
+            .map(|m| model::Message::new(self, m))
+            .collect();
+
+        for message in &loaded_messages {
+            messages.insert(message.id(), message.clone());
+        }
+
+        Ok(loaded_messages)
+    }
+
     pub(crate) async fn get_pinned_messages(
         &self,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {

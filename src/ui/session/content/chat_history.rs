@@ -364,7 +364,8 @@ impl ChatHistory {
 
     fn open_info_dialog(&self) {
         if let Some(chat) = self.chat() {
-            ui::ChatInfoWindow::new(&self.parent_window(), &chat).present();
+            let parent_window = self.parent_window();
+            ui::ChatInfoWindow::new(&parent_window, &chat).present(parent_window.as_ref());
         }
     }
 
