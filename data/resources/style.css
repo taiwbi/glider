@@ -189,7 +189,7 @@ messagebubble {
 }
 
 messagebubble.outgoing {
-  background-color: #ddecff;
+  background-color: mix(@view_bg_color, @accent_bg_color, 0.16);
 }
 
 messagebubble:not(.outgoing):dir(ltr),
