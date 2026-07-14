@@ -113,7 +113,7 @@ mod imp {
                 let contacts = ui::ContactsWindow::new(parent.as_ref(), widget.clone());
 
                 contacts.connect_contact_activated(clone!(#[weak] widget, move |_, user_id| {
-                    widget.select_chat(user_id);
+                    widget.push_chat_by_id(user_id, None);
                 }));
 
                 contacts.present();
@@ -146,6 +146,11 @@ mod imp {
                     widget.show_message(chat_id, message_id);
                 },
             );
+
+            klass.add_binding_action(gdk::Key::Escape, gdk::ModifierType::empty(), "session.go-back");
+            klass.install_action("session.go-back", None, move |widget, _, _| {
+                widget.go_back();
+            });
         }
 
         fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
@@ -239,16 +244,50 @@ impl Session {
     fn show_message_in_chat(&self, chat: &model::Chat, message_id: i64) {
         let imp = self.imp();
 
-        if imp.content.chat().as_ref() == Some(chat) {
-            imp.content.chat_history().scroll_to_message(message_id);
-        } else {
-            imp.content
-                .chat_history()
-                .set_pending_scroll_to_message(message_id);
-            imp.sidebar.set_selected_chat(Some(chat));
+        match imp.content.top_chat_history() {
+            Some(history) if history.chat().as_ref() == Some(chat) => {
+                history.scroll_to_message(message_id);
+            }
+            _ => imp.content.push_chat(chat, Some(message_id)),
         }
 
         imp.split_view.set_show_content(true);
+    }
+
+    /// Pushes a chat on top of the navigation stack, resolving by id and creating a private chat if needed.
+    pub(crate) fn push_chat_by_id(&self, id: ChatId, pending_message_id: Option<i64>) {
+        let Some(session) = self.model() else {
+            return;
+        };
+
+        match session.try_chat(id) {
+            Some(chat) => self.imp().content.push_chat(&chat, pending_message_id),
+            None => utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
+                match tdlib::functions::create_private_chat(id, true, obj.model().unwrap().client_().id()).await {
+                    Ok(tdlib::enums::Chat::Chat(data)) => {
+                        if let Some(chat) = obj.model().unwrap().try_chat(data.id) {
+                            obj.imp().content.push_chat(&chat, pending_message_id);
+                        }
+                    }
+                    Err(e) => log::warn!("Failed to create private chat: {:?}", e),
+                }
+            })),
+        }
+
+        self.imp().split_view.set_show_content(true);
+    }
+
+    /// Pops the top-most pushed chat page, or, if already at the root chat,
+    /// closes it and returns to the main page.
+    pub(crate) fn go_back(&self) {
+        let imp = self.imp();
+
+        if imp.content.pop_chat() {
+            return;
+        }
+
+        imp.sidebar.set_selected_chat(Option::<model::Chat>::None);
+        imp.split_view.set_show_content(false);
     }
 
     pub(crate) fn handle_paste_action(&self) {

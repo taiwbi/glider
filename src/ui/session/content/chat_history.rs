@@ -33,6 +33,7 @@ mod imp {
         pub(super) is_auto_scrolling: Cell<bool>,
         pub(super) is_loading_messages: Cell<bool>,
         pub(super) sticky: Cell<bool>,
+        pub(super) root_page: Cell<bool>,
         pub(super) viewed_message_ids: RefCell<HashSet<i64>>,
         pub(super) viewed_message_ids_changed: Cell<bool>,
         pub(super) target_highlight_message_id: RefCell<Option<i64>>,
@@ -145,6 +146,9 @@ mod imp {
                     glib::ParamSpecBoolean::builder("sticky")
                         .read_only()
                         .build(),
+                    glib::ParamSpecBoolean::builder("root-page")
+                        .default_value(false)
+                        .build(),
                 ]
             })
         }
@@ -158,6 +162,7 @@ mod imp {
                     obj.set_chat(chat);
                 }
                 "sticky" => obj.set_sticky(value.get().unwrap()),
+                "root-page" => obj.set_root_page(value.get().unwrap()),
                 _ => unimplemented!(),
             }
         }
@@ -168,6 +173,7 @@ mod imp {
             match pspec.name() {
                 "chat" => obj.chat().to_value(),
                 "sticky" => obj.sticky().to_value(),
+                "root-page" => obj.root_page().to_value(),
                 _ => unimplemented!(),
             }
         }
@@ -564,6 +570,20 @@ impl ChatHistory {
 
         self.imp().sticky.set(sticky);
         self.notify("sticky");
+    }
+
+    pub(crate) fn root_page(&self) -> bool {
+        self.imp().root_page.get()
+    }
+
+    /// Marks as persistent root page with a back button that closes the chat instead of `AdwNavigationView`'s automatic behavior.
+    pub(crate) fn set_root_page(&self, root_page: bool) {
+        if self.root_page() == root_page {
+            return;
+        }
+
+        self.imp().root_page.set(root_page);
+        self.notify("root-page");
     }
 
     fn scroll_down(&self) {

@@ -200,7 +200,7 @@ impl ChatInfoWindow {
         let chat = self.chat().unwrap();
 
         if let Some(window) = self.parent_window() {
-            window.select_chat(chat.session_().client_().id(), chat.id());
+            window.push_chat(chat.session_().client_().id(), chat.id());
         }
 
         self.close();
@@ -384,7 +384,7 @@ impl ChatInfoWindow {
 
         row.connect_activated(clone!(#[weak(rename_to = obj)] self, #[weak] chat, move |_| {
             if let Some(window) = obj.parent_window() {
-                window.select_chat(chat.session_().client_().id(), chat.id());
+                window.push_chat(chat.session_().client_().id(), chat.id());
             }
 
             obj.close();

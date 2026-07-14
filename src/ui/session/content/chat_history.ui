@@ -11,6 +11,15 @@
               <object class="GtkOverlay">
                 <child>
                   <object class="AdwHeaderBar">
+                    <child type="start">
+                      <object class="GtkButton" id="go_home_button">
+                        <property name="icon-name">go-previous-symbolic</property>
+                        <property name="action-name">session.go-back</property>
+                        <property name="tooltip-text" translatable="yes">Back</property>
+                        <property name="visible" bind-source="PaplChatHistory"
+                          bind-property="root-page" bind-flags="sync-create"/>
+                      </object>
+                    </child>
                     <child type="title">
                       <object class="AdwWindowTitle" id="window_title"/>
                     </child>

@@ -11,6 +11,7 @@ mod send_media_window;
 
 use std::sync::OnceLock;
 
+use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
 use gtk::prelude::*;
@@ -54,6 +55,7 @@ pub(crate) use self::message_row::MessageVoiceNote;
 pub(crate) use self::message_row::Row as MessageRow;
 pub(crate) use self::message_row::VoiceNoteWaveform;
 pub(crate) use self::send_media_window::SendMediaWindow;
+use crate::expressions;
 use crate::model;
 
 mod imp {
@@ -63,6 +65,8 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/content/mod.ui")]
     pub(crate) struct Content {
         pub(super) chat: glib::WeakRef<model::Chat>,
+        #[template_child]
+        pub(super) nav_view: TemplateChild<adw::NavigationView>,
         #[template_child]
         pub(super) stack: TemplateChild<gtk::Stack>,
         #[template_child]
@@ -116,6 +120,12 @@ mod imp {
                 _ => unimplemented!(),
             }
         }
+
+        fn constructed(&self) {
+            self.parent_constructed();
+
+            self.chat_history.set_root_page(true);
+        }
     }
 
     impl WidgetImpl for Content {}
@@ -157,6 +167,10 @@ impl Content {
         }
 
         let imp = self.imp();
+
+        // Selecting a chat from sidebar returns to the root of the navigation stack.
+        imp.nav_view.pop_to_tag("root");
+
         if chat.is_some() {
             imp.stack.set_visible_child(&imp.chat_history.get());
         } else {
@@ -166,5 +180,43 @@ impl Content {
         imp.chat.set(chat);
 
         self.notify("chat");
+    }
+
+    /// Returns the currently visible `ChatHistory`, whether it's the root one
+    /// bound to the sidebar selection or one pushed on top of it.
+    pub(crate) fn top_chat_history(&self) -> Option<ChatHistory> {
+        let imp = self.imp();
+        let page = imp.nav_view.visible_page()?;
+
+        if page.tag().as_deref() == Some("root") {
+            imp.chat_history.chat().is_some().then(|| imp.chat_history.get())
+        } else {
+            page.child().and_downcast::<ChatHistory>()
+        }
+    }
+
+    /// Pushes a new `ChatHistory` page for `chat` (e.g. from reply/quote, user profile, or another chat).
+    pub(crate) fn push_chat(&self, chat: &model::Chat, pending_message_id: Option<i64>) {
+        let chat_history = ChatHistory::new();
+
+        if let Some(message_id) = pending_message_id {
+            chat_history.set_pending_scroll_to_message(message_id);
+        }
+        chat_history.set_chat(Some(chat));
+
+        let page = adw::NavigationPage::new(&chat_history, "");
+        expressions::chat_display_name(&gtk::ConstantExpression::new(chat).upcast()).bind(
+            &page,
+            "title",
+            glib::Object::NONE,
+        );
+
+        self.imp().nav_view.push(&page);
+    }
+
+    /// Pops the top-most pushed chat page, if any. Returns `false` when
+    /// already at the root page.
+    pub(crate) fn pop_chat(&self) -> bool {
+        self.imp().nav_view.pop()
     }
 }

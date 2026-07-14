@@ -187,4 +187,22 @@ impl ClientManagerView {
             }
         }
     }
+
+    pub(crate) fn push_chat(&self, client_id: ClientId, chat_id: ChatId) {
+        if self
+            .active_client()
+            .filter(|client| client.id() == client_id)
+            .is_some()
+        {
+            let mut child = self.first_child();
+            while let Some(ref c) = child {
+                if let Some(session) = c.downcast_ref::<ui::Session>() {
+                    session.push_chat_by_id(chat_id, None);
+                    break;
+                }
+
+                child = c.first_child();
+            }
+        }
+    }
 }
