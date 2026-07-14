@@ -27,6 +27,9 @@
     <file compressed="true" preprocess="xml-stripblanks">login/phone_number.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">login/registration.ui</file>
 
+    <file compressed="true" preprocess="xml-stripblanks">media/now_playing_bar.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">media/player_dialog.ui</file>
+
     <file compressed="true" preprocess="xml-stripblanks">session/contacts_window/mod.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/contacts_window/row.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/content/chat_action_bar.ui</file>

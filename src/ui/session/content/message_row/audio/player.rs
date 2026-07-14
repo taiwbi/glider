@@ -64,6 +64,25 @@ impl AudioPlayer {
         // Audio only: never decode embedded album art as a video stream.
         playbin.set_property_from_str("flags", "audio+soft-volume");
 
+        // Play at full volume. Some PulseAudio setups otherwise restore a
+        // previously-saved per-stream volume (often 0) the first time the app
+        // opens an output stream, which looked like "the app was muted".
+        playbin.set_property("volume", 1.0_f64);
+        playbin.set_property("mute", false);
+
+        // Route through a PulseAudio sink tagged as a music stream so the
+        // volume is managed per-stream and never touches the app's global
+        // volume. Falls back to playbin's default sink on non-Pulse systems.
+        if let Ok(pulsesink) = gst::ElementFactory::make("pulsesink").build() {
+            let props = gst::Structure::builder("properties")
+                .field("media.role", "music")
+                .build();
+            pulsesink.set_property("stream-properties", &props);
+            pulsesink.set_property("volume", 1.0_f64);
+            pulsesink.set_property("mute", false);
+            playbin.set_property("audio-sink", &pulsesink);
+        }
+
         let bus = playbin.bus().expect("playbin has no bus");
         let watch = bus.add_watch_local(clone!(
             #[weak]

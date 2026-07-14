@@ -769,3 +769,46 @@ button.media-picker-item {
 popover.media-picker flowboxchild {
   padding: 0;
 }
+
+/* Media player */
+.now-playing-list {
+  background: none;
+  border-bottom: 1px solid alpha(currentColor, 0.1);
+}
+
+.now-playing-bar {
+  min-height: 0;
+  padding: 2px 6px;
+}
+
+.now-playing-bar .row-icon {
+  margin-right: 3px;
+}
+
+.now-playing-bar button {
+  min-width: 28px;
+  min-height: 28px;
+}
+
+.player-bg {
+  background-color: alpha(currentColor, 0.1);
+  filter: blur(60px);
+}
+
+.player-scrim {
+  background-color: alpha(@window_bg_color, 0.78);
+}
+
+button.play-button {
+  min-width: 56px;
+  min-height: 56px;
+}
+
+button.big-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.playlist row.current-track {
+  font-weight: bold;
+}

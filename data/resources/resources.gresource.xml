@@ -8,6 +8,8 @@
     <file preprocess="xml-stripblanks">icons/scalable/actions/edit-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/ghost-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/move-archived-chats-to-chat-list-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/media-skip-backward-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/media-skip-forward-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/all-chats-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/application-exit-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/avatar-map-marker-hull-symbolic.svg</file>
@@ -25,6 +27,9 @@
     <file preprocess="xml-stripblanks">icons/scalable/status/user-bookmarks-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/view-pin-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/mail-reply-sender-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/media-playlist-shuffle-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/media-playlist-repeat-song-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/mimetypes/audio-x-generic-symbolic.svg</file>
 
     <file compressed="true">images/pattern.svg</file>
 

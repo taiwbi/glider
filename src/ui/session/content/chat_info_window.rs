@@ -1,5 +1,4 @@
 use std::cell::OnceCell;
-use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -515,13 +514,14 @@ impl ChatInfoWindow {
 
     fn setup_music_messages(&self, messages: Vec<model::Message>) {
         let imp = self.imp();
-        let mut count: u32 = 0;
 
-        for message in &messages {
-            if let Some(row) = new_music_row(message) {
-                imp.music_list.append(&row);
-                count += 1;
-            }
+        // Build the queue once; every row plays the whole list from its index.
+        let tracks: Rc<Vec<ui::Track>> =
+            Rc::new(messages.iter().filter_map(ui::Track::for_audio).collect());
+        let count = tracks.len() as u32;
+
+        for index in 0..tracks.len() {
+            imp.music_list.append(&new_music_row(&tracks, index));
         }
 
         if count > 0 {
@@ -587,28 +587,14 @@ fn is_chat_muted(chat: &model::Chat) -> bool {
     }
 }
 
-fn new_music_row(message: &model::Message) -> Option<adw::ActionRow> {
-    let tdlib::enums::MessageContent::MessageAudio(data) = message.content().0 else {
-        return None;
-    };
-    let audio = data.audio;
-
-    let title = if audio.title.is_empty() {
-        audio.file_name.clone()
-    } else {
-        audio.title.clone()
-    };
-
-    let duration = format_audio_duration(audio.duration as i64);
-    let subtitle = if audio.performer.is_empty() {
-        duration
-    } else {
-        format!("{} · {}", audio.performer, duration)
-    };
+/// Builds a profile/chat music row that plays the whole list through the global
+/// [`MediaPlayer`](ui::MediaPlayer) starting at `index`.
+fn new_music_row(tracks: &Rc<Vec<ui::Track>>, index: usize) -> adw::ActionRow {
+    let track = &tracks[index];
 
     let row = adw::ActionRow::builder()
-        .title(title)
-        .subtitle(subtitle)
+        .title(glib::markup_escape_text(&track.title()))
+        .subtitle(glib::markup_escape_text(&track.subtitle()))
         .build();
 
     let play_button = gtk::Button::builder()
@@ -619,61 +605,22 @@ fn new_music_row(message: &model::Message) -> Option<adw::ActionRow> {
     row.add_suffix(&play_button);
     row.set_activatable_widget(Some(&play_button));
 
-    let session = message.chat_().session_();
-    let file_id = audio.audio.id;
-    let player: Rc<RefCell<Option<ui::AudioPlayer>>> = Rc::new(RefCell::new(None));
+    let chat_id = track.chat_id();
+    let message_id = track.message_id();
 
     play_button.connect_clicked(clone!(
-        #[weak] play_button,
-        #[weak] session,
-        #[strong] player,
+        #[strong] tracks,
         move |_| {
-            if let Some(p) = player.borrow().as_ref() {
-                if p.is_playing() {
-                    p.pause();
-                } else {
-                    p.play();
-                }
-                play_button.set_icon_name(if p.is_playing() {
-                    "media-playback-pause-symbolic"
-                } else {
-                    "media-playback-start-symbolic"
-                });
-                return;
+            let player = ui::MediaPlayer::default();
+            if player.is_current(chat_id, message_id) {
+                player.toggle();
+            } else {
+                player.play_tracks((*tracks).clone(), index);
             }
-
-            play_button.set_sensitive(false);
-            utils::spawn(clone!(
-                #[weak] play_button,
-                #[weak] session,
-                #[strong] player,
-                async move {
-                    match session.download_file(file_id).await {
-                        Ok(file) => {
-                            play_button.set_sensitive(true);
-                            match ui::AudioPlayer::new(&file.local.path, 0) {
-                                Ok(new_player) => {
-                                    new_player.connect_ended(clone!(#[weak] play_button, move |_| {
-                                        play_button.set_icon_name("media-playback-start-symbolic");
-                                    }));
-                                    new_player.play();
-                                    play_button.set_icon_name("media-playback-pause-symbolic");
-                                    player.replace(Some(new_player));
-                                }
-                                Err(e) => log::warn!("Failed to create an audio player: {e}"),
-                            }
-                        }
-                        Err(e) => {
-                            play_button.set_sensitive(true);
-                            log::warn!("Failed to download an audio file: {:?}", e);
-                        }
-                    }
-                }
-            ));
         }
     ));
 
-    Some(row)
+    row
 }
 
 fn format_birthdate(birthdate: &tdlib::types::Birthdate) -> String {
@@ -697,17 +644,5 @@ fn format_birthdate(birthdate: &tdlib::types::Birthdate) -> String {
         format!("{month_day} {}", birthdate.year)
     } else {
         month_day.to_string()
-    }
-}
-
-fn format_audio_duration(seconds: i64) -> String {
-    let secs = seconds % 60;
-    let minutes = (seconds % (60 * 60)) / 60;
-    let hours = seconds / (60 * 60);
-
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{secs:02}")
-    } else {
-        format!("{minutes}:{secs:02}")
     }
 }

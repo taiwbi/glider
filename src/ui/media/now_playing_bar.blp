@@ -1,0 +1,66 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplNowPlayingBar : Adw.Bin {
+  Revealer revealer {
+    transition-type: slide_down;
+
+    // AdwActionRow's click-to-activate handling is provided by an enclosing
+    // GtkListBox (it dispatches the click and calls the row's activate());
+    // a standalone ActionRow never fires "activated" on its own.
+    ListBox list_box {
+      styles ["now-playing-list"]
+
+      selection-mode: none;
+
+      Adw.ActionRow row {
+        styles ["now-playing-bar"]
+
+        title-lines: 1;
+        activatable: true;
+
+        [prefix]
+        Image icon {
+          icon-name: "audio-x-generic-symbolic";
+          styles ["dim-label", "row-icon"]
+        }
+
+        [suffix]
+        Button previous_button {
+          icon-name: "media-skip-backward-symbolic";
+          tooltip-text: _("Previous");
+          valign: center;
+
+          styles ["flat", "circular"]
+        }
+
+        [suffix]
+        Button play_button {
+          icon-name: "media-playback-start-symbolic";
+          tooltip-text: _("Play");
+          valign: center;
+
+          styles ["flat", "circular"]
+        }
+
+        [suffix]
+        Button next_button {
+          icon-name: "media-skip-forward-symbolic";
+          tooltip-text: _("Next");
+          valign: center;
+
+          styles ["flat", "circular"]
+        }
+
+        [suffix]
+        Button close_button {
+          icon-name: "window-close-symbolic";
+          tooltip-text: _("Close");
+          valign: center;
+
+          styles ["flat", "circular"]
+        }
+      }
+    }
+  }
+}

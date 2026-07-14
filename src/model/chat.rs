@@ -553,8 +553,11 @@ impl Chat {
         self.notify_pinned_message_id();
     }
 
-    pub(crate) async fn search_audio_messages(
+    /// Searches for messages of the given content type. Results come back from TDLib in
+    /// reverse chronological order (newest first).
+    async fn search_messages_filtered(
         &self,
+        filter: tdlib::enums::SearchMessagesFilter,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
         let client_id = self.session_().client_().id();
         let result = tdlib::functions::search_chat_messages(
@@ -565,7 +568,7 @@ impl Chat {
             0,
             0,
             50,
-            Some(tdlib::enums::SearchMessagesFilter::Audio),
+            Some(filter),
             client_id,
         )
         .await;
@@ -584,6 +587,20 @@ impl Chat {
         }
 
         Ok(loaded_messages)
+    }
+
+    pub(crate) async fn search_audio_messages(
+        &self,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        self.search_messages_filtered(tdlib::enums::SearchMessagesFilter::Audio)
+            .await
+    }
+
+    pub(crate) async fn search_voice_note_messages(
+        &self,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        self.search_messages_filtered(tdlib::enums::SearchMessagesFilter::VoiceNote)
+            .await
     }
 
     pub(crate) async fn get_pinned_messages(

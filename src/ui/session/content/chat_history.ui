@@ -30,6 +30,9 @@
               </object>
             </child>
             <child>
+              <object class="PaplNowPlayingBar" id="now_playing_bar"/>
+            </child>
+            <child>
               <object class="GtkRevealer" id="pinned_bar_revealer">
                 <property name="transition-type">slide-down</property>
                 <property name="reveal-child">False</property>

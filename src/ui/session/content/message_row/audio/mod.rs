@@ -1,4 +1,3 @@
-pub(super) mod playback;
 pub(crate) mod player;
 mod voice_note;
 mod waveform;
@@ -17,7 +16,6 @@ use gtk::CompositeTemplate;
 
 pub(crate) use self::voice_note::MessageVoiceNote;
 pub(crate) use self::waveform::VoiceNoteWaveform;
-use self::player::AudioPlayer;
 use super::document::file_status::FileStatus;
 use crate::model;
 use crate::ui;
@@ -32,9 +30,8 @@ mod imp {
     pub(crate) struct MessageAudio {
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) status_handler_id: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) player_handlers: RefCell<Vec<glib::SignalHandlerId>>,
         pub(super) message: glib::WeakRef<model::Message>,
-        pub(super) player: RefCell<Option<AudioPlayer>>,
-        pub(super) resume_position: Cell<i64>,
         pub(super) duration: Cell<i32>,
         pub(super) downloaded_path: RefCell<Option<String>>,
         #[template_child]
@@ -96,8 +93,13 @@ mod imp {
             }
         }
 
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().connect_player();
+        }
+
         fn dispose(&self) {
-            self.obj().stop_playback();
+            self.obj().disconnect_player();
         }
     }
 
@@ -126,8 +128,6 @@ impl ui::MessageBaseExt for MessageAudio {
             if let Some(handler_id) = imp.handler_id.take() {
                 old_message.disconnect(handler_id);
             }
-            self.stop_playback();
-            imp.resume_position.set(0);
             imp.downloaded_path.replace(None);
         }
 
@@ -146,6 +146,33 @@ impl ui::MessageBaseExt for MessageAudio {
 }
 
 impl MessageAudio {
+    /// Keeps this row's play icon and time label in sync with the global player.
+    fn connect_player(&self) {
+        let player = ui::MediaPlayer::default();
+        let mut handlers = Vec::new();
+
+        handlers.push(player.connect_notify_local(
+            Some("playing"),
+            clone!(#[weak(rename_to = obj)] self, move |_, _| obj.sync_playback_state()),
+        ));
+        handlers.push(player.connect_notify_local(
+            Some("position"),
+            clone!(#[weak(rename_to = obj)] self, move |_, _| obj.sync_playback_state()),
+        ));
+        handlers.push(player.connect_current_changed(
+            clone!(#[weak(rename_to = obj)] self, move |_| obj.sync_playback_state()),
+        ));
+
+        self.imp().player_handlers.replace(handlers);
+    }
+
+    fn disconnect_player(&self) {
+        let player = ui::MediaPlayer::default();
+        for handler in self.imp().player_handlers.take() {
+            player.disconnect(handler);
+        }
+    }
+
     fn update_audio(&self, message: &model::Message) {
         if let tdlib::enums::MessageContent::MessageAudio(data) = message.content().0 {
             let imp = self.imp();
@@ -232,11 +259,10 @@ impl MessageAudio {
             }
             FileStatus::Downloaded => {
                 imp.status_indicator.set_status(status);
-                self.update_play_icon();
+                self.sync_playback_state();
 
-                let path = file.local.path;
-                click.connect_released(clone!(#[weak(rename_to = obj)] self, #[weak] session, move |_, _, _, _| {
-                    obj.toggle_playback(file_id, &path, &session);
+                click.connect_released(clone!(#[weak(rename_to = obj)] self, move |_, _, _, _| {
+                    obj.play_from_here();
                 }))
             }
         };
@@ -265,132 +291,92 @@ impl MessageAudio {
                 ));
             }
             FileStatus::Downloaded => {
-                if imp.player.borrow().is_none() {
-                    imp.time_label
-                        .set_label(&format_duration(imp.duration.get() as i64));
-                }
+                self.sync_playback_state();
             }
         }
     }
 
-    fn toggle_playback(&self, file_id: i32, path: &str, session: &model::ClientStateSession) {
+    /// Starts playing this track through the global player, then expands the
+    /// queue with the rest of the chat's music.
+    fn play_from_here(&self) {
         let imp = self.imp();
+        let Some(message) = imp.message.upgrade() else {
+            return;
+        };
+        let chat = message.chat_();
+        let player = ui::MediaPlayer::default();
 
-        if let Some(player) = imp.player.borrow().as_ref() {
-            if player.is_playing() {
-                player.pause();
-            } else {
-                playback::grab(
-                    self,
-                    clone!(#[weak(rename_to = obj)] self, move || obj.stop_playback()),
-                );
-                player.play();
-            }
-            self.update_play_icon();
+        if player.is_current(chat.id(), message.id()) {
+            player.toggle();
             return;
         }
 
-        if Path::new(path).exists() {
-            self.start_playback(path);
-        } else {
-            // TDLib pruned the file from the local cache; re-download it.
-            imp.downloaded_path.replace(None);
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-                match session.download_file(file_id).await {
-                    Ok(file) => {
-                        obj.imp().downloaded_path.replace(Some(file.local.path.clone()));
-                        obj.start_playback(&file.local.path);
-                    }
-                    Err(e) => {
-                        log::warn!("Failed to download an audio file: {e:?}");
-                    }
-                }
-            }));
-        }
-    }
-
-    fn start_playback(&self, path: &str) {
-        let imp = self.imp();
-
-        playback::grab(
-            self,
-            clone!(#[weak(rename_to = obj)] self, move || obj.stop_playback()),
-        );
-
-        let player = match AudioPlayer::new(path, imp.resume_position.get()) {
-            Ok(player) => player,
-            Err(e) => {
-                log::warn!("Failed to create an audio player: {e}");
-                return;
-            }
+        let Some(track) = ui::Track::for_audio(&message) else {
+            return;
         };
-
-        player.connect_position_updated(clone!(#[weak(rename_to = obj)] self, move |player, position| {
-            obj.update_playing_time(player, position);
-        }));
-
-        player.connect_ended(clone!(#[weak(rename_to = obj)] self, move |_| {
-            obj.stop_playback();
-        }));
-
-        player.connect_error(clone!(#[weak(rename_to = obj)] self, move |_| {
-            obj.imp().downloaded_path.replace(None);
-            obj.stop_playback();
-        }));
-
-        player.play();
-        imp.player.replace(Some(player));
-        self.update_play_icon();
-    }
-
-    fn stop_playback(&self) {
-        let imp = self.imp();
-
-        if let Some(player) = imp.player.take() {
-            let position = if player.is_ended() { 0 } else { player.position() };
-            imp.resume_position.set(position);
-
-            playback::release(self);
-
-            self.update_play_icon();
-            imp.time_label
-                .set_label(&format_duration(imp.duration.get() as i64));
+        if let Some(path) = imp.downloaded_path.borrow().clone() {
+            if Path::new(&path).exists() {
+                track.set_path(Some(path));
+            }
         }
+        player.play_tracks(vec![track], 0);
+
+        utils::spawn(clone!(#[weak] player, async move {
+            if let Ok(mut messages) = chat.search_audio_messages().await {
+                messages.reverse();
+                let tracks: Vec<ui::Track> =
+                    messages.iter().filter_map(ui::Track::for_audio).collect();
+                player.set_queue_keep_current(tracks);
+            }
+        }));
     }
 
-    fn update_play_icon(&self) {
+    /// Reflects the global player state (this track playing/paused, elapsed
+    /// time) on the row. Only touches the UI while the file is downloaded, so it
+    /// never clobbers download progress indicators.
+    fn sync_playback_state(&self) {
         let imp = self.imp();
 
-        let is_playing = imp
-            .player
+        let downloaded = imp
+            .downloaded_path
             .borrow()
             .as_ref()
-            .map(|player| player.is_playing())
-            .unwrap_or_default();
+            .map(|path| Path::new(path).exists())
+            .unwrap_or(false);
+        if !downloaded {
+            return;
+        }
 
-        imp.status_indicator.set_icon_name(if is_playing {
+        let Some(message) = imp.message.upgrade() else {
+            return;
+        };
+        let player = ui::MediaPlayer::default();
+        let is_current = player.is_current(message.chat_().id(), message.id());
+        let playing = is_current && player.is_playing();
+
+        imp.status_indicator.set_icon_name(if playing {
             "media-playback-pause-symbolic"
         } else {
             "media-playback-start-symbolic"
         });
-    }
 
-    fn update_playing_time(&self, player: &AudioPlayer, position: i64) {
-        let imp = self.imp();
-
-        let elapsed = position / i64::pow(10, 6);
-        let duration = player.duration();
-        let total = if duration > 0 {
-            duration / i64::pow(10, 6)
+        if is_current {
+            let position = player.property::<f64>("position") as i64;
+            let duration = player.property::<f64>("duration") as i64;
+            let total = if duration > 0 {
+                duration
+            } else {
+                imp.duration.get() as i64
+            };
+            imp.time_label.set_label(&format!(
+                "{} / {}",
+                format_duration(position),
+                format_duration(total)
+            ));
         } else {
-            imp.duration.get() as i64
-        };
-
-        imp.time_label.set_label(&format!(
-            "{} / {}",
-            format_duration(elapsed),
-            format_duration(total)
-        ));
+            imp.time_label
+                .set_label(&format_duration(imp.duration.get() as i64));
+        }
     }
 
     fn try_load_album_cover(&self, message: &model::Message) {

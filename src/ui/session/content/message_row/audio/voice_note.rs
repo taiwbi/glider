@@ -10,8 +10,6 @@ use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
 use super::format_duration;
-use super::playback;
-use super::player::AudioPlayer;
 use super::waveform;
 use super::FileStatus;
 use crate::model;
@@ -28,9 +26,8 @@ mod imp {
     )]
     pub(crate) struct MessageVoiceNote {
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) player_handlers: RefCell<Vec<glib::SignalHandlerId>>,
         pub(super) message: glib::WeakRef<model::Message>,
-        pub(super) player: RefCell<Option<AudioPlayer>>,
-        pub(super) resume_position: Cell<i64>,
         pub(super) duration: Cell<i32>,
         pub(super) downloaded_path: RefCell<Option<String>>,
         #[template_child]
@@ -94,17 +91,19 @@ mod imp {
             let obj = self.obj();
 
             self.click.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
-                obj.toggle_playback();
+                obj.play_voice_note();
             }));
 
             self.waveform
                 .connect_seek_requested(clone!(#[weak] obj, move |_, fraction| {
                     obj.seek_to(fraction);
                 }));
+
+            obj.connect_player();
         }
 
         fn dispose(&self) {
-            self.obj().stop_playback();
+            self.obj().disconnect_player();
         }
     }
 
@@ -133,8 +132,6 @@ impl ui::MessageBaseExt for MessageVoiceNote {
             if let Some(handler_id) = imp.handler_id.take() {
                 old_message.disconnect(handler_id);
             }
-            self.stop_playback();
-            imp.resume_position.set(0);
             imp.downloaded_path.replace(None);
             imp.waveform.set_progress(0.0);
         }
@@ -155,6 +152,32 @@ impl ui::MessageBaseExt for MessageVoiceNote {
 }
 
 impl MessageVoiceNote {
+    fn connect_player(&self) {
+        let player = ui::MediaPlayer::default();
+        let mut handlers = Vec::new();
+
+        handlers.push(player.connect_notify_local(
+            Some("playing"),
+            clone!(#[weak(rename_to = obj)] self, move |_, _| obj.sync_playback_state()),
+        ));
+        handlers.push(player.connect_notify_local(
+            Some("position"),
+            clone!(#[weak(rename_to = obj)] self, move |_, _| obj.sync_playback_state()),
+        ));
+        handlers.push(player.connect_current_changed(
+            clone!(#[weak(rename_to = obj)] self, move |_| obj.sync_playback_state()),
+        ));
+
+        self.imp().player_handlers.replace(handlers);
+    }
+
+    fn disconnect_player(&self) {
+        let player = ui::MediaPlayer::default();
+        for handler in self.imp().player_handlers.take() {
+            player.disconnect(handler);
+        }
+    }
+
     fn update_voice_note(&self, message: &model::Message) {
         if let tdlib::enums::MessageContent::MessageVoiceNote(data) = message.content().0 {
             let imp = self.imp();
@@ -171,16 +194,14 @@ impl MessageVoiceNote {
             imp.listened_dot
                 .set_visible(!data.is_listened && !message.is_outgoing());
 
-            if imp.player.borrow().is_none() {
-                imp.time_label
-                    .set_label(&format_duration(voice_note.duration as i64));
-            }
+            imp.time_label
+                .set_label(&format_duration(voice_note.duration as i64));
 
             let file = voice_note.voice;
             if file.local.is_downloading_completed && Path::new(&file.local.path).exists() {
                 imp.downloaded_path.replace(Some(file.local.path));
                 imp.status_indicator.set_status(FileStatus::Downloaded);
-                self.update_play_icon();
+                self.sync_playback_state();
             } else {
                 imp.downloaded_path.replace(None);
                 imp.status_indicator
@@ -201,7 +222,7 @@ impl MessageVoiceNote {
                 let imp = self.imp();
                 imp.downloaded_path.replace(Some(file.local.path));
                 imp.status_indicator.set_status(FileStatus::Downloaded);
-                self.update_play_icon();
+                self.sync_playback_state();
             }
             Err(e) => {
                 log::warn!("Failed to download a voice note: {e:?}");
@@ -209,159 +230,121 @@ impl MessageVoiceNote {
         }
     }
 
-    fn toggle_playback(&self) {
+    fn play_voice_note(&self) {
         let imp = self.imp();
+        let Some(message) = imp.message.upgrade() else {
+            return;
+        };
+        let player = ui::MediaPlayer::default();
 
-        if let Some(player) = imp.player.borrow().as_ref() {
-            if player.is_playing() {
-                player.pause();
-            } else {
-                playback::grab(
-                    self,
-                    clone!(#[weak(rename_to = obj)] self, move || obj.stop_playback()),
-                );
-                player.play();
-            }
-            self.update_play_icon();
+        if player.is_current(message.chat_().id(), message.id()) {
+            player.toggle();
             return;
         }
 
         let Some(path) = imp.downloaded_path.borrow().clone() else {
             return;
         };
-        let Some(message) = imp.message.upgrade() else {
-            return;
-        };
-
-        if Path::new(&path).exists() {
-            self.mark_listened(&message);
-            self.start_playback(&path);
-        } else if let tdlib::enums::MessageContent::MessageVoiceNote(data) = message.content().0 {
-            // TDLib pruned the file from the local cache; re-download it.
+        if !Path::new(&path).exists() {
+            // TDLib pruned the file; re-download then play.
             imp.downloaded_path.replace(None);
-
             let session = message.chat_().session_();
-            let file_id = data.voice_note.voice.id;
+            let Some(file_id) =
+                (if let tdlib::enums::MessageContent::MessageVoiceNote(data) = message.content().0 {
+                    Some(data.voice_note.voice.id)
+                } else {
+                    None
+                })
+            else {
+                return;
+            };
             utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
                 match session.download_file(file_id).await {
                     Ok(file) => {
                         obj.imp().downloaded_path.replace(Some(file.local.path.clone()));
-                        obj.mark_listened(&message);
-                        obj.start_playback(&file.local.path);
+                        obj.start_voice_playback(&message, &file.local.path);
                     }
-                    Err(e) => {
-                        log::warn!("Failed to download a voice note: {e:?}");
-                    }
+                    Err(e) => log::warn!("Failed to download a voice note: {e:?}"),
                 }
             }));
+            return;
         }
+
+        self.start_voice_playback(&message, &path);
     }
 
-    fn start_playback(&self, path: &str) {
-        let imp = self.imp();
+    fn start_voice_playback(&self, message: &model::Message, path: &str) {
+        self.mark_listened(message);
 
-        playback::grab(
-            self,
-            clone!(#[weak(rename_to = obj)] self, move || obj.stop_playback()),
-        );
-
-        let player = match AudioPlayer::new(path, imp.resume_position.get()) {
-            Ok(player) => player,
-            Err(e) => {
-                log::warn!("Failed to create an audio player: {e}");
-                return;
-            }
+        let Some(track) = ui::Track::for_voice_note(message) else {
+            return;
         };
+        track.set_path(Some(path.to_owned()));
 
-        player.connect_position_updated(clone!(#[weak(rename_to = obj)] self, move |player, position| {
-            obj.update_playing_time(player, position);
-        }));
+        let chat = message.chat_();
+        let player = ui::MediaPlayer::default();
+        player.play_tracks(vec![track], 0);
 
-        player.connect_ended(clone!(#[weak(rename_to = obj)] self, move |_| {
-            obj.stop_playback();
-        }));
-
-        player.connect_error(clone!(#[weak(rename_to = obj)] self, move |_| {
-            obj.imp().downloaded_path.replace(None);
-            obj.stop_playback();
-        }));
-
-        player.play();
-        imp.player.replace(Some(player));
-        self.update_play_icon();
-    }
-
-    fn stop_playback(&self) {
-        let imp = self.imp();
-
-        if let Some(player) = imp.player.take() {
-            let position = if player.is_ended() { 0 } else { player.position() };
-            imp.resume_position.set(position);
-
-            playback::release(self);
-
-            self.update_play_icon();
-            imp.time_label
-                .set_label(&format_duration(imp.duration.get() as i64));
-
-            if position == 0 {
-                imp.waveform.set_progress(0.0);
+        // Expand the queue with the rest of the chat's voice notes so playback
+        // automatically continues to the next one on end, skipping over any
+        // other message types (including music) in between.
+        utils::spawn(clone!(#[weak] player, async move {
+            if let Ok(mut messages) = chat.search_voice_note_messages().await {
+                messages.reverse();
+                let tracks: Vec<ui::Track> = messages
+                    .iter()
+                    .filter_map(ui::Track::for_voice_note)
+                    .collect();
+                player.set_queue_keep_current(tracks);
             }
-        }
+        }));
     }
 
     fn seek_to(&self, fraction: f64) {
         let imp = self.imp();
-
-        if let Some(player) = imp.player.borrow().as_ref() {
-            let duration = player.duration();
-            let duration = if duration > 0 {
-                duration
-            } else {
-                imp.duration.get() as i64 * 1_000_000
-            };
-            player.seek((fraction * duration as f64) as i64);
-            imp.waveform.set_progress(fraction);
+        let Some(message) = imp.message.upgrade() else {
             return;
-        }
+        };
+        let player = ui::MediaPlayer::default();
 
-        if imp.downloaded_path.borrow().is_some() {
-            imp.resume_position
-                .set((fraction * imp.duration.get() as f64 * 1_000_000.0) as i64);
+        if player.is_current(message.chat_().id(), message.id()) {
+            player.seek_fraction(fraction);
             imp.waveform.set_progress(fraction);
         }
     }
 
-    fn update_play_icon(&self) {
+    /// Reflects the global player state on this row when it owns the current
+    /// track: the play/pause icon, the waveform progress and the time label.
+    fn sync_playback_state(&self) {
         let imp = self.imp();
+        let Some(message) = imp.message.upgrade() else {
+            return;
+        };
+        let player = ui::MediaPlayer::default();
+        let is_current = player.is_current(message.chat_().id(), message.id());
+        let playing = is_current && player.is_playing();
 
-        let is_playing = imp
-            .player
-            .borrow()
-            .as_ref()
-            .map(|player| player.is_playing())
-            .unwrap_or_default();
-
-        imp.status_indicator.set_icon_name(if is_playing {
+        imp.status_indicator.set_icon_name(if playing {
             "media-playback-pause-symbolic"
         } else {
             "media-playback-start-symbolic"
         });
-    }
 
-    fn update_playing_time(&self, player: &AudioPlayer, position: i64) {
-        let imp = self.imp();
-
-        let elapsed = position / i64::pow(10, 6);
-        imp.time_label.set_label(&format!(
-            "{} / {}",
-            format_duration(elapsed),
-            format_duration(imp.duration.get() as i64)
-        ));
-
-        let duration = player.duration();
-        if duration > 0 {
-            imp.waveform.set_progress(position as f64 / duration as f64);
+        if is_current {
+            let position = player.property::<f64>("position");
+            let duration = player.property::<f64>("duration").max(imp.duration.get() as f64);
+            imp.time_label.set_label(&format!(
+                "{} / {}",
+                format_duration(position as i64),
+                format_duration(imp.duration.get() as i64)
+            ));
+            if duration > 0.0 {
+                imp.waveform.set_progress((position / duration).clamp(0.0, 1.0));
+            }
+        } else {
+            imp.time_label
+                .set_label(&format_duration(imp.duration.get() as i64));
+            imp.waveform.set_progress(0.0);
         }
     }
 
