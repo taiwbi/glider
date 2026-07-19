@@ -13,3 +13,6 @@ src/config.rs
 /vendor/cargo-crates/
 
 /subprojects/blueprint-compiler
+TODO.md
+AGENTS.md
+blueprint-compiler-v0.20.4.tar.gz

@@ -25,6 +25,8 @@ mod imp {
         pub(super) settings: utils::PaperPlaneSettings,
         #[template_child]
         pub(super) client_manager_view: TemplateChild<ui::ClientManagerView>,
+        #[template_child]
+        pub(super) media_viewer: TemplateChild<ui::MediaViewer>,
     }
 
     #[glib::object_subclass]
@@ -129,6 +131,10 @@ impl Window {
 
     pub(crate) fn client_manager_view(&self) -> &ui::ClientManagerView {
         &self.imp().client_manager_view
+    }
+
+    pub(crate) fn media_viewer(&self) -> &ui::MediaViewer {
+        &self.imp().media_viewer
     }
 
     fn handle_notifications(

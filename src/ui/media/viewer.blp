@@ -1,0 +1,87 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplMediaViewer : Adw.Bin {
+  visible: false;
+  focusable: true;
+
+  styles ["media-viewer"]
+
+  EventControllerKey {
+    key-pressed => $on_key_pressed() swapped;
+  }
+
+  Overlay {
+    Stack stack {
+      transition-type: crossfade;
+      transition-duration: 150;
+
+      StackPage {
+        name: "picture";
+        child: Picture picture {
+          content-fit: contain;
+          hexpand: true;
+          vexpand: true;
+        };
+      }
+
+      StackPage {
+        name: "video";
+        child: Video video {
+          autoplay: true;
+          hexpand: true;
+          vexpand: true;
+        };
+      }
+    }
+
+    [overlay]
+    Label counter {
+      halign: center;
+      valign: start;
+      margin-top: 12;
+      visible: false;
+
+      styles ["osd-indicator"]
+    }
+
+    [overlay]
+    Button close_button {
+      icon-name: "window-close-symbolic";
+      tooltip-text: _("Close");
+      halign: end;
+      valign: start;
+      margin-top: 12;
+      margin-end: 12;
+      clicked => $on_close_clicked() swapped;
+
+      styles ["osd", "circular"]
+    }
+
+    [overlay]
+    Button previous_button {
+      icon-name: "go-previous-symbolic";
+      tooltip-text: _("Previous");
+      halign: start;
+      valign: center;
+      margin-start: 12;
+      visible: false;
+      clicked => $on_previous_clicked() swapped;
+
+      styles ["osd", "circular"]
+    }
+
+    [overlay]
+    Button next_button {
+      icon-name: "go-next-symbolic";
+      tooltip-text: _("Next");
+      halign: end;
+      valign: center;
+      margin-end: 12;
+      visible: false;
+      clicked => $on_next_clicked() swapped;
+
+      styles ["osd", "circular"]
+    }
+  }
+}

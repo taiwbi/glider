@@ -28,6 +28,7 @@ blueprints = custom_target('blueprints',
 
     'media/now_playing_bar.blp',
     'media/player_dialog.blp',
+    'media/viewer.blp',
 
     'session/contacts_window/row.blp',
     'session/content/chat_action_bar.blp',

@@ -2,6 +2,7 @@ mod now_playing_bar;
 mod player;
 mod player_dialog;
 mod track;
+mod viewer;
 
 pub(crate) use self::now_playing_bar::NowPlayingBar;
 pub(crate) use self::player::MediaPlayer;
@@ -10,6 +11,7 @@ pub(crate) use self::player::REPEAT_NONE;
 pub(crate) use self::player::REPEAT_ONE;
 pub(crate) use self::player_dialog::MediaPlayerDialog;
 pub(crate) use self::track::Track;
+pub(crate) use self::viewer::MediaViewer;
 
 /// Formats a duration in seconds as `m:ss` or `h:mm:ss`.
 pub(crate) fn format_duration(time: i64) -> String {

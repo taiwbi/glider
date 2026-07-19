@@ -36,6 +36,7 @@ pub(crate) use self::login::PhoneNumber as LoginPhoneNumber;
 pub(crate) use self::login::Registration as LoginRegistration;
 pub(crate) use self::media::MediaPlayer;
 pub(crate) use self::media::MediaPlayerDialog;
+pub(crate) use self::media::MediaViewer;
 pub(crate) use self::media::NowPlayingBar;
 pub(crate) use self::media::Track;
 pub(crate) use self::session::Background;
@@ -140,6 +141,7 @@ pub(crate) fn init() {
     AlbumMosaic::static_type();
     MediaPicture::static_type();
     MediaPlayerDialog::static_type();
+    MediaViewer::static_type();
     NowPlayingBar::static_type();
     MessageAudio::static_type();
     MessageMediaGroup::static_type();

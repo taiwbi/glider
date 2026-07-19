@@ -239,7 +239,13 @@ impl MessagePhoto {
     }
 
     fn open_photo(&self) {
-        if let Some(path) = self.imp().downloaded_path.borrow().as_ref() {
+        let Some(message) = self.imp().message.upgrade() else {
+            return;
+        };
+
+        if let Some(window) = self.root().and_downcast::<ui::Window>() {
+            window.media_viewer().show_message(&message);
+        } else if let Some(path) = self.imp().downloaded_path.borrow().as_ref() {
             let file = gio::File::for_path(path);
             let launcher = gtk::FileLauncher::new(Some(&file));
             launcher.launch(gtk::Window::NONE, gio::Cancellable::NONE, |_| {});

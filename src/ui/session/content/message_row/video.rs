@@ -310,6 +310,15 @@ impl MessageVideo {
     }
 
     fn open_video(&self) {
+        let Some(message) = self.imp().message.upgrade() else {
+            return;
+        };
+
+        if let Some(window) = self.root().and_downcast::<ui::Window>() {
+            window.media_viewer().show_message(&message);
+            return;
+        }
+
         if self.imp().is_animation.get() {
             return;
         }

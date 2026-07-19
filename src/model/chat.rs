@@ -559,14 +559,25 @@ impl Chat {
         &self,
         filter: tdlib::enums::SearchMessagesFilter,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        self.search_messages_filtered_from(filter, 0, 0).await
+    }
+
+    /// Like [`Self::search_messages_filtered`], but anchored around
+    /// `from_message_id` with the given offset.
+    async fn search_messages_filtered_from(
+        &self,
+        filter: tdlib::enums::SearchMessagesFilter,
+        from_message_id: MessageId,
+        offset: i32,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
         let client_id = self.session_().client_().id();
         let result = tdlib::functions::search_chat_messages(
             self.id(),
             None,
             "".to_owned(),
             None,
-            0,
-            0,
+            from_message_id,
+            offset,
             50,
             Some(filter),
             client_id,
@@ -600,6 +611,16 @@ impl Chat {
         &self,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
         self.search_messages_filtered(tdlib::enums::SearchMessagesFilter::VoiceNote)
+            .await
+    }
+
+    /// Searches for neighboring media messages for viewer navigation.
+    pub(crate) async fn search_media_messages_around(
+        &self,
+        filter: tdlib::enums::SearchMessagesFilter,
+        from_message_id: MessageId,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        self.search_messages_filtered_from(filter, from_message_id, -25)
             .await
     }
 

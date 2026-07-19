@@ -169,13 +169,27 @@ impl ClientStateSession {
         }
     }
 
-    /// Returns the `model::User` of the specified id. Panics if the user is not present.
-    ///
-    /// Note that TDLib guarantees that types are always returned before their ids,
-    /// so if you use an id returned by TDLib, it should be expected that the
-    /// relative `model::User` exists in the list.
+    /// Returns the `model::User` of the specified id.
+    /// Returns a placeholder if the user data hasn't arrived yet and fetches it asynchronously.
     pub(crate) fn user(&self, user_id: UserId) -> model::User {
-        self.imp().users.borrow().get(&user_id).unwrap().clone()
+        if let Some(user) = self.imp().users.borrow().get(&user_id) {
+            return user.clone();
+        }
+
+        let user = model::User::placeholder(self, user_id);
+        self.imp().users.borrow_mut().insert(user_id, user.clone());
+
+        let client_id = self.client_().id();
+        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
+            match tdlib::functions::get_user(user_id, client_id).await {
+                Ok(tdlib::enums::User::User(td_user)) => {
+                    obj.upsert_user(td_user);
+                }
+                Err(e) => log::warn!("Failed to fetch user {user_id}: {e:?}"),
+            }
+        }));
+
+        user
     }
 
     /// Returns the `model::BasicGroup` of the specified id. Panics if the basic group is not present.

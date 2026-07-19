@@ -86,6 +86,14 @@ impl User {
         obj
     }
 
+    /// Creates a placeholder user to be filled in asynchronously.
+    pub(crate) fn placeholder(session: &model::ClientStateSession, id: UserId) -> Self {
+        glib::Object::builder()
+            .property("session", session)
+            .property("id", id)
+            .build()
+    }
+
     pub(crate) fn session_(&self) -> model::ClientStateSession {
         self.session().unwrap()
     }

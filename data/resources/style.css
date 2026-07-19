@@ -812,3 +812,12 @@ button.big-button {
 .playlist row.current-track {
   font-weight: bold;
 }
+
+/* Media viewer */
+.media-viewer {
+  background-color: alpha(black, 0.92);
+}
+
+.media-viewer video {
+  background: none;
+}
