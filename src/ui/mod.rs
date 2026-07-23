@@ -39,6 +39,8 @@ pub(crate) use self::media::MediaPlayerDialog;
 pub(crate) use self::media::MediaViewer;
 pub(crate) use self::media::NowPlayingBar;
 pub(crate) use self::media::Track;
+pub(crate) use self::session::AddToFolderDialog;
+pub(crate) use self::session::AddToFolderRow;
 pub(crate) use self::session::Background;
 pub(crate) use self::session::ChatActionBar;
 pub(crate) use self::session::ChatHistory;

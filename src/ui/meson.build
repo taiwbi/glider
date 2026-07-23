@@ -30,6 +30,8 @@ blueprints = custom_target('blueprints',
     'media/player_dialog.blp',
     'media/viewer.blp',
 
+    'session/add_to_folder_dialog/mod.blp',
+    'session/add_to_folder_dialog/row.blp',
     'session/contacts_window/row.blp',
     'session/content/chat_action_bar.blp',
     'session/content/chat_info_window.blp',

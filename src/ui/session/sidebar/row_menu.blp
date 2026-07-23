@@ -37,6 +37,18 @@ menu model {
       action: "sidebar-row.mark-as-read";
       hidden-when: "action-disabled";
     }
+
+    item {
+      label: _("Add to _Folder");
+      action: "sidebar-row.add-to-folder";
+      hidden-when: "action-disabled";
+    }
+
+    item {
+      label: _("_Delete from Folder");
+      action: "sidebar-row.delete-from-folder";
+      hidden-when: "action-disabled";
+    }
   }
 }
 

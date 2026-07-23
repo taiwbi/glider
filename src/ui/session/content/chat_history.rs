@@ -128,6 +128,13 @@ mod imp {
                     widget.show_leave_chat_dialog().await;
                 },
             );
+            klass.install_action_async(
+                "chat-history.delete-from-folder",
+                None,
+                |widget, _, _| async move {
+                    widget.show_delete_from_folder_dialog().await;
+                },
+            );
         }
 
         fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
@@ -392,11 +399,42 @@ impl ChatHistory {
                 {
                     Ok(_) => {
                         // Unselect recently left chat
-                        utils::ancestor::<_, ui::Sidebar>(self)
+                        utils::ancestor::<_, ui::Session>(self)
+                            .sidebar()
                             .set_selected_chat(Option::<model::Chat>::None);
                     }
                     Err(e) => log::warn!("Failed to leave chat: {:?}", e),
                 }
+            }
+        }
+    }
+
+    async fn show_delete_from_folder_dialog(&self) {
+        let Some(chat) = self.chat() else {
+            return;
+        };
+        let Some(chat_list) = utils::ancestor::<_, ui::Session>(self)
+            .sidebar()
+            .selected_folder_chat_list()
+        else {
+            return;
+        };
+
+        let dialog = adw::MessageDialog::new(
+            Some(&self.parent_window().unwrap()),
+            Some(&gettext("Delete from Folder?")),
+            Some(&gettext(
+                "This chat will be removed from the current folder. The chat itself won't be deleted.",
+            )),
+        );
+        dialog.add_responses(&[("cancel", &gettext("_Cancel")), ("delete", &gettext("_Delete"))]);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+
+        if dialog.choose_future().await == "delete" {
+            if let Err(e) = chat_list.remove_chat(chat.id()).await {
+                utils::show_toast(self, e.to_string());
             }
         }
     }
@@ -499,6 +537,14 @@ impl ChatHistory {
                     }
                     _ => false,
                 },
+            );
+
+            self.action_set_enabled(
+                "chat-history.delete-from-folder",
+                utils::ancestor::<_, ui::Session>(self)
+                    .sidebar()
+                    .selected_folder_chat_list()
+                    .is_some(),
             );
 
             let model = model::ChatHistoryModel::new(chat);

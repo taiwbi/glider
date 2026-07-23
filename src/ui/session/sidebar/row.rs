@@ -1,6 +1,7 @@
 use std::cell::OnceCell;
 use std::sync::OnceLock;
 
+use adw::prelude::*;
 use gettextrs::gettext;
 use glib::clone;
 use glib::closure;
@@ -76,6 +77,16 @@ mod imp {
             klass.install_action("sidebar-row.mark-as-read", None, move |widget, _, _| {
                 widget.toggle_chat_marked_as_unread()
             });
+            klass.install_action("sidebar-row.add-to-folder", None, move |widget, _, _| {
+                widget.show_add_to_folder_dialog()
+            });
+            klass.install_action_async(
+                "sidebar-row.delete-from-folder",
+                None,
+                |widget, _, _| async move {
+                    widget.show_delete_from_folder_dialog().await;
+                },
+            );
         }
 
         fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
@@ -199,6 +210,44 @@ impl Row {
                     log::warn!("Error on toggling chat's pinned state: {e:?}");
                 }
             });
+        }
+    }
+
+    fn show_add_to_folder_dialog(&self) {
+        if let Some(chat) = self.item().map(|i| i.chat_()) {
+            let dialog = ui::AddToFolderDialog::new(&chat);
+            dialog.present(Some(self));
+        }
+    }
+
+    async fn show_delete_from_folder_dialog(&self) {
+        let Some(item) = self.item() else {
+            return;
+        };
+        let tdlib::enums::ChatList::Folder(tdlib::types::ChatListFolder { chat_folder_id }) =
+            item.chat_list_type().0
+        else {
+            return;
+        };
+        let chat = item.chat_();
+
+        let dialog = adw::MessageDialog::new(
+            self.root().and_downcast_ref::<gtk::Window>(),
+            Some(&gettext("Delete from Folder?")),
+            Some(&gettext(
+                "This chat will be removed from the current folder. The chat itself won't be deleted.",
+            )),
+        );
+        dialog.add_responses(&[("cancel", &gettext("_Cancel")), ("delete", &gettext("_Delete"))]);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+
+        if dialog.choose_future().await == "delete" {
+            let chat_list = chat.session_().chat_folder_list().get_or_create(chat_folder_id);
+            if let Err(e) = chat_list.remove_chat(chat.id()).await {
+                utils::show_toast(self, e.to_string());
+            }
         }
     }
 
@@ -574,10 +623,21 @@ impl Row {
                     chat.is_marked_as_unread(),
                 );
             }
+
+            self.action_set_enabled(
+                "sidebar-row.add-to-folder",
+                chat.session_().chat_folder_list().has_folders(),
+            );
+            self.action_set_enabled(
+                "sidebar-row.delete-from-folder",
+                matches!(item.chat_list_type().0, tdlib::enums::ChatList::Folder(_)),
+            );
         } else {
             self.update_archive_actions(false, false);
             self.update_pin_actions(false, false);
             self.update_mark_as_unread_actions(false, false);
+            self.action_set_enabled("sidebar-row.add-to-folder", false);
+            self.action_set_enabled("sidebar-row.delete-from-folder", false);
         }
     }
 

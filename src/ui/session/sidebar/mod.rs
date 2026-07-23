@@ -238,4 +238,8 @@ impl Sidebar {
     pub(crate) fn show_archived_chats(&self) {
         self.imp().navigation_view.push_by_tag("archived-chats");
     }
+
+    pub(crate) fn selected_folder_chat_list(&self) -> Option<model::ChatList> {
+        self.imp().folder_bar.selected_chat_list()
+    }
 }

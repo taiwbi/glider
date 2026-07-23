@@ -248,6 +248,11 @@
         <attribute name="action">chat-history.view-info</attribute>
       </item>
       <item>
+        <attribute name="label" translatable="yes">Delete from Folder</attribute>
+        <attribute name="action">chat-history.delete-from-folder</attribute>
+        <attribute name="hidden-when">action-disabled</attribute>
+      </item>
+      <item>
         <attribute name="label" translatable="yes">Leave Chat</attribute>
         <attribute name="action">chat-history.leave-chat</attribute>
         <attribute name="hidden-when">action-disabled</attribute>

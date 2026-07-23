@@ -1,3 +1,4 @@
+mod add_to_folder_dialog;
 mod contacts_window;
 mod content;
 mod preferences_window;
@@ -14,6 +15,8 @@ use gtk::glib;
 use gtk::prelude::*;
 use gtk::CompositeTemplate;
 
+pub(crate) use self::add_to_folder_dialog::AddToFolderDialog;
+pub(crate) use self::add_to_folder_dialog::Row as AddToFolderRow;
 pub(crate) use self::contacts_window::ContactsWindow;
 pub(crate) use self::contacts_window::Row as ContactRow;
 pub(crate) use self::content::Background;
@@ -204,6 +207,10 @@ impl From<&model::ClientStateSession> for Session {
 impl Session {
     pub(crate) fn model(&self) -> Option<model::ClientStateSession> {
         self.imp().model.upgrade()
+    }
+
+    pub(crate) fn sidebar(&self) -> Sidebar {
+        self.imp().sidebar.get()
     }
 
     pub(crate) fn select_chat(&self, id: ChatId) {

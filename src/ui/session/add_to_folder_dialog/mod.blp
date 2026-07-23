@@ -1,0 +1,29 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplAddToFolderDialog : Adw.Dialog {
+  content-width: 360;
+  content-height: 440;
+  title: _("Add to Folder");
+
+  child: Adw.ToastOverlay toast_overlay {
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: ScrolledWindow {
+        vexpand: true;
+        hscrollbar-policy: never;
+
+        ListView list_view {
+          single-click-activate: true;
+          activate => $list_activate() swapped;
+
+          styles ["navigation-sidebar"]
+
+          model: NoSelection selection {};
+        }
+      };
+    };
+  };
+}

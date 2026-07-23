@@ -203,6 +203,34 @@ impl ChatList {
         self.items_changed(position as u32, 0, 1);
     }
 
+    pub(crate) async fn remove_chat(&self, chat_id: ChatId) -> anyhow::Result<()> {
+        let tdlib::enums::ChatList::Folder(tdlib::types::ChatListFolder { chat_folder_id }) =
+            self.list_type().0
+        else {
+            return Err(anyhow::Error::msg(gettext(
+                "Only chats in a folder can be removed from it.",
+            )));
+        };
+
+        let client_id = self.session_().client_().id();
+
+        let tdlib::enums::ChatFolder::ChatFolder(mut folder) =
+            tdlib::functions::get_chat_folder(chat_folder_id, client_id)
+                .await
+                .map_err(|e| anyhow::Error::msg(e.message))?;
+
+        folder.included_chat_ids.retain(|id| *id != chat_id);
+        folder.pinned_chat_ids.retain(|id| *id != chat_id);
+        if !folder.excluded_chat_ids.contains(&chat_id) {
+            folder.excluded_chat_ids.push(chat_id);
+        }
+
+        tdlib::functions::edit_chat_folder(chat_folder_id, folder, client_id)
+            .await
+            .map(|_| ())
+            .map_err(|e| anyhow::Error::msg(e.message))
+    }
+
     pub(crate) async fn delete(&self) -> anyhow::Result<()> {
         match self.list_type().0 {
             tdlib::enums::ChatList::Folder(tdlib::types::ChatListFolder { chat_folder_id }) => {

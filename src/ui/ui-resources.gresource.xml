@@ -31,6 +31,8 @@
     <file compressed="true" preprocess="xml-stripblanks">media/player_dialog.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">media/viewer.ui</file>
 
+    <file compressed="true" preprocess="xml-stripblanks">session/add_to_folder_dialog/mod.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">session/add_to_folder_dialog/row.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/contacts_window/mod.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/contacts_window/row.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/content/chat_action_bar.ui</file>
