@@ -202,7 +202,6 @@ impl Content {
         if let Some(message_id) = pending_message_id {
             chat_history.set_pending_scroll_to_message(message_id);
         }
-        chat_history.set_chat(Some(chat));
 
         let page = adw::NavigationPage::new(&chat_history, "");
         expressions::chat_display_name(&gtk::ConstantExpression::new(chat).upcast()).bind(
@@ -211,7 +210,11 @@ impl Content {
             glib::Object::NONE,
         );
 
+        // `ChatHistory::set_chat` consults its `Session` ancestor while setting
+        // up actions. Parent the history before initializing it so navigation
+        // from links/replies can't hit the infallible ancestor helper unrooted.
         self.imp().nav_view.push(&page);
+        chat_history.set_chat(Some(chat));
     }
 
     /// Pops the top-most pushed chat page, if any. Returns `false` when

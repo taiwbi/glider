@@ -237,8 +237,7 @@ impl MessageVideo {
                 unreachable!();
             };
 
-        let caption = utils::parse_formatted_text(caption);
-        imp.message_bubble.set_label(caption);
+        imp.message_bubble.set_formatted_text(caption);
 
         imp.picture.set_aspect_ratio(aspect_ratio);
 

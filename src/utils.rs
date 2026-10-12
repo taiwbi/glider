@@ -78,6 +78,10 @@ pub(crate) fn convert_to_markup(text: String, entity: &tdlib::enums::TextEntityT
         Italic => format!("<i>{text}</i>"),
         Underline => format!("<u>{text}</u>"),
         Strikethrough => format!("<s>{text}</s>"),
+        Spoiler => text
+            .chars()
+            .map(|ch| if ch == '\n' { '\n' } else { '█' })
+            .collect(),
         Code | Pre | PreCode(_) => format!("<tt>{text}</tt>"),
         TextUrl(data) => format!("<a href='{}'>{}</a>", escape(&data.url), text),
         // TODO: Give ExpandableBlockQuote a collapse/expand affordance instead of always

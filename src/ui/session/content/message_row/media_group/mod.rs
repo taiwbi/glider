@@ -17,7 +17,6 @@ pub(crate) use self::mosaic::AlbumMosaic;
 use crate::model;
 use crate::ui;
 use crate::ui::MessageBaseExt;
-use crate::utils;
 
 mod imp {
     use super::*;
@@ -165,11 +164,11 @@ impl MessageMediaGroup {
         let caption = messages
             .iter()
             .find_map(|message| {
-                let text = utils::parse_formatted_text(message_caption(message));
-                (!text.is_empty()).then_some(text)
+                let text = message_caption(message);
+                (!text.text.is_empty()).then_some(text)
             })
             .unwrap_or_default();
-        imp.message_bubble.set_label(caption);
+        imp.message_bubble.set_formatted_text(caption);
     }
 }
 

@@ -11,7 +11,6 @@ use gtk::CompositeTemplate;
 use crate::model;
 use crate::ui;
 use crate::ui::MessageBaseExt;
-use crate::utils;
 
 mod imp {
     use super::*;
@@ -98,12 +97,12 @@ impl ui::MessageBaseExt for MessageText {
 
             // Set content label expression
             let text_binding = model::Message::this_expression("content")
-                .chain_closure::<String>(closure!(
+                .chain_closure::<model::BoxedFormattedText>(closure!(
                     |_: model::Message, content: model::BoxedMessageContent| {
                         format_message_content_text(content.0)
                     }
                 ))
-                .bind(&*imp.message_bubble, "label", Some(message));
+                .bind(&*imp.message_bubble, "formatted-text", Some(message));
             bindings.push(text_binding);
         } else if let Some(sponsored_message) = message.downcast_ref::<model::SponsoredMessage>() {
             imp.message_bubble
@@ -111,12 +110,16 @@ impl ui::MessageBaseExt for MessageText {
 
             // Set content label expression
             let text_binding = model::SponsoredMessage::this_expression("content")
-                .chain_closure::<String>(closure!(
+                .chain_closure::<model::BoxedFormattedText>(closure!(
                     |_: model::SponsoredMessage, content: model::BoxedMessageContent| {
                         format_message_content_text(content.0)
                     }
                 ))
-                .bind(&*imp.message_bubble, "label", Some(sponsored_message));
+                .bind(
+                    &*imp.message_bubble,
+                    "formatted-text",
+                    Some(sponsored_message),
+                );
             bindings.push(text_binding);
         } else {
             unreachable!("Unexpected message type: {:?}", message);
@@ -127,11 +130,171 @@ impl ui::MessageBaseExt for MessageText {
     }
 }
 
-fn format_message_content_text(content: tdlib::enums::MessageContent) -> String {
+fn format_message_content_text(content: tdlib::enums::MessageContent) -> model::BoxedFormattedText {
+    use tdlib::enums::MessageContent::*;
+
     match content {
-        tdlib::enums::MessageContent::MessageText(content) => {
-            utils::parse_formatted_text(content.text)
+        MessageText(content) => model::BoxedFormattedText(content.text),
+        MessageChecklist(content) => model::BoxedFormattedText(format_checklist(content.list)),
+        MessagePoll(content) => model::BoxedFormattedText(format_poll(content.poll)),
+        MessagePaidMedia(content) if !content.caption.text.is_empty() => {
+            model::BoxedFormattedText(content.caption)
         }
-        _ => format!("<i>{}</i>", gettext("This message is unsupported")),
+        MessageGame(content) => {
+            let mut text = formatted_heading(content.game.title);
+            append_formatted(&mut text, "\n", content.game.text);
+            if !content.game.description.is_empty() {
+                append_plain(&mut text, &format!("\n{}", content.game.description));
+            }
+            model::BoxedFormattedText(text)
+        }
+        MessageInvoice(content) => {
+            let mut text = formatted_heading(content.product_info.title);
+            append_formatted(&mut text, "\n", content.product_info.description);
+            model::BoxedFormattedText(text)
+        }
+        MessageChecklistTasksAdded(content) => {
+            let mut text = formatted_heading(gettext("Checklist tasks added"));
+            for task in content.tasks {
+                append_plain(&mut text, "\n☐ ");
+                append_formatted(&mut text, "", task.text);
+            }
+            model::BoxedFormattedText(text)
+        }
+        MessageChecklistTasksDone(_) => {
+            model::BoxedFormattedText(formatted_italic(gettext("Checklist updated")))
+        }
+        unsupported => {
+            log::warn!("No message renderer for {unsupported:?}");
+            model::BoxedFormattedText(formatted_italic(gettext("This message is unsupported")))
+        }
+    }
+}
+
+fn format_checklist(list: tdlib::types::Checklist) -> tdlib::types::FormattedText {
+    let mut output = list.title;
+    add_entity_covering_all(&mut output, tdlib::enums::TextEntityType::Bold);
+
+    for task in list.tasks {
+        append_plain(
+            &mut output,
+            if task.completed_by.is_some() {
+                "\n☑ "
+            } else {
+                "\n☐ "
+            },
+        );
+        let task_start = utf16_len(&output.text);
+        let task_length = utf16_len(&task.text.text);
+        append_formatted(&mut output, "", task.text);
+        if task.completed_by.is_some() && task_length > 0 {
+            output.entities.push(tdlib::types::TextEntity {
+                offset: task_start,
+                length: task_length,
+                r#type: tdlib::enums::TextEntityType::Strikethrough,
+            });
+        }
+    }
+
+    output
+}
+
+fn format_poll(poll: tdlib::types::Poll) -> tdlib::types::FormattedText {
+    let mut output = poll.question;
+    add_entity_covering_all(&mut output, tdlib::enums::TextEntityType::Bold);
+
+    for option in poll.options {
+        append_plain(&mut output, if option.is_chosen { "\n◉ " } else { "\n○ " });
+        append_formatted(&mut output, "", option.text);
+        if option.vote_percentage > 0 {
+            append_plain(&mut output, &format!("  {}%", option.vote_percentage));
+        }
+    }
+
+    output
+}
+
+fn formatted_heading(text: String) -> tdlib::types::FormattedText {
+    let mut output = tdlib::types::FormattedText {
+        text,
+        entities: Vec::new(),
+    };
+    add_entity_covering_all(&mut output, tdlib::enums::TextEntityType::Bold);
+    output
+}
+
+fn formatted_italic(text: String) -> tdlib::types::FormattedText {
+    let length = utf16_len(&text);
+    tdlib::types::FormattedText {
+        text,
+        entities: (length > 0)
+            .then(|| tdlib::types::TextEntity {
+                offset: 0,
+                length,
+                r#type: tdlib::enums::TextEntityType::Italic,
+            })
+            .into_iter()
+            .collect(),
+    }
+}
+
+fn add_entity_covering_all(
+    text: &mut tdlib::types::FormattedText,
+    entity_type: tdlib::enums::TextEntityType,
+) {
+    let length = utf16_len(&text.text);
+    if length > 0 {
+        text.entities.push(tdlib::types::TextEntity {
+            offset: 0,
+            length,
+            r#type: entity_type,
+        });
+    }
+}
+
+fn append_formatted(
+    output: &mut tdlib::types::FormattedText,
+    separator: &str,
+    mut next: tdlib::types::FormattedText,
+) {
+    append_plain(output, separator);
+    let offset = utf16_len(&output.text);
+    for entity in &mut next.entities {
+        entity.offset += offset;
+    }
+    output.text.push_str(&next.text);
+    output.entities.extend(next.entities);
+}
+
+fn append_plain(output: &mut tdlib::types::FormattedText, text: &str) {
+    output.text.push_str(text);
+}
+
+fn utf16_len(text: &str) -> i32 {
+    text.encode_utf16().count() as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appending_formatted_text_adjusts_utf16_offsets() {
+        let mut output = formatted_heading("😀".into());
+        append_formatted(
+            &mut output,
+            "\n",
+            tdlib::types::FormattedText {
+                text: "item".into(),
+                entities: vec![tdlib::types::TextEntity {
+                    offset: 0,
+                    length: 4,
+                    r#type: tdlib::enums::TextEntityType::Italic,
+                }],
+            },
+        );
+
+        assert_eq!(output.text, "😀\nitem");
+        assert_eq!(output.entities[1].offset, 3);
     }
 }

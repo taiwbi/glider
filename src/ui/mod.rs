@@ -26,6 +26,7 @@ pub(crate) use self::components::MediaPickerGifPage;
 pub(crate) use self::components::MediaPickerStickerPage;
 pub(crate) use self::components::MessageEntry;
 pub(crate) use self::components::PhoneNumberInput;
+pub(crate) use self::components::RichTextView;
 pub(crate) use self::components::Snow;
 pub(crate) use self::components::Sticker;
 pub(crate) use self::login::Code as LoginCode;
@@ -148,6 +149,7 @@ pub(crate) fn init() {
     MessageAudio::static_type();
     MessageMediaGroup::static_type();
     MessageBase::static_type();
+    RichTextView::static_type();
     MessageBubble::static_type();
     MessageDocument::static_type();
     MessageDocumentStatusIndicator::static_type();

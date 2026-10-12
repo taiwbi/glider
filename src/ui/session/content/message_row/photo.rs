@@ -125,16 +125,16 @@ impl ui::MessageBaseExt for MessagePhoto {
 
         // Setup caption expression
         let caption_binding = model::Message::this_expression("content")
-            .chain_closure::<String>(closure!(
+            .chain_closure::<model::BoxedFormattedText>(closure!(
                 |_: model::Message, content: model::BoxedMessageContent| {
                     if let tdlib::enums::MessageContent::MessagePhoto(data) = content.0 {
-                        utils::parse_formatted_text(data.caption)
+                        model::BoxedFormattedText(data.caption)
                     } else {
                         unreachable!();
                     }
                 }
             ))
-            .bind(&*imp.message_bubble, "label", Some(message));
+            .bind(&*imp.message_bubble, "formatted-text", Some(message));
         imp.binding.replace(Some(caption_binding));
 
         // Load photo

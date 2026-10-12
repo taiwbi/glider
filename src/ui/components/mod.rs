@@ -10,6 +10,7 @@ mod map_window;
 mod media_picker;
 mod message_entry;
 mod phone_number_input;
+mod rich_text;
 mod snow;
 mod sticker;
 
@@ -29,5 +30,6 @@ pub(crate) use self::media_picker::MediaPickerGifPage;
 pub(crate) use self::media_picker::MediaPickerStickerPage;
 pub(crate) use self::message_entry::MessageEntry;
 pub(crate) use self::phone_number_input::PhoneNumberInput;
+pub(crate) use self::rich_text::RichTextView;
 pub(crate) use self::snow::Snow;
 pub(crate) use self::sticker::Sticker;

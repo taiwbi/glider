@@ -6,6 +6,14 @@ messagebubble {
   box-shadow: inset 0 0 0 1px @borders;
 }
 
+.rich-text-quote,
+label.rich-text-code,
+label.rich-text-equation,
+.rich-text-image {
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+
 messagesticker > overlay > messageindicators {
   box-shadow: 0 0 0 1px @borders;
 }

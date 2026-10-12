@@ -211,6 +211,61 @@ messagebubble messageindicators {
   opacity: 0.7;
 }
 
+/* Reusable Telegram/Markdown rich text. The quote bar is a real widget rather
+ * than a glyph, so it remains on the logical start edge for RTL paragraphs. */
+richtext {
+  min-width: 0;
+}
+
+richtext label {
+  min-width: 0;
+}
+
+richtext link {
+  color: @accent_color;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+}
+
+.rich-text-quote {
+  background-color: alpha(@accent_bg_color, 0.12);
+  border-radius: 8px;
+  padding: 7px 8px;
+}
+
+.rich-text-quote-bar {
+  background-color: @accent_bg_color;
+  border-radius: 9999px;
+  min-width: 3px;
+}
+
+label.rich-text-code,
+label.rich-text-equation {
+  background-color: alpha(currentColor, 0.07);
+  border-radius: 7px;
+  padding: 7px 9px;
+}
+
+label.rich-text-code {
+  font-family: monospace;
+}
+
+label.rich-text-equation {
+  font-family: "STIX Two Math", "Cambria Math", serif;
+  font-size: 1.08em;
+}
+
+.rich-text-image {
+  background-color: alpha(currentColor, 0.06);
+  border-radius: 9px;
+  min-width: 180px;
+  overflow: hidden;
+}
+
+messagebubble.outgoing .rich-text-quote {
+  background-color: alpha(@accent_bg_color, 0.18);
+}
+
 messagebubble > box {
   padding: 6px 9px;
 }
@@ -479,6 +534,18 @@ messagereply label.message {
 
 messagereply.quoted label.message {
   font-style: italic;
+}
+
+messagereply.quoted {
+  background-color: alpha(@accent_bg_color, 0.10);
+  border-radius: 7px;
+  padding: 5px 7px;
+}
+
+messagereply.quoted separator {
+  background-color: @accent_bg_color;
+  border-radius: 9999px;
+  min-width: 3px;
 }
 
 messagesticker {

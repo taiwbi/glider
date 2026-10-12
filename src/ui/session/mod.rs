@@ -7,6 +7,7 @@ mod sidebar;
 mod switcher;
 
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use adw::subclass::prelude::*;
 use glib::clone;
@@ -149,6 +150,16 @@ mod imp {
                     widget.show_message(chat_id, message_id);
                 },
             );
+            // Rich text links resolve usernames/channels through TDLib, then
+            // delegate the actual navigation to the existing Session path.
+            klass.install_action(
+                "session.show-chat",
+                Some(glib::VariantTy::new("x").unwrap()),
+                move |widget, _, variant| {
+                    let chat_id = variant.and_then(|v| v.get::<ChatId>()).unwrap();
+                    widget.push_chat_by_id(chat_id, None);
+                },
+            );
 
             klass.add_binding_action(gdk::Key::Escape, gdk::ModifierType::empty(), "session.go-back");
             klass.install_action("session.go-back", None, move |widget, _, _| {
@@ -237,7 +248,7 @@ impl Session {
                 // Fetching the chat makes it known locally if we have access to it
                 match tdlib::functions::get_chat(chat_id, obj.model().unwrap().client_().id()).await {
                     Ok(tdlib::enums::Chat::Chat(data)) => {
-                        match obj.model().unwrap().try_chat(data.id) {
+                        match wait_for_chat(&obj.model().unwrap(), data.id).await {
                             Some(chat) => obj.show_message_in_chat(&chat, message_id),
                             None => log::warn!("Chat {} is not available", chat_id),
                         }
@@ -272,8 +283,10 @@ impl Session {
             None => utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
                 match tdlib::functions::create_private_chat(id, true, obj.model().unwrap().client_().id()).await {
                     Ok(tdlib::enums::Chat::Chat(data)) => {
-                        if let Some(chat) = obj.model().unwrap().try_chat(data.id) {
+                        if let Some(chat) = wait_for_chat(&obj.model().unwrap(), data.id).await {
                             obj.imp().content.push_chat(&chat, pending_message_id);
+                        } else {
+                            log::warn!("Created chat {} is not available", data.id);
                         }
                     }
                     Err(e) => log::warn!("Failed to create private chat: {:?}", e),
@@ -306,4 +319,19 @@ impl Session {
         imp.split_view.set_show_content(false);
         imp.sidebar.begin_chats_search();
     }
+}
+
+async fn wait_for_chat(
+    session: &model::ClientStateSession,
+    chat_id: ChatId,
+) -> Option<model::Chat> {
+    // TDLib responses resolve on the receive thread and can overtake the
+    // corresponding updateNewChat queued for the GLib main context.
+    for _ in 0..20 {
+        if let Some(chat) = session.try_chat(chat_id) {
+            return Some(chat);
+        }
+        glib::timeout_future(Duration::from_millis(25)).await;
+    }
+    None
 }

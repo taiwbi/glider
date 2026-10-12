@@ -5,7 +5,6 @@ use std::hash::Hasher;
 use std::sync::OnceLock;
 
 use adw::prelude::*;
-use glib::clone;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
@@ -85,6 +84,9 @@ mod imp {
                         .write_only()
                         .build(),
                     glib::ParamSpecString::builder("label").write_only().build(),
+                    glib::ParamSpecBoxed::builder::<model::BoxedFormattedText>("formatted-text")
+                        .write_only()
+                        .build(),
                     glib::ParamSpecObject::builder::<gtk::Widget>("suffix")
                         .write_only()
                         .build(),
@@ -98,6 +100,10 @@ mod imp {
             match pspec.name() {
                 "prefix" => obj.set_prefix(value.get().unwrap()),
                 "label" => obj.set_label(value.get().unwrap()),
+                "formatted-text" => {
+                    let text: model::BoxedFormattedText = value.get().unwrap();
+                    obj.set_formatted_text(text.0);
+                }
                 "suffix" => obj.set_suffix(value.get().unwrap()),
                 _ => unimplemented!(),
             }
@@ -326,6 +332,21 @@ impl MessageBubble {
             imp.message_label.set_label(label);
             imp.message_label.set_visible(true);
 
+            self.add_css_class("with-label");
+        }
+
+        self.update_indicators_position();
+    }
+
+    pub(crate) fn set_formatted_text(&self, text: tdlib::types::FormattedText) {
+        let imp = self.imp();
+        if text.text.is_empty() {
+            imp.message_label.set_formatted_text(text);
+            imp.message_label.set_visible(false);
+            self.remove_css_class("with-label");
+        } else {
+            imp.message_label.set_formatted_text(text);
+            imp.message_label.set_visible(true);
             self.add_css_class("with-label");
         }
 
