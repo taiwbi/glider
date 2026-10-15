@@ -6,6 +6,7 @@ use std::sync::OnceLock;
 
 use glib::subclass::Signal;
 use glib::Properties;
+use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -80,6 +81,7 @@ mod imp {
     #[properties(wrapper_type = super::Chat)]
     pub(crate) struct Chat {
         pub(super) messages: RefCell<HashMap<i64, model::Message>>,
+        pub(super) direct_messages_topics: OnceCell<gio::ListStore>,
         #[property(get, set, construct_only)]
         pub(super) session: glib::WeakRef<model::ClientStateSession>,
         #[property(get, set, construct_only)]
@@ -196,6 +198,9 @@ impl Chat {
             ));
         imp.permissions
             .replace(model::BoxedChatPermissions(td_chat.permissions));
+        imp.direct_messages_topics
+            .set(gio::ListStore::new::<model::DirectMessagesChatTopic>())
+            .unwrap();
 
         let client_id = session.client_().id();
         glib::spawn_future_local(glib::clone!(#[weak] obj, async move {
@@ -514,6 +519,82 @@ impl Chat {
         }
 
         Ok(loaded_messages)
+    }
+
+    pub(crate) async fn get_direct_messages_topic_history(
+        &self,
+        topic_id: i64,
+        from_id: MessageId,
+        offset: i32,
+        limit: i32,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        let client_id = self.session_().client_().id();
+        let result = tdlib::functions::get_direct_messages_chat_topic_history(
+            self.id(), topic_id, from_id, offset, limit, client_id,
+        )
+        .await;
+
+        let tdlib::enums::Messages::Messages(data) = result?;
+        let loaded_messages = data
+            .messages
+            .into_iter()
+            .flatten()
+            .map(|message| model::Message::new(self, message))
+            .collect::<Vec<_>>();
+
+        for message in &loaded_messages {
+            self.imp()
+                .messages
+                .borrow_mut()
+                .insert(message.id(), message.clone());
+        }
+
+        Ok(loaded_messages)
+    }
+
+    pub(crate) fn direct_messages_topics(&self) -> gio::ListStore {
+        self.imp().direct_messages_topics.get().unwrap().clone()
+    }
+
+    pub(crate) fn direct_messages_topic(
+        &self,
+        topic_id: i64,
+    ) -> Option<model::DirectMessagesChatTopic> {
+        self.direct_messages_topics()
+            .iter::<model::DirectMessagesChatTopic>()
+            .flatten()
+            .find(|topic| topic.id() == topic_id)
+    }
+
+    pub(crate) async fn load_direct_messages_chat_topics(
+        &self,
+        limit: i32,
+    ) -> Result<(), tdlib::types::Error> {
+        tdlib::functions::load_direct_messages_chat_topics(
+            self.id(),
+            limit,
+            self.session_().client_().id(),
+        )
+        .await
+    }
+
+    pub(crate) fn upsert_direct_messages_topic(
+        &self,
+        topic: tdlib::types::DirectMessagesChatTopic,
+    ) {
+        let topics = self.direct_messages_topics();
+        if let Some(existing) = self.direct_messages_topic(topic.id) {
+            existing.update(topic);
+        } else {
+            topics.append(&model::DirectMessagesChatTopic::new(self, topic));
+        }
+
+        let mut ordered = topics
+            .iter::<model::DirectMessagesChatTopic>()
+            .flatten()
+            .collect::<Vec<_>>();
+        ordered.sort_by_key(|topic| std::cmp::Reverse(topic.order()));
+        topics.splice(0, topics.n_items(), &ordered);
     }
 
     pub(crate) async fn mark_as_read(&self) -> Result<(), tdlib::types::Error> {

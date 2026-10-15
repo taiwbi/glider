@@ -152,6 +152,17 @@ impl ClientStateSession {
             .expect("Failed to get expected model::Chat")
     }
 
+    pub(crate) fn upsert_chat(&self, td_chat: tdlib::types::Chat) -> model::Chat {
+        let mut chats = self.imp().chats.borrow_mut();
+        if let Some(chat) = chats.get(&td_chat.id) {
+            return chat.clone();
+        }
+
+        let chat = model::Chat::new(self, td_chat);
+        chats.insert(chat.id(), chat.clone());
+        chat
+    }
+
     pub(crate) fn upsert_user(&self, td_user: tdlib::types::User) -> model::User {
         let mut users = self.imp().users.borrow_mut();
 
@@ -403,8 +414,7 @@ impl ClientStateSession {
             NewChat(data) => {
                 // No need to update the chat positions here, tdlib sends
                 // the correct chat positions in other updates later
-                let chat = model::Chat::new(self, data.chat);
-                self.imp().chats.borrow_mut().insert(chat.id(), chat);
+                self.upsert_chat(data.chat);
             }
             ChatTitle(ref data) => self.chat(data.chat_id).handle_update(update),
             ChatPhoto(ref data) => self.chat(data.chat_id).handle_update(update),
@@ -442,6 +452,9 @@ impl ClientStateSession {
             MessageMentionRead(ref data) => self.chat(data.chat_id).handle_update(update),
             MessageSendSucceeded(ref data) => self.chat(data.message.chat_id).handle_update(update),
             NewMessage(ref data) => self.chat(data.message.chat_id).handle_update(update),
+            DirectMessagesChatTopic(ref data) => self
+                .chat(data.topic.chat_id)
+                .upsert_direct_messages_topic(data.topic.clone()),
             BasicGroup(data) => {
                 let mut basic_groups = self.imp().basic_groups.borrow_mut();
                 match basic_groups.entry(data.basic_group.id) {

@@ -205,4 +205,45 @@ impl ClientManagerView {
             }
         }
     }
+
+    pub(crate) fn push_direct_messages_topic(
+        &self,
+        client_id: ClientId,
+        chat_id: ChatId,
+        topic_id: i64,
+    ) {
+        if self
+            .active_client()
+            .filter(|client| client.id() == client_id)
+            .is_some()
+        {
+            let mut child = self.first_child();
+            while let Some(ref c) = child {
+                if let Some(session) = c.downcast_ref::<ui::Session>() {
+                    session.push_direct_messages_topic(chat_id, topic_id);
+                    break;
+                }
+
+                child = c.first_child();
+            }
+        }
+    }
+
+    pub(crate) fn push_direct_messages_chat(&self, client_id: ClientId, chat_id: ChatId) {
+        if self
+            .active_client()
+            .filter(|client| client.id() == client_id)
+            .is_some()
+        {
+            let mut child = self.first_child();
+            while let Some(ref c) = child {
+                if let Some(session) = c.downcast_ref::<ui::Session>() {
+                    session.push_direct_messages_chat_by_id(chat_id);
+                    break;
+                }
+
+                child = c.first_child();
+            }
+        }
+    }
 }

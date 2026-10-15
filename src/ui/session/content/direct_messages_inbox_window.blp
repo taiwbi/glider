@@ -1,0 +1,36 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplDirectMessagesInboxWindow : Adw.Dialog {
+  content-width: 420;
+  content-height: 620;
+
+  child: Adw.ToastOverlay toast_overlay {
+    child: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {
+        title-widget: Adw.WindowTitle title_widget {
+          title: _("Direct Messages");
+        };
+      }
+
+      content: ScrolledWindow {
+        hscrollbar-policy: never;
+
+        child: Adw.Clamp {
+          maximum-size: 520;
+
+          child: ListBox topics_list {
+            styles ["boxed-list"]
+
+            margin-top: 12;
+            margin-bottom: 12;
+            margin-start: 12;
+            margin-end: 12;
+            selection-mode: none;
+          };
+        };
+      };
+    };
+  };
+}

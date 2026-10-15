@@ -47,6 +47,8 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/content/chat_action_bar.ui")]
     pub(crate) struct ChatActionBar {
         pub(super) chat: glib::WeakRef<model::Chat>,
+        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
+        pub(super) is_direct_messages_chat: Cell<bool>,
         pub(super) chat_action_in_cooldown: Cell<bool>,
         pub(super) state: Cell<ChatActionBarState>,
         pub(super) media_picker: RefCell<Option<ui::MediaPicker>>,
@@ -483,6 +485,7 @@ impl ChatActionBar {
 
         let picker = media_picker.as_ref().unwrap();
         picker.set_chat(self.chat());
+        picker.set_direct_messages_topic_id(self.direct_messages_topic_id());
         picker.set_reply_to_message_id(self.imp().state.get().replying());
         picker.popup();
     }
@@ -508,8 +511,14 @@ impl ChatActionBar {
             let path = file.path().unwrap().to_str().unwrap().to_string();
             let chat = self.chat().unwrap();
 
-            ui::SendMediaWindow::new(&parent, &chat, path, self.imp().state.get().replying())
-                .present();
+            ui::SendMediaWindow::new(
+                &parent,
+                &chat,
+                path,
+                self.imp().state.get().replying(),
+                self.direct_messages_topic_id(),
+            )
+            .present();
         }
     }
 
@@ -555,14 +564,21 @@ impl ChatActionBar {
 
                 // Send the message
                 let result = tdlib::functions::send_message(
-                    chat_id, None, reply_to, None, message, client_id,
+                    chat_id,
+                    self.direct_messages_topic_id().map(model::direct_messages_message_topic),
+                    reply_to,
+                    None,
+                    message,
+                    client_id,
                 )
                 .await;
-                if let Err(e) = result {
-                    log::warn!("Error sending a message: {:?}", e);
+                match result {
+                    Ok(_) => self.reset(),
+                    Err(e) => {
+                        log::warn!("Error sending a message: {:?}", e);
+                        utils::show_toast(self, e.message);
+                    }
                 }
-
-                self.reset();
             }
         }
     }
@@ -637,9 +653,13 @@ impl ChatActionBar {
                     });
 
             // Save draft message
-            let result =
-                tdlib::functions::set_chat_draft_message(chat_id, None, draft_message, client_id)
-                    .await;
+            let result = tdlib::functions::set_chat_draft_message(
+                chat_id,
+                self.direct_messages_topic_id().map(model::direct_messages_message_topic),
+                draft_message,
+                client_id,
+            )
+            .await;
             if let Err(e) = result {
                 log::warn!("Error setting a draft message: {:?}", e);
             }
@@ -684,8 +704,13 @@ impl ChatActionBar {
             imp.chat_action_in_cooldown.set(true);
 
             // Send typing action
-            let result =
-                tdlib::functions::send_chat_action(chat_id, None, Some(action), client_id).await;
+            let result = tdlib::functions::send_chat_action(
+                chat_id,
+                self.direct_messages_topic_id().map(model::direct_messages_message_topic),
+                Some(action),
+                client_id,
+            )
+            .await;
             if result.is_ok() {
                 glib::timeout_add_seconds_local_once(
                     5,
@@ -729,8 +754,14 @@ impl ChatActionBar {
 
             let parent = self.root().and_downcast().unwrap();
             let path = path.to_str().unwrap().to_string();
-            ui::SendMediaWindow::new(&parent, &chat, path, self.imp().state.get().replying())
-                .present();
+            ui::SendMediaWindow::new(
+                &parent,
+                &chat,
+                path,
+                self.imp().state.get().replying(),
+                self.direct_messages_topic_id(),
+            )
+            .present();
         }
 
         Ok(())
@@ -738,6 +769,21 @@ impl ChatActionBar {
 
     pub(crate) fn chat(&self) -> Option<model::Chat> {
         self.imp().chat.upgrade()
+    }
+
+    pub(crate) fn direct_messages_topic_id(&self) -> Option<i64> {
+        self.imp().direct_messages_topic_id.get()
+    }
+
+    pub(crate) fn set_direct_messages_topic_id(&self, topic_id: Option<i64>) {
+        self.imp().direct_messages_topic_id.set(topic_id);
+    }
+
+    pub(crate) fn set_direct_messages_chat(&self, is_direct_messages_chat: bool) {
+        self.imp()
+            .is_direct_messages_chat
+            .set(is_direct_messages_chat);
+        self.update_stack_page();
     }
 
     fn set_chat(&self, chat: Option<&model::Chat>) {
@@ -756,7 +802,18 @@ impl ChatActionBar {
         }
 
         if let Some(chat) = chat {
-            if let Some(draft_message) = chat.draft_message() {
+            let draft_message = self
+                .direct_messages_topic_id()
+                .and_then(|topic_id| chat.direct_messages_topic(topic_id))
+                .and_then(|topic| topic.draft_message())
+                .or_else(|| {
+                    self.direct_messages_topic_id()
+                        .is_none()
+                        .then(|| chat.draft_message())
+                        .flatten()
+                });
+
+            if let Some(draft_message) = draft_message {
                 self.load_draft_message(draft_message);
             } else {
                 self.reset();
@@ -793,6 +850,11 @@ impl ChatActionBar {
     fn update_stack_page(&self) {
         if let Some(chat) = self.chat() {
             let imp = self.imp();
+
+            if imp.is_direct_messages_chat.get() {
+                imp.action_bar_stack.set_visible_child_name("entry");
+                return;
+            }
 
             match chat.chat_type() {
                 model::ChatType::Private(user) => {

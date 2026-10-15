@@ -77,6 +77,8 @@ mod imp {
         #[property(get, set, construct_only)]
         pub(super) media_album_id: OnceCell<i64>,
         #[property(get, set, construct_only)]
+        pub(super) topic_id: OnceCell<Option<model::BoxedMessageTopic>>,
+        #[property(get, set, construct_only)]
         pub(super) interaction_info: OnceCell<model::MessageInteractionInfo>,
         #[property(get, set, construct_only)]
         pub(super) forward_info: OnceCell<Option<model::MessageForwardInfo>>,
@@ -170,6 +172,7 @@ impl Message {
             )
             .property("date", td_message.date)
             .property("media-album-id", td_message.media_album_id)
+            .property("topic-id", td_message.topic_id.map(model::BoxedMessageTopic))
             .property(
                 "interaction-info",
                 model::MessageInteractionInfo::from(td_message.interaction_info),
@@ -210,6 +213,12 @@ impl Message {
 
     pub(crate) fn chat_(&self) -> model::Chat {
         self.chat().unwrap()
+    }
+
+    pub(crate) fn belongs_to_direct_messages_topic(&self, topic_id: i64) -> bool {
+        self.topic_id()
+            .and_then(|topic| topic.direct_messages_topic_id())
+            == Some(topic_id)
     }
 
     pub(crate) fn handle_update(&self, update: tdlib::enums::Update) {

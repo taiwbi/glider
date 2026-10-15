@@ -27,6 +27,7 @@ mod imp {
     #[derive(Debug, Default)]
     pub(crate) struct ChatHistoryModel {
         pub(super) chat: glib::WeakRef<model::Chat>,
+        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
         pub(super) is_loading: Cell<bool>,
         pub(super) is_at_end: Cell<bool>,
         pub(super) list: RefCell<VecDeque<model::ChatHistoryItem>>,
@@ -84,15 +85,22 @@ glib::wrapper! {
 }
 
 impl ChatHistoryModel {
-    pub(crate) fn new(chat: &model::Chat) -> Self {
+    pub(crate) fn new(chat: &model::Chat, direct_messages_topic_id: Option<i64>) -> Self {
         let obj: ChatHistoryModel = glib::Object::new();
 
         obj.imp().chat.set(Some(chat));
+        obj.imp()
+            .direct_messages_topic_id
+            .set(direct_messages_topic_id);
         obj.imp().is_at_end.set(true);
 
         chat.connect_new_message(clone!(#[weak] obj, move |_, message| {
             // avoid a gap: only append if we're not missing any messages already
-            if obj.is_at_end() {
+            if obj.is_at_end()
+                && obj
+                    .direct_messages_topic_id()
+                    .is_none_or(|topic_id| message.belongs_to_direct_messages_topic(topic_id))
+            {
                 obj.push_front(message);
             }
         }));
@@ -129,7 +137,13 @@ impl ChatHistoryModel {
 
         imp.is_loading.set(true);
 
-        let result = self.chat().get_chat_history(oldest_message_id, 0, limit).await;
+        let chat = self.chat();
+        let result = if let Some(topic_id) = self.direct_messages_topic_id() {
+            chat.get_direct_messages_topic_history(topic_id, oldest_message_id, 0, limit)
+                .await
+        } else {
+            chat.get_chat_history(oldest_message_id, 0, limit).await
+        };
 
         imp.is_loading.set(false);
 
@@ -173,15 +187,30 @@ impl ChatHistoryModel {
         // Negative offset asks TDLib for newer messages; retry since it may return none.
         let mut newer = vec![];
         for _ in 0..3 {
-            match self
-                .chat()
-                .get_chat_history(newest_message_id, -limit, limit + 1)
-                .await
-            {
+            let result = if let Some(topic_id) = self.direct_messages_topic_id() {
+                self.chat()
+                    .get_direct_messages_topic_history(
+                        topic_id,
+                        newest_message_id,
+                        -limit,
+                        limit + 1,
+                    )
+                    .await
+            } else {
+                self.chat()
+                    .get_chat_history(newest_message_id, -limit, limit + 1)
+                    .await
+            };
+            match result {
                 Ok(messages) => {
                     newer = messages
                         .into_iter()
-                        .filter(|m| m.id() > newest_message_id)
+                        .filter(|m| {
+                            m.id() > newest_message_id
+                                && self.direct_messages_topic_id().is_none_or(|topic_id| {
+                                    m.belongs_to_direct_messages_topic(topic_id)
+                                })
+                        })
                         .collect::<Vec<_>>();
 
                     if !newer.is_empty() {
@@ -210,7 +239,6 @@ impl ChatHistoryModel {
         }
 
         let at_end = self
-            .chat()
             .last_message()
             .map(|m| newest_loaded_id >= m.id())
             .unwrap_or(false);
@@ -243,7 +271,13 @@ impl ChatHistoryModel {
         // Retry until we get the target message along with some surrounding context.
         let mut messages = vec![];
         for _ in 0..4 {
-            match chat.get_chat_history(message_id, -10, 16).await {
+            let result = if let Some(topic_id) = self.direct_messages_topic_id() {
+                chat.get_direct_messages_topic_history(topic_id, message_id, -10, 16)
+                    .await
+            } else {
+                chat.get_chat_history(message_id, -10, 16).await
+            };
+            match result {
                 Ok(msgs) => {
                     let has_target = msgs.iter().any(|m| m.id() == message_id);
                     let len = msgs.len();
@@ -271,6 +305,15 @@ impl ChatHistoryModel {
             }
         }
 
+        if let Some(topic_id) = self.direct_messages_topic_id() {
+            messages.retain(|message| message.belongs_to_direct_messages_topic(topic_id));
+        }
+
+        if messages.is_empty() {
+            imp.is_loading.set(false);
+            return Ok(());
+        }
+
         imp.is_loading.set(false);
 
         self.clear();
@@ -278,7 +321,7 @@ impl ChatHistoryModel {
         let newest_loaded_id = messages.first().map(|m| m.id()).unwrap();
         self.append(messages);
 
-        let at_end = chat
+        let at_end = self
             .last_message()
             .map(|m| newest_loaded_id >= m.id())
             .unwrap_or(true);
@@ -520,6 +563,20 @@ impl ChatHistoryModel {
 
     pub(crate) fn chat(&self) -> model::Chat {
         self.imp().chat.upgrade().unwrap()
+    }
+
+    pub(crate) fn direct_messages_topic_id(&self) -> Option<i64> {
+        self.imp().direct_messages_topic_id.get()
+    }
+
+    fn last_message(&self) -> Option<model::Message> {
+        let chat = self.chat();
+        match self.direct_messages_topic_id() {
+            Some(id) => chat
+                .direct_messages_topic(id)
+                .and_then(|topic| topic.last_message()),
+            None => chat.last_message(),
+        }
     }
 }
 

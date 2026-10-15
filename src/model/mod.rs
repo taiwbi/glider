@@ -20,6 +20,7 @@ mod client_state_logging_out;
 mod client_state_session;
 mod country_info;
 mod country_list;
+mod direct_messages_chat_topic;
 mod media_group;
 mod message;
 mod message_forward_info;
@@ -76,6 +77,7 @@ pub(crate) use self::client_state_logging_out::ClientStateLoggingOut;
 pub(crate) use self::client_state_session::ClientStateSession;
 pub(crate) use self::country_info::CountryInfo;
 pub(crate) use self::country_list::CountryList;
+pub(crate) use self::direct_messages_chat_topic::DirectMessagesChatTopic;
 pub(crate) use self::media_group::MediaGroup;
 pub(crate) use self::message::Message;
 pub(crate) use self::message::MessageSender;
@@ -184,6 +186,25 @@ impl Default for BoxedMessageContent {
 #[derive(Clone, Debug, PartialEq, glib::Boxed)]
 #[boxed_type(name = "BoxedMessageReplyTo", nullable)]
 pub(crate) struct BoxedMessageReplyTo(pub(crate) MessageReplyTo);
+
+#[derive(Clone, Debug, PartialEq, glib::Boxed)]
+#[boxed_type(name = "BoxedMessageTopic", nullable)]
+pub(crate) struct BoxedMessageTopic(pub(crate) tdlib::enums::MessageTopic);
+pub(crate) fn direct_messages_message_topic(topic_id: i64) -> tdlib::enums::MessageTopic {
+    tdlib::enums::MessageTopic::DirectMessages(tdlib::types::MessageTopicDirectMessages {
+        direct_messages_chat_topic_id: topic_id,
+    })
+}
+impl BoxedMessageTopic {
+    pub(crate) fn direct_messages_topic_id(&self) -> Option<i64> {
+        match &self.0 {
+            tdlib::enums::MessageTopic::DirectMessages(topic) => {
+                Some(topic.direct_messages_chat_topic_id)
+            }
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, glib::Boxed)]
 #[boxed_type(name = "BoxedScopeNotificationSettings", nullable)]

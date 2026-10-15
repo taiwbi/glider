@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::cell::OnceCell;
 use std::cell::RefCell;
 
@@ -20,6 +21,7 @@ mod imp {
         pub(super) chat: glib::WeakRef<model::Chat>,
         pub(super) path: OnceCell<String>,
         pub(super) reply_to: OnceCell<i64>,
+        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
         pub(super) emoji_chooser: RefCell<Option<gtk::EmojiChooser>>,
         #[template_child]
         pub(super) toast_overlay: TemplateChild<adw::ToastOverlay>,
@@ -128,6 +130,7 @@ impl SendMediaWindow {
         chat: &model::Chat,
         path: String,
         reply_to: i64,
+        direct_messages_topic_id: Option<i64>,
     ) -> Self {
         let obj: Self = glib::Object::builder()
             .property("transient-for", parent)
@@ -158,6 +161,7 @@ impl SendMediaWindow {
         imp.chat.set(Some(chat));
         imp.path.set(path).unwrap();
         imp.reply_to.set(reply_to).unwrap();
+        imp.direct_messages_topic_id.set(direct_messages_topic_id);
 
         obj
     }
@@ -204,11 +208,7 @@ impl SendMediaWindow {
                 caption,
             })
         } else if send_as_video_note {
-            let paintable = imp.picture.paintable().unwrap();
-            let width = paintable.intrinsic_width();
-            let height = paintable.intrinsic_height();
-            let width = if width <= 0 { 480 } else { width };
-            let height = if height <= 0 { 480 } else { height };
+            let (width, height) = self.media_dimensions();
             let length = std::cmp::min(width, height);
 
             InputMessageContent::InputMessageVideoNote(InputMessageVideoNote {
@@ -219,11 +219,7 @@ impl SendMediaWindow {
                 self_destruct_type: None,
             })
         } else if is_video {
-            let paintable = imp.picture.paintable().unwrap();
-            let width = paintable.intrinsic_width();
-            let height = paintable.intrinsic_height();
-            let width = if width <= 0 { 480 } else { width };
-            let height = if height <= 0 { 480 } else { height };
+            let (width, height) = self.media_dimensions();
 
             InputMessageContent::InputMessageVideo(InputMessageVideo {
                 video: file,
@@ -241,11 +237,7 @@ impl SendMediaWindow {
                 supports_streaming: true,
             })
         } else {
-            let paintable = imp.picture.paintable().unwrap();
-            let width = paintable.intrinsic_width();
-            let height = paintable.intrinsic_height();
-            let width = if width <= 0 { 480 } else { width };
-            let height = if height <= 0 { 480 } else { height };
+            let (width, height) = self.media_dimensions();
 
             InputMessageContent::InputMessagePhoto(InputMessagePhoto {
                 photo: file,
@@ -273,8 +265,17 @@ impl SendMediaWindow {
             })
         });
 
-        match tdlib::functions::send_message(chat_id, None, reply_to, None, content, client_id)
-            .await
+        match tdlib::functions::send_message(
+            chat_id,
+            imp.direct_messages_topic_id
+                .get()
+                .map(model::direct_messages_message_topic),
+            reply_to,
+            None,
+            content,
+            client_id,
+        )
+        .await
         {
             Ok(_) => self.close(),
             Err(e) => imp.toast_overlay.add_toast(
@@ -285,5 +286,20 @@ impl SendMediaWindow {
                     .build(),
             ),
         }
+    }
+
+    fn media_dimensions(&self) -> (i32, i32) {
+        self.imp()
+            .picture
+            .paintable()
+            .map(|paintable| {
+                let width = paintable.intrinsic_width();
+                let height = paintable.intrinsic_height();
+                (
+                    if width > 0 { width } else { 480 },
+                    if height > 0 { height } else { 480 },
+                )
+            })
+            .unwrap_or((480, 480))
     }
 }

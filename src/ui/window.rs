@@ -129,6 +129,21 @@ impl Window {
         self.client_manager_view().push_chat(client_id, chat_id);
     }
 
+    pub(crate) fn push_direct_messages_topic(
+        &self,
+        client_id: ClientId,
+        chat_id: ChatId,
+        topic_id: i64,
+    ) {
+        self.client_manager_view()
+            .push_direct_messages_topic(client_id, chat_id, topic_id);
+    }
+
+    pub(crate) fn push_direct_messages_chat(&self, client_id: ClientId, chat_id: ChatId) {
+        self.client_manager_view()
+            .push_direct_messages_chat(client_id, chat_id);
+    }
+
     pub(crate) fn client_manager_view(&self) -> &ui::ClientManagerView {
         &self.imp().client_manager_view
     }

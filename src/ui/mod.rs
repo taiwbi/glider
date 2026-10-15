@@ -47,6 +47,7 @@ pub(crate) use self::session::ChatActionBar;
 pub(crate) use self::session::ChatHistory;
 pub(crate) use self::session::ChatHistoryRow;
 pub(crate) use self::session::ChatInfoWindow;
+pub(crate) use self::session::DirectMessagesInboxWindow;
 pub(crate) use self::session::ContactRow;
 pub(crate) use self::session::ContactsWindow;
 pub(crate) use self::session::Content;
@@ -115,6 +116,7 @@ pub(crate) fn init() {
     ChatHistory::static_type();
     ChatHistoryRow::static_type();
     ChatInfoWindow::static_type();
+    DirectMessagesInboxWindow::static_type();
     CircularProgressBar::static_type();
     ClientManagerView::static_type();
     ClientView::static_type();

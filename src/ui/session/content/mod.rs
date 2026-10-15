@@ -3,6 +3,7 @@ mod chat_action_bar;
 mod chat_history;
 mod chat_history_row;
 mod chat_info_window;
+mod direct_messages_inbox_window;
 mod event_row;
 mod forward_window;
 mod message_row;
@@ -22,6 +23,7 @@ pub(crate) use self::chat_action_bar::ChatActionBar;
 pub(crate) use self::chat_history::ChatHistory;
 pub(crate) use self::chat_history_row::ChatHistoryRow;
 pub(crate) use self::chat_info_window::ChatInfoWindow;
+pub(crate) use self::direct_messages_inbox_window::DirectMessagesInboxWindow;
 pub(crate) use self::event_row::EventRow;
 pub(crate) use self::forward_window::ForwardWindow;
 pub(crate) use self::pinned_messages_window::PinnedMessagesWindow;
@@ -198,6 +200,7 @@ impl Content {
     /// Pushes a new `ChatHistory` page for `chat` (e.g. from reply/quote, user profile, or another chat).
     pub(crate) fn push_chat(&self, chat: &model::Chat, pending_message_id: Option<i64>) {
         let chat_history = ChatHistory::new();
+        chat_history.set_direct_messages_topic_id(None);
 
         if let Some(message_id) = pending_message_id {
             chat_history.set_pending_scroll_to_message(message_id);
@@ -213,6 +216,29 @@ impl Content {
         // `ChatHistory::set_chat` consults its `Session` ancestor while setting
         // up actions. Parent the history before initializing it so navigation
         // from links/replies can't hit the infallible ancestor helper unrooted.
+        self.imp().nav_view.push(&page);
+        chat_history.set_chat(Some(chat));
+    }
+
+    pub(crate) fn push_direct_messages_chat(&self, chat: &model::Chat) {
+        let chat_history = ChatHistory::new();
+        chat_history.set_direct_messages_chat(true);
+        let page = adw::NavigationPage::new(&chat_history, &chat.title());
+        self.imp().nav_view.push(&page);
+        chat_history.set_chat(Some(chat));
+    }
+
+    pub(crate) fn push_direct_messages_topic(&self, chat: &model::Chat, topic_id: i64) {
+        let chat_history = ChatHistory::new();
+        chat_history.set_direct_messages_chat(true);
+        chat_history.set_direct_messages_topic_id(Some(topic_id));
+
+        let title = chat
+            .direct_messages_topic(topic_id)
+            .map(|topic| topic.sender())
+            .map(|sender| crate::strings::message_sender(&sender, true))
+            .unwrap_or_else(|| chat.title());
+        let page = adw::NavigationPage::new(&chat_history, &title);
         self.imp().nav_view.push(&page);
         chat_history.set_chat(Some(chat));
     }

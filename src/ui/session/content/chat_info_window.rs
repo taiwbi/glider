@@ -1,4 +1,6 @@
 use std::cell::OnceCell;
+use std::cell::Cell;
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -28,6 +30,8 @@ mod imp {
     pub(crate) struct ChatInfoWindow {
         pub(super) chat: OnceCell<model::Chat>,
         pub(super) parent_window: OnceCell<gtk::Window>,
+        pub(super) direct_messages_chat: RefCell<Option<model::Chat>>,
+        pub(super) direct_messages_admin: Cell<bool>,
         #[template_child]
         pub(super) toast_overlay: TemplateChild<adw::ToastOverlay>,
         #[template_child]
@@ -38,6 +42,10 @@ mod imp {
         pub(super) message_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) mute_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) direct_messages_list: TemplateChild<gtk::ListBox>,
+        #[template_child]
+        pub(super) direct_messages_row: TemplateChild<adw::ActionRow>,
         #[template_child]
         pub(super) personal_channel_list: TemplateChild<gtk::ListBox>,
         #[template_child]
@@ -67,6 +75,9 @@ mod imp {
             });
             klass.install_action_async("chat-info.toggle-mute", None, |widget, _, _| async move {
                 widget.toggle_mute().await;
+            });
+            klass.install_action("chat-info.open-direct-messages", None, |widget, _, _| {
+                widget.open_direct_messages();
             });
         }
 
@@ -222,6 +233,10 @@ impl ChatInfoWindow {
 
     fn setup_action_buttons(&self) {
         let chat = self.chat().unwrap().clone();
+
+        self.imp().direct_messages_row.connect_activated(clone!(#[weak(rename_to = obj)] self, move |_| {
+            obj.open_direct_messages();
+        }));
 
         self.update_mute_button();
         chat.connect_notify_local(
@@ -529,7 +544,78 @@ impl ChatInfoWindow {
             imp.info_list.append(&row);
         }
 
+        let direct_messages_chat_id = supergroup_full_info.direct_messages_chat_id;
+        if direct_messages_chat_id != 0 {
+            let (is_admin, can_manage) = match self.chat().unwrap().chat_type() {
+                model::ChatType::Supergroup(supergroup) => match supergroup.status().0 {
+                    tdlib::enums::ChatMemberStatus::Creator(_) => (true, true),
+                    tdlib::enums::ChatMemberStatus::Administrator(admin) => {
+                        (true, admin.rights.can_manage_direct_messages)
+                    }
+                    _ => (false, false),
+                },
+                _ => (false, false),
+            };
+
+            // Admin accounts need the explicit direct-messages right to open the inbox.
+            if is_admin && !can_manage {
+                self.update_info_list_visibility();
+                return;
+            }
+
+            let session = self.chat().unwrap().session_();
+            let client_id = session.client_().id();
+            utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
+                let direct_chat = if let Some(chat) = session.try_chat(direct_messages_chat_id) {
+                    Some(chat)
+                } else {
+                    match tdlib::functions::get_chat(direct_messages_chat_id, client_id).await {
+                        Ok(tdlib::enums::Chat::Chat(data)) => Some(session.upsert_chat(data)),
+                        Err(e) => {
+                            log::warn!("Failed to open channel direct messages chat: {e:?}");
+                            None
+                        }
+                    }
+                };
+
+                if let Some(chat) = direct_chat {
+                    obj.set_direct_messages_chat(chat, can_manage);
+                }
+            }));
+        }
+
         self.update_info_list_visibility();
+    }
+
+    fn set_direct_messages_chat(&self, chat: model::Chat, can_manage: bool) {
+        let imp = self.imp();
+        imp.direct_messages_chat.replace(Some(chat));
+        imp.direct_messages_admin.set(can_manage);
+        let title = if can_manage {
+            gettext("Direct Messages")
+        } else {
+            gettext("Message admins")
+        };
+        imp.direct_messages_row.set_title(&title);
+        imp.direct_messages_list.set_visible(true);
+    }
+
+    fn open_direct_messages(&self) {
+        let Some(chat) = self.imp().direct_messages_chat.borrow().clone() else {
+            return;
+        };
+        let Some(window) = self.parent_window() else {
+            return;
+        };
+
+        if self.imp().direct_messages_admin.get() {
+            let inbox = ui::DirectMessagesInboxWindow::new(window.upcast_ref(), &chat);
+            inbox.present(Some(&window));
+        } else {
+            window.push_direct_messages_chat(chat.session_().client_().id(), chat.id());
+        }
+
+        self.close();
     }
 
     fn setup_music(&self) {

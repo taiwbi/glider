@@ -25,6 +25,7 @@ pub(crate) use self::content::ChatActionBar;
 pub(crate) use self::content::ChatHistory;
 pub(crate) use self::content::ChatHistoryRow;
 pub(crate) use self::content::ChatInfoWindow;
+pub(crate) use self::content::DirectMessagesInboxWindow;
 pub(crate) use self::content::Content;
 pub(crate) use self::content::EventRow;
 pub(crate) use self::content::ForwardWindow;
@@ -295,6 +296,34 @@ impl Session {
         }
 
         self.imp().split_view.set_show_content(true);
+    }
+
+    pub(crate) fn push_direct_messages_topic(&self, chat_id: ChatId, topic_id: i64) {
+        let Some(session) = self.model() else {
+            return;
+        };
+
+        if let Some(chat) = session.try_chat(chat_id) {
+            self.imp()
+                .content
+                .push_direct_messages_topic(&chat, topic_id);
+            self.imp().split_view.set_show_content(true);
+        } else {
+            log::warn!("Direct messages chat {chat_id} is not available");
+        }
+    }
+
+    pub(crate) fn push_direct_messages_chat_by_id(&self, chat_id: ChatId) {
+        let Some(session) = self.model() else {
+            return;
+        };
+
+        if let Some(chat) = session.try_chat(chat_id) {
+            self.imp().content.push_direct_messages_chat(&chat);
+            self.imp().split_view.set_show_content(true);
+        } else {
+            log::warn!("Direct messages chat {chat_id} is not available");
+        }
     }
 
     /// Pops the top-most pushed chat page, or, if already at the root chat,

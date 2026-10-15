@@ -18,6 +18,7 @@ pub(crate) use self::gif_item::GifItem;
 pub(crate) use self::gif_page::MediaPickerGifPage;
 pub(crate) use self::sticker_page::MediaPickerStickerPage;
 use crate::model;
+use crate::utils;
 
 mod imp {
     use super::*;
@@ -26,6 +27,7 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/components/media_picker/media_picker.ui")]
     pub(crate) struct MediaPicker {
         pub(super) chat: glib::WeakRef<model::Chat>,
+        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
         pub(super) reply_to_message_id: Cell<i64>,
         #[template_child]
         pub(super) stack: TemplateChild<adw::ViewStack>,
@@ -143,18 +145,34 @@ impl MediaPicker {
         self.imp().reply_to_message_id.set(message_id);
     }
 
+    pub(crate) fn set_direct_messages_topic_id(&self, topic_id: Option<i64>) {
+        self.imp().direct_messages_topic_id.set(topic_id);
+    }
+
     pub(crate) async fn send(&self, content: tdlib::enums::InputMessageContent) {
         let Some(chat) = self.chat() else {
             return;
         };
         let client_id = chat.session_().client_().id();
 
-        let result =
-            tdlib::functions::send_message(chat.id(), None, self.reply_to(), None, content, client_id)
-                .await;
+        let result = tdlib::functions::send_message(
+            chat.id(),
+            self.imp()
+                .direct_messages_topic_id
+                .get()
+                .map(model::direct_messages_message_topic),
+            self.reply_to(),
+            None,
+            content,
+            client_id,
+        )
+        .await;
         match result {
             Ok(_) => self.message_sent(),
-            Err(e) => log::warn!("Error sending a media message: {e:?}"),
+            Err(e) => {
+                log::warn!("Error sending a media message: {e:?}");
+                utils::show_toast(self, e.message);
+            }
         }
     }
 
@@ -166,7 +184,10 @@ impl MediaPicker {
 
         let result = tdlib::functions::send_inline_query_result_message(
             chat.id(),
-            None,
+            self.imp()
+                .direct_messages_topic_id
+                .get()
+                .map(model::direct_messages_message_topic),
             self.reply_to(),
             None,
             query_id,
@@ -177,7 +198,10 @@ impl MediaPicker {
         .await;
         match result {
             Ok(_) => self.message_sent(),
-            Err(e) => log::warn!("Error sending an inline query result: {e:?}"),
+            Err(e) => {
+                log::warn!("Error sending an inline query result: {e:?}");
+                utils::show_toast(self, e.message);
+            }
         }
     }
 

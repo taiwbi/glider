@@ -26,6 +26,8 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/content/chat_history.ui")]
     pub(crate) struct ChatHistory {
         pub(super) chat: glib::WeakRef<model::Chat>,
+        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
+        pub(super) is_direct_messages_chat: Cell<bool>,
         pub(super) chat_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) chat_pinned_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) model: RefCell<Option<model::ChatHistoryModel>>,
@@ -507,6 +509,59 @@ impl ChatHistory {
         self.imp().chat.upgrade()
     }
 
+    pub(crate) fn direct_messages_topic_id(&self) -> Option<i64> {
+        self.imp().direct_messages_topic_id.get()
+    }
+
+    pub(crate) fn set_direct_messages_topic_id(&self, topic_id: Option<i64>) {
+        if self.direct_messages_topic_id() == topic_id {
+            return;
+        }
+
+        self.imp().direct_messages_topic_id.set(topic_id);
+        self.imp()
+            .chat_action_bar
+            .set_direct_messages_topic_id(topic_id);
+        self.update_direct_topic_details();
+    }
+
+    pub(crate) fn is_direct_messages_chat(&self) -> bool {
+        self.imp().is_direct_messages_chat.get()
+    }
+
+    pub(crate) fn set_direct_messages_chat(&self, is_direct_messages_chat: bool) {
+        self.imp().is_direct_messages_chat.set(is_direct_messages_chat);
+        self.imp()
+            .chat_action_bar
+            .set_direct_messages_chat(is_direct_messages_chat);
+    }
+
+    fn update_direct_topic_details(&self) {
+        let Some((chat, topic_id)) = self.chat().zip(self.direct_messages_topic_id()) else {
+            return;
+        };
+
+        let chat_id = chat.id();
+        let client_id = chat.session_().client_().id();
+        utils::spawn(async move {
+            if let Err(e) = tdlib::functions::set_direct_messages_chat_topic_is_marked_as_unread(
+                chat_id, topic_id, false, client_id,
+            )
+            .await
+            {
+                log::warn!("Failed to mark direct message topic as read: {e:?}");
+            }
+        });
+
+        if let Some(topic) = chat.direct_messages_topic(topic_id) {
+            let sender = topic.sender();
+            self.imp()
+                .window_title
+                .set_title(&crate::strings::message_sender(&sender, true));
+            self.imp().window_title.set_subtitle(&chat.title());
+        }
+    }
+
     pub(crate) fn set_chat(&self, chat: Option<&model::Chat>) {
         let old_chat = self.chat();
         if chat == old_chat.as_ref() {
@@ -547,7 +602,7 @@ impl ChatHistory {
                     .is_some(),
             );
 
-            let model = model::ChatHistoryModel::new(chat);
+            let model = model::ChatHistoryModel::new(chat, self.direct_messages_topic_id());
 
             // Request sponsored message, if needed
             let list_view_model: gio::ListModel = if matches!(chat.chat_type(), model::ChatType::Supergroup(supergroup) if supergroup.is_channel())
@@ -577,6 +632,12 @@ impl ChatHistory {
             }));
 
             let handler = chat.connect_new_message(clone!(#[weak(rename_to = obj)] self, move |_, msg| {
+                if obj
+                    .direct_messages_topic_id()
+                    .is_some_and(|topic_id| !msg.belongs_to_direct_messages_topic(topic_id))
+                {
+                    return;
+                }
                 if msg.is_outgoing() {
                     obj.imp().background.animate();
                     obj.scroll_down();
@@ -602,6 +663,11 @@ impl ChatHistory {
         }
 
         imp.chat.set(chat);
+        imp.chat_action_bar
+            .set_direct_messages_topic_id(self.direct_messages_topic_id());
+        imp.chat_action_bar
+            .set_direct_messages_chat(self.is_direct_messages_chat());
+        self.update_direct_topic_details();
         self.notify("chat");
     }
 
@@ -704,13 +770,22 @@ impl ChatHistory {
             let chat = self.chat().unwrap();
             let chat_id = chat.id();
             let client_id = chat.session_().client_().id();
+            let source = self
+                .direct_messages_topic_id()
+                .map(|_| tdlib::enums::MessageSource::DirectMessagesChatTopicHistory);
             let viewed_message_ids =
                 Vec::from_iter(imp.viewed_message_ids.borrow().iter().copied());
 
             utils::spawn(async move {
-                tdlib::functions::view_messages(chat_id, viewed_message_ids, None, true, client_id)
-                    .await
-                    .unwrap();
+                tdlib::functions::view_messages(
+                    chat_id,
+                    viewed_message_ids,
+                    source,
+                    true,
+                    client_id,
+                )
+                .await
+                .unwrap();
             });
         }
     }

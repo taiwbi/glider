@@ -70,6 +70,25 @@ template $PaplChatInfoWindow : Adw.Dialog {
                   }
                 }
 
+                ListBox direct_messages_list {
+                  styles ["boxed-list"]
+
+                  visible: false;
+                  selection-mode: none;
+
+                  Adw.ActionRow direct_messages_row {
+                    title: _("Message admins");
+                    activatable: true;
+
+                    [suffix]
+                    Image {
+                      styles ["dim-label"]
+
+                      icon-name: "go-next-symbolic";
+                    }
+                  }
+                }
+
                 ListBox personal_channel_list {
                   styles ["boxed-list"]
 
