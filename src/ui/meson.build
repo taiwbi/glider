@@ -19,6 +19,7 @@ blueprints = custom_target('blueprints',
     'components/message_entry.blp',
     'components/phone_number_input.blp',
     'components/rich_text.blp',
+    'components/sticker_pack_dialog.blp',
 
     'login/code.blp',
     'login/mod.blp',

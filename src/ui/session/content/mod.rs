@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use glib::clone;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::CompositeTemplate;
@@ -26,14 +27,13 @@ pub(crate) use self::chat_info_window::ChatInfoWindow;
 pub(crate) use self::direct_messages_inbox_window::DirectMessagesInboxWindow;
 pub(crate) use self::event_row::EventRow;
 pub(crate) use self::forward_window::ForwardWindow;
-pub(crate) use self::pinned_messages_window::PinnedMessagesWindow;
 pub(crate) use self::message_row::AlbumCell;
 pub(crate) use self::message_row::AlbumFileRow;
 pub(crate) use self::message_row::AlbumMosaic;
 pub(crate) use self::message_row::AudioPlayer;
 pub(crate) use self::message_row::MediaPicture;
+pub(crate) use self::message_row::MessageAllReactionsMenu;
 pub(crate) use self::message_row::MessageAudio;
-pub(crate) use self::message_row::MessageMediaGroup;
 pub(crate) use self::message_row::MessageBase;
 pub(crate) use self::message_row::MessageBaseExt;
 pub(crate) use self::message_row::MessageBaseImpl;
@@ -43,11 +43,11 @@ pub(crate) use self::message_row::MessageDocumentStatusIndicator;
 pub(crate) use self::message_row::MessageIndicators;
 pub(crate) use self::message_row::MessageLabel;
 pub(crate) use self::message_row::MessageLocation;
+pub(crate) use self::message_row::MessageMediaGroup;
 pub(crate) use self::message_row::MessagePhoto;
 pub(crate) use self::message_row::MessageReactionPill;
 pub(crate) use self::message_row::MessageReactions;
 pub(crate) use self::message_row::MessageReactionsMenu;
-pub(crate) use self::message_row::MessageAllReactionsMenu;
 pub(crate) use self::message_row::MessageReply;
 pub(crate) use self::message_row::MessageSticker;
 pub(crate) use self::message_row::MessageText;
@@ -56,6 +56,7 @@ pub(crate) use self::message_row::MessageVideo;
 pub(crate) use self::message_row::MessageVoiceNote;
 pub(crate) use self::message_row::Row as MessageRow;
 pub(crate) use self::message_row::VoiceNoteWaveform;
+pub(crate) use self::pinned_messages_window::PinnedMessagesWindow;
 pub(crate) use self::send_media_window::SendMediaWindow;
 use crate::expressions;
 use crate::model;
@@ -127,6 +128,16 @@ mod imp {
             self.parent_constructed();
 
             self.chat_history.set_root_page(true);
+            let obj = self.obj();
+            self.nav_view.visible_page().unwrap().connect_shown(clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    if let Some(history) = obj.top_chat_history() {
+                        history.focus_entry();
+                    }
+                }
+            ));
         }
     }
 
@@ -206,7 +217,7 @@ impl Content {
             chat_history.set_pending_scroll_to_message(message_id);
         }
 
-        let page = adw::NavigationPage::new(&chat_history, "");
+        let page = Self::chat_page(&chat_history, "");
         expressions::chat_display_name(&gtk::ConstantExpression::new(chat).upcast()).bind(
             &page,
             "title",
@@ -223,7 +234,7 @@ impl Content {
     pub(crate) fn push_direct_messages_chat(&self, chat: &model::Chat) {
         let chat_history = ChatHistory::new();
         chat_history.set_direct_messages_chat(true);
-        let page = adw::NavigationPage::new(&chat_history, &chat.title());
+        let page = Self::chat_page(&chat_history, &chat.title());
         self.imp().nav_view.push(&page);
         chat_history.set_chat(Some(chat));
     }
@@ -238,7 +249,7 @@ impl Content {
             .map(|topic| topic.sender())
             .map(|sender| crate::strings::message_sender(&sender, true))
             .unwrap_or_else(|| chat.title());
-        let page = adw::NavigationPage::new(&chat_history, &title);
+        let page = Self::chat_page(&chat_history, &title);
         self.imp().nav_view.push(&page);
         chat_history.set_chat(Some(chat));
     }
@@ -247,5 +258,11 @@ impl Content {
     /// already at the root page.
     pub(crate) fn pop_chat(&self) -> bool {
         self.imp().nav_view.pop()
+    }
+
+    fn chat_page(history: &ChatHistory, title: &str) -> adw::NavigationPage {
+        let page = adw::NavigationPage::new(history, title);
+        page.connect_shown(clone!(#[weak] history, move |_| history.focus_entry()));
+        page
     }
 }

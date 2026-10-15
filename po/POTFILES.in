@@ -74,6 +74,8 @@ src/ui/login/phone_number.rs
 src/ui/login/registration.blp
 src/ui/login/registration.rs
 src/ui/mod.rs
+src/ui/components/sticker_pack_dialog.blp
+src/ui/components/sticker_pack_dialog.rs
 src/ui/session/contacts_window/mod.rs
 src/ui/session/contacts_window/mod.ui
 src/ui/session/contacts_window/row.blp

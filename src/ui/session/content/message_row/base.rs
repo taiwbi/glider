@@ -4,8 +4,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
-use crate::ui;
 use crate::model;
+use crate::ui;
 use crate::utils;
 
 mod imp {
@@ -46,6 +46,7 @@ mod imp {
 
         fn show_message_menu(&self, x: i32, y: i32) {
             let obj = &*self.obj();
+            utils::ancestor::<_, ui::MessageRow>(obj).update_actions();
             let chat_history = utils::ancestor::<_, ui::ChatHistory>(obj);
             let menu = chat_history.message_menu();
 

@@ -1,11 +1,12 @@
 use std::cell::Cell;
 use std::cell::RefCell;
+use std::path::Path;
 
+use adw::prelude::*;
 use glib::clone;
 use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
-use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use super::super::audio::format_duration;
@@ -23,7 +24,9 @@ mod imp {
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) aspect_ratio: Cell<f64>,
         pub(super) downloaded_path: RefCell<Option<String>>,
+        pub(super) generation: Cell<u64>,
         pub(super) picture: gtk::Picture,
+        pub(super) spoiler: ui::SpoilerBin,
         pub(super) badge: gtk::Label,
     }
 
@@ -48,7 +51,8 @@ mod imp {
             self.aspect_ratio.set(1.0);
 
             self.picture.set_content_fit(gtk::ContentFit::Cover);
-            self.picture.set_parent(&*obj);
+            self.spoiler.set_child(Some(&self.picture));
+            self.spoiler.set_parent(&*obj);
 
             self.badge.add_css_class("osd-indicator");
             self.badge.set_halign(gtk::Align::Start);
@@ -59,14 +63,18 @@ mod imp {
             self.badge.set_parent(&*obj);
 
             let click = gtk::GestureClick::builder().button(1).build();
-            click.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
-                obj.open_media();
-            }));
+            click.connect_released(clone!(
+                #[weak]
+                obj,
+                move |_, _, _, _| {
+                    obj.open_media();
+                }
+            ));
             obj.add_controller(click);
         }
 
         fn dispose(&self) {
-            self.picture.unparent();
+            self.spoiler.unparent();
             self.badge.unparent();
         }
     }
@@ -105,12 +113,17 @@ impl AlbumCell {
         }
 
         imp.message.set(Some(message));
+        imp.spoiler.set_message(Some(message));
+        imp.picture.set_paintable(gdk::Paintable::NONE);
         imp.downloaded_path.replace(None);
 
-        let handler_id =
-            message.connect_content_notify(clone!(#[weak(rename_to = obj)] self, move |message| {
+        let handler_id = message.connect_content_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |message| {
                 obj.update_content(message);
-            }));
+            }
+        ));
         imp.handler_id.replace(Some(handler_id));
 
         self.update_content(message);
@@ -125,6 +138,7 @@ impl AlbumCell {
 
         let imp = self.imp();
         let session = message.chat_().session_();
+        imp.generation.set(imp.generation.get().wrapping_add(1));
 
         match message.content().0 {
             MessagePhoto(mut data) => {
@@ -145,7 +159,9 @@ impl AlbumCell {
 
                 self.set_aspect_ratio(photo_size.width as f64 / photo_size.height as f64);
 
-                if photo_size.photo.local.is_downloading_completed {
+                if photo_size.photo.local.is_downloading_completed
+                    && Path::new(&photo_size.photo.local.path).exists()
+                {
                     imp.downloaded_path
                         .replace(Some(photo_size.photo.local.path.clone()));
                     self.load_image(photo_size.photo.local.path);
@@ -162,7 +178,9 @@ impl AlbumCell {
                 self.set_aspect_ratio(data.video.width as f64 / data.video.height as f64);
                 self.show_preview(data.video.thumbnail, data.video.minithumbnail, &session);
 
-                if data.video.video.local.is_downloading_completed {
+                if data.video.video.local.is_downloading_completed
+                    && Path::new(&data.video.video.local.path).exists()
+                {
                     imp.downloaded_path.replace(Some(data.video.video.local.path));
                 } else {
                     self.fetch_media(data.video.video.id, &session, false);
@@ -179,7 +197,9 @@ impl AlbumCell {
                     &session,
                 );
 
-                if data.animation.animation.local.is_downloading_completed {
+                if data.animation.animation.local.is_downloading_completed
+                    && Path::new(&data.animation.animation.local.path).exists()
+                {
                     imp.downloaded_path
                         .replace(Some(data.animation.animation.local.path));
                 } else {
@@ -215,16 +235,19 @@ impl AlbumCell {
             return;
         };
 
-        if thumbnail.file.local.is_downloading_completed {
+        if thumbnail.file.local.is_downloading_completed
+            && Path::new(&thumbnail.file.local.path).exists()
+        {
             self.load_image(thumbnail.file.local.path);
         } else {
             self.show_minithumbnail(minithumbnail);
 
             let file_id = thumbnail.file.id;
             let message_id = self.message_id();
+            let generation = self.imp().generation.get();
             utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
                 if let Ok(file) = session.download_file(file_id).await {
-                    if obj.message_id() == message_id {
+                    if obj.message_id() == message_id && obj.imp().generation.get() == generation {
                         obj.load_image(file.local.path);
                     }
                 }
@@ -249,11 +272,12 @@ impl AlbumCell {
     /// on click. When `show` is set, the file is also displayed.
     fn fetch_media(&self, file_id: i32, session: &model::ClientStateSession, show: bool) {
         let message_id = self.message_id();
+        let generation = self.imp().generation.get();
 
         utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
             match session.download_file(file_id).await {
                 Ok(file) => {
-                    if obj.message_id() != message_id {
+                    if obj.message_id() != message_id || obj.imp().generation.get() != generation {
                         return;
                     }
 
@@ -271,6 +295,7 @@ impl AlbumCell {
 
     fn load_image(&self, path: String) {
         let message_id = self.message_id();
+        let generation = self.imp().generation.get();
 
         utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
             let result = gio::spawn_blocking(move || utils::decode_image_from_path(&path))
@@ -279,7 +304,7 @@ impl AlbumCell {
 
             // The cell may have been recycled for another message while the
             // image was being decoded.
-            if obj.message_id() != message_id {
+            if obj.message_id() != message_id || obj.imp().generation.get() != generation {
                 return;
             }
 
@@ -295,6 +320,9 @@ impl AlbumCell {
     }
 
     fn open_media(&self) {
+        if self.imp().spoiler.reveal() {
+            return;
+        }
         let Some(message) = self.imp().message.upgrade() else {
             return;
         };

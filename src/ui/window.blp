@@ -13,7 +13,7 @@ template $PaplWindow : Adw.ApplicationWindow {
 
   notify::is_active => $on_notify_is_active() swapped;
 
-  content: Adw.ToastOverlay {
+  content: Adw.ToastOverlay toast_overlay {
     Overlay {
       $PaplClientManagerView client_manager_view {}
 

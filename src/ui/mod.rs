@@ -28,7 +28,9 @@ pub(crate) use self::components::MessageEntry;
 pub(crate) use self::components::PhoneNumberInput;
 pub(crate) use self::components::RichTextView;
 pub(crate) use self::components::Snow;
+pub(crate) use self::components::SpoilerBin;
 pub(crate) use self::components::Sticker;
+pub(crate) use self::components::StickerPackDialog;
 pub(crate) use self::login::Code as LoginCode;
 pub(crate) use self::login::Login;
 pub(crate) use self::login::OtherDevice as LoginOtherDevice;
@@ -107,6 +109,7 @@ pub(crate) use self::session::VoiceNoteWaveform;
 pub(crate) use self::window::Window;
 
 pub(crate) fn init() {
+    SpoilerBin::static_type();
     AnimatedBin::static_type();
     Avatar::static_type();
     AvatarMapMarker::static_type();
@@ -194,6 +197,7 @@ pub(crate) fn init() {
     SidebarSearchSectionType::static_type();
     Snow::static_type();
     Sticker::static_type();
+    StickerPackDialog::static_type();
     VoiceNoteWaveform::static_type();
     Window::static_type();
 }

@@ -1,0 +1,76 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplStickerPackDialog : Adw.Dialog {
+  title: _("Sticker Pack");
+  content-width: 400;
+  content-height: 480;
+
+  Adw.ToastOverlay toast_overlay {
+    Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: Stack content_stack {
+        StackPage {
+          name: "loading";
+          child: Adw.Spinner {
+            halign: center;
+            valign: center;
+          };
+        }
+
+        StackPage {
+          name: "stickers";
+          child: ScrolledWindow {
+            hscrollbar-policy: never;
+
+            FlowBox sticker_flowbox {
+              homogeneous: true;
+              min-children-per-line: 3;
+              max-children-per-line: 4;
+              selection-mode: none;
+              valign: start;
+              row-spacing: 12;
+              column-spacing: 12;
+              margin-top: 12;
+              margin-bottom: 12;
+              margin-start: 12;
+              margin-end: 12;
+            }
+          };
+        }
+
+        StackPage {
+          name: "error";
+          child: Adw.StatusPage {
+            icon-name: "dialog-error-symbolic";
+            title: _("Could Not Load Sticker Pack");
+            description: _("Check your connection and try again.");
+
+            child: Button retry_button {
+              label: _("Try Again");
+              halign: center;
+              styles ["pill"]
+            };
+          };
+        }
+      };
+
+      [bottom]
+      Box {
+        halign: center;
+        margin-top: 12;
+        margin-bottom: 12;
+        margin-start: 12;
+        margin-end: 12;
+
+        Button add_button {
+          label: _("Add Sticker Pack");
+          sensitive: false;
+          styles ["pill", "suggested-action"]
+        }
+      }
+    }
+  }
+}

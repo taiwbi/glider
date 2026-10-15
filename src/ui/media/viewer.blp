@@ -18,10 +18,18 @@ template $PaplMediaViewer : Adw.Bin {
 
       StackPage {
         name: "picture";
-        child: Picture picture {
-          content-fit: contain;
+        child: $PaplSpoilerBin spoiler {
           hexpand: true;
           vexpand: true;
+
+          GestureClick {
+            button: 1;
+            released => $on_picture_clicked() swapped;
+          }
+
+          child: Picture picture {
+            content-fit: contain;
+          };
         };
       }
 

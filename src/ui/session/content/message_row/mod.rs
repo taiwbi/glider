@@ -15,6 +15,7 @@ mod text;
 mod venue;
 mod video;
 
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
@@ -45,10 +46,10 @@ pub(crate) use self::media_group::AlbumMosaic;
 pub(crate) use self::media_group::MessageMediaGroup;
 pub(crate) use self::media_picture::MediaPicture;
 pub(crate) use self::photo::MessagePhoto;
+pub(crate) use self::reactions::MessageAllReactionsMenu;
 pub(crate) use self::reactions::MessageReactionPill;
 pub(crate) use self::reactions::MessageReactions;
 pub(crate) use self::reactions::MessageReactionsMenu;
-pub(crate) use self::reactions::MessageAllReactionsMenu;
 pub(crate) use self::reply::MessageReply;
 pub(crate) use self::sticker::MessageSticker;
 pub(crate) use self::text::MessageText;
@@ -75,6 +76,7 @@ mod imp {
         /// The message the pinned handler is connected to, which is the album's
         /// oldest message for a media group.
         pub(super) message_handler_target: RefCell<Option<model::Message>>,
+        pub(super) saving_gif: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -94,15 +96,19 @@ mod imp {
                 widget.forward()
             });
             klass.install_action("message-row.edit", None, move |widget, _, _| widget.edit());
+            klass.install_action("message-row.sticker-pack", None, |widget, _, _| {
+                widget.show_sticker_pack();
+            });
+            klass.install_action_async("message-row.save-gif", None, |widget, _, _| async move {
+                widget.save_gif().await;
+            });
             klass.install_action("message-row.revoke-delete", None, move |widget, _, _| {
                 widget.show_delete_dialog(true)
             });
             klass.install_action("message-row.delete", None, move |widget, _, _| {
                 widget.show_delete_dialog(false)
             });
-            klass.install_action("message-row.pin", None, move |widget, _, _| {
-                widget.pin()
-            });
+            klass.install_action("message-row.pin", None, move |widget, _, _| widget.pin());
             klass.install_action("message-row.unpin", None, move |widget, _, _| {
                 widget.unpin()
             });
@@ -225,9 +231,91 @@ impl Row {
     }
 
     fn edit(&self) {
-        if let Some(message) = self.representative_message() {
+        if let Some(message) = self.edit_target().filter(|_| self.can_edit_message()) {
             self.activate_action("chat-history.edit", Some(&message.id().to_variant()))
                 .unwrap();
+        }
+    }
+
+    fn edit_target(&self) -> Option<model::Message> {
+        let object = self.message();
+        if let Some(message) = object.downcast_ref::<model::Message>() {
+            return message.editable_text().map(|_| message.clone());
+        }
+        let group = object.downcast_ref::<model::MediaGroup>()?;
+        let messages = group.messages();
+        messages
+            .iter()
+            .find(|message| {
+                message
+                    .editable_text()
+                    .is_some_and(|text| !text.text.is_empty())
+            })
+            .or_else(|| {
+                messages
+                    .iter()
+                    .find(|message| message.editable_text().is_some())
+            })
+            .cloned()
+    }
+
+    fn sticker_pack(&self) -> Option<(i64, model::ClientStateSession)> {
+        let message = self.message().downcast::<model::Message>().ok()?;
+        if let tdlib::enums::MessageContent::MessageSticker(data) = message.content().0 {
+            (data.sticker.set_id != 0).then(|| (data.sticker.set_id, message.chat_().session_()))
+        } else {
+            None
+        }
+    }
+
+    fn show_sticker_pack(&self) {
+        if let Some((set_id, session)) = self.sticker_pack() {
+            if let Some(parent) = self.root().and_downcast::<gtk::Window>() {
+                ui::StickerPackDialog::show(&parent, set_id, &session);
+            }
+        }
+    }
+
+    fn saved_gif_file(&self) -> Option<(i32, model::ClientStateSession)> {
+        let message = self.message().downcast::<model::Message>().ok()?;
+        if message.sending_state().is_some()
+            || matches!(message.chat_().chat_type(), model::ChatType::Secret(_))
+        {
+            return None;
+        }
+        if let tdlib::enums::MessageContent::MessageAnimation(data) = message.content().0 {
+            (!data.is_secret && data.animation.mime_type == "video/mp4")
+                .then(|| (data.animation.animation.id, message.chat_().session_()))
+        } else {
+            None
+        }
+    }
+
+    async fn save_gif(&self) {
+        let Some((file_id, session)) = self.saved_gif_file() else {
+            return;
+        };
+        if self.imp().saving_gif.replace(true) {
+            return;
+        }
+        let window = self.root().and_downcast::<ui::Window>();
+        self.update_actions();
+        let result = tdlib::functions::add_saved_animation(
+            tdlib::enums::InputFile::Id(tdlib::types::InputFileId { id: file_id }),
+            session.client_().id(),
+        )
+        .await;
+        self.imp().saving_gif.set(false);
+        self.update_actions();
+        let title = match result {
+            Ok(_) => gettext("GIF added to Saved GIFs"),
+            Err(e) => {
+                log::warn!("Failed to save GIF: {e:?}");
+                gettext("Could not save the GIF. Please try again.")
+            }
+        };
+        if let Some(window) = window {
+            window.show_toast(&title);
         }
     }
 
@@ -446,23 +534,17 @@ impl Row {
     }
 
     fn can_edit_message(&self) -> bool {
-        // Albums can never be edited, so only a plain text message qualifies here.
-        if let Some(message) = self.message().downcast_ref::<model::Message>() {
-            let is_text_message = matches!(
-                message.content().0,
-                tdlib::enums::MessageContent::MessageText(_)
-            );
-
-            // TODO: Support more message types in the future
-            is_text_message
-                && message.can_be_edited()
-                && can_send_messages_in_chat(&message.chat_())
-        } else {
-            false
-        }
+        self.edit_target().is_some_and(|message| {
+            message.can_be_edited() && can_send_messages_in_chat(&message.chat_())
+        })
     }
 
-    fn update_actions(&self) {
+    pub(crate) fn update_actions(&self) {
+        self.action_set_enabled("message-row.sticker-pack", self.sticker_pack().is_some());
+        self.action_set_enabled(
+            "message-row.save-gif",
+            self.saved_gif_file().is_some() && !self.imp().saving_gif.get(),
+        );
         self.action_set_enabled("message-row.reply", self.can_reply_to_message());
         self.action_set_enabled("message-row.forward", self.can_forward_message());
         self.action_set_enabled("message-row.edit", self.can_edit_message());
@@ -474,8 +556,14 @@ impl Row {
                 "message-row.revoke-delete",
                 message.can_be_deleted_for_all_users(),
             );
-            self.action_set_enabled("message-row.pin", message.can_be_pinned() && !message.is_pinned());
-            self.action_set_enabled("message-row.unpin", message.can_be_pinned() && message.is_pinned());
+            self.action_set_enabled(
+                "message-row.pin",
+                message.can_be_pinned() && !message.is_pinned(),
+            );
+            self.action_set_enabled(
+                "message-row.unpin",
+                message.can_be_pinned() && message.is_pinned(),
+            );
         } else if let Some(group) = object.downcast_ref::<model::MediaGroup>() {
             // An album can be deleted only when every one of its messages can.
             let messages = group.messages();

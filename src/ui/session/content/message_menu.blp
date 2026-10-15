@@ -27,6 +27,18 @@ menu model {
     }
 
     item {
+      label: _("View Sticker Pack");
+      action: "message-row.sticker-pack";
+      hidden-when: "action-disabled";
+    }
+
+    item {
+      label: _("Add to Saved GIFs");
+      action: "message-row.save-gif";
+      hidden-when: "action-disabled";
+    }
+
+    item {
       label: _("Delete for Ever_yone");
       action: "message-row.revoke-delete";
       hidden-when: "action-disabled";

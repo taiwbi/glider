@@ -27,6 +27,8 @@ mod imp {
         pub(super) client_manager_view: TemplateChild<ui::ClientManagerView>,
         #[template_child]
         pub(super) media_viewer: TemplateChild<ui::MediaViewer>,
+        #[template_child]
+        pub(super) toast_overlay: TemplateChild<adw::ToastOverlay>,
     }
 
     #[glib::object_subclass]
@@ -117,6 +119,10 @@ glib::wrapper! {
 }
 
 impl Window {
+    pub(crate) fn show_toast(&self, title: &str) {
+        self.imp().toast_overlay.add_toast(adw::Toast::new(title));
+    }
+
     pub(crate) fn new(app: &Application) -> Self {
         glib::Object::builder().property("application", app).build()
     }

@@ -20,6 +20,7 @@
     <file compressed="true" preprocess="xml-stripblanks">components/message_entry.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">components/phone_number_input.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">components/rich_text.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">components/sticker_pack_dialog.ui</file>
 
     <file compressed="true" preprocess="xml-stripblanks">login/code.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">login/mod.ui</file>

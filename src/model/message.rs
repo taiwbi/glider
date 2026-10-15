@@ -92,6 +92,8 @@ mod imp {
         pub(super) can_be_pinned: OnceCell<bool>,
         #[property(get)]
         pub(super) is_pinned: Cell<bool>,
+        #[property(get, set)]
+        pub(super) spoiler_revealed: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -120,6 +122,22 @@ glib::wrapper! {
 }
 
 impl Message {
+    pub(crate) fn editable_text(&self) -> Option<tdlib::types::FormattedText> {
+        use tdlib::enums::MessageContent::*;
+
+        match self.content().0 {
+            MessageText(data) => Some(data.text),
+            MessagePhoto(data) => Some(data.caption),
+            MessageVideo(data) => Some(data.caption),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn photo_spoiler_hidden(&self) -> bool {
+        matches!(self.content().0, tdlib::enums::MessageContent::MessagePhoto(data) if data.has_spoiler)
+            && !self.spoiler_revealed()
+    }
+
     pub(crate) fn new(chat: &model::Chat, td_message: tdlib::types::Message) -> Self {
         let can_be_pinned = match chat.chat_type() {
             model::ChatType::Private(_) | model::ChatType::Secret(_) => true,
@@ -261,10 +279,25 @@ impl Message {
     }
 
     fn set_content(&self, content: model::BoxedMessageContent) {
-        if self.content() == content {
+        let old_content = self.content();
+        if old_content == content {
             return;
         }
+        let same_photo = match (&old_content.0, &content.0) {
+            (
+                tdlib::enums::MessageContent::MessagePhoto(old),
+                tdlib::enums::MessageContent::MessagePhoto(new),
+            ) => {
+                old.has_spoiler == new.has_spoiler
+                    && old.photo.sizes.last().map(|size| size.photo.id)
+                        == new.photo.sizes.last().map(|size| size.photo.id)
+            }
+            _ => false,
+        };
         self.imp().content.replace(content);
+        if !same_photo {
+            self.set_spoiler_revealed(false);
+        }
         self.notify_content();
     }
 

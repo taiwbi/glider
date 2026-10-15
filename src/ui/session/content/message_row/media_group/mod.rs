@@ -22,10 +22,13 @@ mod imp {
     use super::*;
 
     #[derive(Debug, Default, CompositeTemplate)]
-    #[template(resource = "/app/drey/paper-plane/ui/session/content/message_row/media_group/mod.ui")]
+    #[template(
+        resource = "/app/drey/paper-plane/ui/session/content/message_row/media_group/mod.ui"
+    )]
     pub(crate) struct MessageMediaGroup {
         pub(super) media_group: glib::WeakRef<model::MediaGroup>,
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) content_handlers: RefCell<Vec<(model::Message, glib::SignalHandlerId)>>,
         #[template_child]
         pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
         #[template_child]
@@ -70,6 +73,15 @@ mod imp {
             match pspec.name() {
                 "message" => self.media_group.upgrade().to_value(),
                 _ => unimplemented!(),
+            }
+        }
+
+        fn dispose(&self) {
+            self.obj().disconnect_content_handlers();
+            if let Some(group) = self.media_group.upgrade() {
+                if let Some(handler) = self.handler_id.take() {
+                    group.disconnect(handler);
+                }
             }
         }
     }
@@ -120,9 +132,30 @@ impl ui::MessageBaseExt for MessageMediaGroup {
 }
 
 impl MessageMediaGroup {
+    fn disconnect_content_handlers(&self) {
+        for (message, handler) in self.imp().content_handlers.take() {
+            message.disconnect(handler);
+        }
+    }
+
     fn rebuild(&self, media_group: &model::MediaGroup) {
         let imp = self.imp();
         let messages = media_group.messages();
+        self.disconnect_content_handlers();
+        for message in &messages {
+            let handler = message.connect_content_notify(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_| {
+                    if let Some(group) = obj.imp().media_group.upgrade() {
+                        obj.update_caption(&group);
+                    }
+                }
+            ));
+            imp.content_handlers
+                .borrow_mut()
+                .push((message.clone(), handler));
+        }
 
         let is_visual = messages.first().is_some_and(|message| {
             matches!(
@@ -160,15 +193,19 @@ impl MessageMediaGroup {
             imp.content_bin.set_child(Some(&list));
         }
 
-        // Albums carry their caption on a single message; show whichever one has it.
-        let caption = messages
+        self.update_caption(media_group);
+    }
+
+    fn update_caption(&self, media_group: &model::MediaGroup) {
+        let caption = media_group
+            .messages()
             .iter()
             .find_map(|message| {
                 let text = message_caption(message);
                 (!text.text.is_empty()).then_some(text)
             })
             .unwrap_or_default();
-        imp.message_bubble.set_formatted_text(caption);
+        self.imp().message_bubble.set_formatted_text(caption);
     }
 }
 

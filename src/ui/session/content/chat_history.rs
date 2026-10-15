@@ -32,6 +32,7 @@ mod imp {
         pub(super) chat_pinned_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) model: RefCell<Option<model::ChatHistoryModel>>,
         pub(super) message_menu: OnceCell<gtk::PopoverMenu>,
+        pub(super) focus_after_menu: Cell<bool>,
         pub(super) is_auto_scrolling: Cell<bool>,
         pub(super) is_loading_messages: Cell<bool>,
         pub(super) sticky: Cell<bool>,
@@ -483,6 +484,11 @@ impl ChatHistory {
             );
             
             let menu = builder.object::<gtk::PopoverMenu>("menu").unwrap();
+            menu.connect_closed(clone!(#[weak(rename_to = obj)] self, move |_| {
+                if obj.imp().focus_after_menu.replace(false) {
+                    obj.imp().chat_action_bar.focus_entry();
+                }
+            }));
             let all_reactions_menu = builder.object::<ui::MessageAllReactionsMenu>("all_reactions_menu").unwrap();
 
             if let Some(stack) = find_stack(menu.upcast_ref::<gtk::Widget>()) {
@@ -503,6 +509,14 @@ impl ChatHistory {
 
     pub(crate) fn handle_paste_action(&self) {
         self.imp().chat_action_bar.handle_paste_action();
+    }
+
+    pub(crate) fn focus_entry(&self) {
+        if self.imp().message_menu.get().is_some_and(|menu| menu.is_visible()) {
+            self.imp().focus_after_menu.set(true);
+            return;
+        }
+        self.imp().chat_action_bar.focus_entry();
     }
 
     pub(crate) fn chat(&self) -> Option<model::Chat> {

@@ -6,10 +6,12 @@ template $PaplMessagePhoto : $PaplMessageBase {
   $PaplMessageBubble message_bubble {
     styles ["media"]
 
-    prefix: $PaplMessageMediaPicture picture {
+    prefix: $PaplSpoilerBin spoiler {
       GestureClick click {
         button: 1;
       }
+
+      child: $PaplMessageMediaPicture picture {};
     };
   }
 }

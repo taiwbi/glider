@@ -12,6 +12,7 @@ use gtk::glib;
 use gtk::CompositeTemplate;
 
 use crate::model;
+use crate::ui;
 use crate::utils;
 
 mod imp {
@@ -29,6 +30,8 @@ mod imp {
         pub(super) stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub(super) picture: TemplateChild<gtk::Picture>,
+        #[template_child]
+        pub(super) spoiler: TemplateChild<ui::SpoilerBin>,
         #[template_child]
         pub(super) video: TemplateChild<gtk::Video>,
         #[template_child]
@@ -61,6 +64,11 @@ mod imp {
 
     #[gtk::template_callbacks]
     impl MediaViewer {
+        #[template_callback]
+        fn on_picture_clicked(&self, _n_press: i32, _x: f64, _y: f64) {
+            self.spoiler.reveal();
+        }
+
         #[template_callback]
         fn on_key_pressed(
             &self,
@@ -126,6 +134,7 @@ impl MediaViewer {
         imp.generation.set(imp.generation.get().wrapping_add(1));
         self.stop_video();
         imp.picture.set_paintable(gdk::Paintable::NONE);
+        imp.spoiler.set_message(None);
         imp.messages.replace(Vec::new());
         self.set_visible(false);
     }
@@ -183,6 +192,8 @@ impl MediaViewer {
             return;
         };
         let session = message.chat_().session_();
+        imp.picture.set_paintable(gdk::Paintable::NONE);
+        imp.spoiler.set_message(Some(&message));
 
         match message.content().0 {
             MessagePhoto(mut data) => {
@@ -335,9 +346,7 @@ impl MediaViewer {
         use tdlib::enums::MessageContent::*;
 
         let filter = match message.content().0 {
-            MessagePhoto(_) | MessageVideo(_) => {
-                tdlib::enums::SearchMessagesFilter::PhotoAndVideo
-            }
+            MessagePhoto(_) | MessageVideo(_) => tdlib::enums::SearchMessagesFilter::PhotoAndVideo,
             MessageAnimation(_) => tdlib::enums::SearchMessagesFilter::Animation,
             MessageVideoNote(_) => tdlib::enums::SearchMessagesFilter::VideoNote,
             _ => return,
@@ -345,31 +354,46 @@ impl MediaViewer {
 
         let chat = message.chat_();
         let message_id = message.id();
+        let generation = self.imp().generation.get();
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            match chat.search_media_messages_around(filter, message_id).await {
-                Ok(mut messages) => {
-                    let imp = obj.imp();
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                match chat.search_media_messages_around(filter, message_id).await {
+                    Ok(mut messages) => {
+                        let imp = obj.imp();
 
-                    // Ignore if viewer was closed or switched to another message.
-                    if !obj.is_visible()
-                        || imp.messages.borrow().len() != 1
-                        || imp.messages.borrow()[0].id() != message_id
-                    {
-                        return;
+                        // Ignore if viewer was closed or switched to another message.
+                        if !obj.is_visible()
+                            || imp.generation.get() != generation
+                            || imp.messages.borrow().len() != 1
+                            || imp.messages.borrow()[0].id() != message_id
+                        {
+                            return;
+                        }
+
+                        // TDLib returns results newest-first.
+                        messages.reverse();
+
+                        let anchor = imp.messages.borrow()[0].clone();
+                        for message in &mut messages {
+                            if message.id() == message_id {
+                                *message = anchor.clone();
+                            } else if let Some(cached) = chat.message(message.id()) {
+                                *message = cached;
+                            }
+                        }
+
+                        if let Some(pos) = messages.iter().position(|m| m.id() == message_id) {
+                            imp.messages.replace(messages);
+                            imp.current.set(pos);
+                            obj.update_navigation();
+                        }
                     }
-
-                    // TDLib returns results newest-first.
-                    messages.reverse();
-
-                    if let Some(pos) = messages.iter().position(|m| m.id() == message_id) {
-                        imp.messages.replace(messages);
-                        imp.current.set(pos);
-                        obj.update_navigation();
-                    }
+                    Err(e) => log::warn!("Failed to search chat media: {e:?}"),
                 }
-                Err(e) => log::warn!("Failed to search chat media: {e:?}"),
             }
-        }));
+        ));
     }
 }
