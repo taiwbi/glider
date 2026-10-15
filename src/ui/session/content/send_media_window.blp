@@ -2,8 +2,8 @@ using Gtk 4.0;
 using Adw 1;
 
 template $PaplSendMediaWindow : Adw.Window {
-  default-width: 500;
-  default-height: 500;
+  default-width: 600;
+  default-height: 620;
   modal: true;
   title: _("Send Image");
 
@@ -12,26 +12,50 @@ template $PaplSendMediaWindow : Adw.Window {
   }
 
   content: Adw.ToastOverlay toast_overlay {
-
-     Adw.ToolbarView {
+    Adw.ToolbarView {
 
       [top]
       HeaderBar {}
 
-      Picture picture {}
+      content: Box {
+        vexpand: true;
+        ScrolledWindow media_scroller {
+          vexpand: true;
+          hscrollbar-policy: never;
+          vscrollbar-policy: automatic;
+
+          child: Box media_strip {
+            orientation: vertical;
+            valign: center;
+            spacing: 10;
+            margin-start: 12;
+            margin-end: 12;
+            margin-top: 12;
+            margin-bottom: 12;
+          };
+        }
+      };
 
       [bottom]
       Adw.Clamp {
-
-        Box {
+        child: Box {
           styles ["toolbar"]
+          spacing: 6;
+
+          Button add_media_button {
+            action-name: "send-media-window.add-media";
+            icon-name: "list-add-symbolic";
+            tooltip-text: _("Add Media");
+            styles ["flat", "circular"]
+            valign: center;
+          }
 
           $PaplMessageEntry caption_entry {
-            hexpand: "True";
+            hexpand: true;
             placeholder-text: _("Caption");
           }
 
-          Adw.SplitButton {
+          Adw.SplitButton send_button {
             styles ["small-pill", "suggested-action"]
 
             action-name: "send-media-window.send-message";
@@ -39,13 +63,17 @@ template $PaplSendMediaWindow : Adw.Window {
             menu-model: more_options_menu;
             valign: end;
           }
-        }
+        };
       }
     }
   };
 }
 
 menu more_options_menu {
+  item {
+    label: _("Send without grouping");
+    action: "send-media-window.send-without-grouping";
+  }
   item {
     label: _("Send as _File");
     action: "send-media-window.send-as-file";

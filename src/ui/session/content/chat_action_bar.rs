@@ -3,10 +3,8 @@ use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
-use anyhow::anyhow;
 use gettextrs::gettext;
 use glib::clone;
-use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
@@ -20,9 +18,6 @@ use crate::types::MessageId;
 use crate::ui;
 use crate::utils;
 
-const PHOTO_MIME_TYPES: &[&str] = &["image/png", "image/jpeg"];
-const VIDEO_MIME_TYPES: &[&str] = &["video/mp4", "video/ogg", "video/webm", "video/quicktime", "video/x-matroska"];
-
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 enum ChatActionBarState {
     #[default]
@@ -30,7 +25,6 @@ enum ChatActionBarState {
     Replying(i64),
     Editing(i64),
 }
-
 impl ChatActionBarState {
     fn replying(&self) -> i64 {
         match self {
@@ -491,30 +485,14 @@ impl ChatActionBar {
     }
 
     async fn select_file(&self) {
-        let dialog = gtk::FileDialog::new();
-        let filter = gtk::FileFilter::new();
-        let filters = gio::ListStore::new::<gtk::FileFilter>();
         let parent = self.root().and_downcast::<gtk::Window>().unwrap();
-
-        filter.set_name(Some(&gettext("Images & Videos")));
-        for mime in PHOTO_MIME_TYPES {
-            filter.add_mime_type(mime);
-        }
-        for mime in VIDEO_MIME_TYPES {
-            filter.add_mime_type(mime);
-        }
-
-        filters.append(&filter);
-        dialog.set_filters(Some(&filters));
-
-        if let Ok(file) = dialog.open_future(Some(&parent)).await {
-            let path = file.path().unwrap().to_str().unwrap().to_string();
+        if let Some(paths) = ui::SendMediaWindow::choose_files(&parent).await {
             let chat = self.chat().unwrap();
 
             ui::SendMediaWindow::new(
                 &parent,
                 &chat,
-                path,
+                paths,
                 self.imp().state.get().replying(),
                 self.direct_messages_topic_id(),
             )
@@ -735,29 +713,12 @@ impl ChatActionBar {
     }
 
     async fn handle_image_clipboard(&self, chat: model::Chat) -> Result<(), anyhow::Error> {
-        if let Ok((stream, mime)) = self
-            .clipboard()
-            .read_future(PHOTO_MIME_TYPES, glib::Priority::DEFAULT)
-            .await
-        {
-            let extension = match mime.as_str() {
-                "image/png" => "png",
-                "image/jpg" => "jpg",
-                _ => unreachable!(),
-            };
-
-            let temp_dir = utils::temp_dir()
-                .ok_or_else(|| anyhow!("The temporary directory doesn't exist"))?;
-            let path = temp_dir.join("clipboard").with_extension(extension);
-
-            save_stream_to_file(stream, &path).await?;
-
+        if let Some(path) = ui::SendMediaWindow::save_clipboard_image(&self.clipboard()).await? {
             let parent = self.root().and_downcast().unwrap();
-            let path = path.to_str().unwrap().to_string();
             ui::SendMediaWindow::new(
                 &parent,
                 &chat,
-                path,
+                vec![path],
                 self.imp().state.get().replying(),
                 self.direct_messages_topic_id(),
             )
@@ -950,29 +911,4 @@ impl ChatActionBar {
             .unwrap()
             .set_target(supergroup.as_ref());
     }
-}
-
-async fn save_stream_to_file(
-    stream: gio::InputStream,
-    path: impl AsRef<std::path::Path>,
-) -> Result<(), glib::Error> {
-    let file = gio::File::for_path(path);
-    let file_stream = file
-        .replace_future(
-            None,
-            false,
-            gio::FileCreateFlags::REPLACE_DESTINATION,
-            glib::Priority::DEFAULT,
-        )
-        .await?;
-
-    file_stream
-        .splice_future(
-            &stream,
-            gio::OutputStreamSpliceFlags::CLOSE_SOURCE | gio::OutputStreamSpliceFlags::CLOSE_TARGET,
-            glib::Priority::DEFAULT,
-        )
-        .await?;
-
-    Ok(())
 }
