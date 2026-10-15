@@ -32,6 +32,7 @@ mod imp {
     #[derive(Debug, Default, CompositeTemplate)]
     #[template(resource = "/app/drey/paper-plane/ui/session/content/message_row/bubble.ui")]
     pub(crate) struct MessageBubble {
+        pub(super) sender_user: RefCell<Option<model::User>>,
         pub(super) sender_color_class: RefCell<Option<String>>,
         pub(super) sender_binding: RefCell<Option<gtk::ExpressionWatch>>,
         pub(super) forward_binding: RefCell<Option<gtk::ExpressionWatch>>,
@@ -107,6 +108,17 @@ mod imp {
                 "suffix" => obj.set_suffix(value.get().unwrap()),
                 _ => unimplemented!(),
             }
+        }
+
+        fn constructed(&self) {
+            self.parent_constructed();
+
+            let obj = self.obj();
+            let click = gtk::GestureClick::new();
+            click.connect_released(glib::clone!(#[weak] obj, move |_, _, _, _| {
+                obj.open_sender_profile();
+            }));
+            self.sender_label.add_controller(click);
         }
 
         fn dispose(&self) {
@@ -251,6 +263,15 @@ impl MessageBubble {
             None
         };
 
+        let sender_user = if show_sender.is_some() {
+            super::user_profile_for_message(message)
+        } else {
+            None
+        };
+        imp.sender_user.replace(sender_user.clone());
+        imp.sender_label
+            .set_cursor_from_name(sender_user.as_ref().map(|_| "pointer"));
+
         // Handle MessageReply
         if matches!(
             message.reply_to(),
@@ -296,6 +317,9 @@ impl MessageBubble {
     ) {
         let imp = self.imp();
 
+        imp.sender_user.replace(None);
+        imp.sender_label.set_cursor_from_name(None);
+
         imp.indicators.set_message(sponsored_message.upcast_ref());
         imp.reactions_bar.set_message(None);
         self.update_indicators_position();
@@ -318,6 +342,14 @@ impl MessageBubble {
 
     pub(crate) fn set_prefix(&self, prefix: Option<&gtk::Widget>) {
         self.imp().prefix_bin.set_child(prefix);
+    }
+
+    fn open_sender_profile(&self) {
+        let Some(user) = self.imp().sender_user.borrow().clone() else {
+            return;
+        };
+        let parent_window = self.root().and_then(|root| root.downcast::<gtk::Window>().ok());
+        ui::ChatInfoWindow::show_user_profile(parent_window, &user);
     }
 
     pub(crate) fn set_label(&self, label: String) {

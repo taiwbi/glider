@@ -353,6 +353,16 @@ impl Row {
                         avatar.set_size(AVATAR_SIZE);
                         avatar.set_valign(gtk::Align::End);
 
+                        let click = gtk::GestureClick::new();
+                        click.connect_released(clone!(
+                            #[weak(rename_to = obj)]
+                            self,
+                            move |_, _, _, _| {
+                                obj.open_sender_profile();
+                            }
+                        ));
+                        avatar.add_controller(click);
+
                         // Insert at the beginning
                         avatar.insert_after(self, gtk::Widget::NONE);
 
@@ -386,6 +396,10 @@ impl Row {
                     avatar.set_custom_text(None);
                     avatar.set_item(Some(avatar_item));
                 }
+
+                avatar.set_cursor_from_name(
+                    user_profile_for_message(message).map(|_| "pointer"),
+                );
             } else {
                 if let Some(avatar) = imp.avatar.borrow().as_ref() {
                     avatar.unparent();
@@ -410,6 +424,17 @@ impl Row {
         } else {
             false
         }
+    }
+
+    fn open_sender_profile(&self) {
+        let Some(message) = self.representative_message() else {
+            return;
+        };
+        let Some(user) = user_profile_for_message(&message) else {
+            return;
+        };
+        let parent_window = self.root().and_then(|root| root.downcast::<gtk::Window>().ok());
+        ui::ChatInfoWindow::show_user_profile(parent_window, &user);
     }
 
     fn can_forward_message(&self) -> bool {
@@ -565,6 +590,20 @@ impl Row {
                 *content_ref = Some(content.upcast());
             }
         }
+    }
+}
+
+fn user_profile_for_message(message: &model::Message) -> Option<model::User> {
+    if !matches!(
+        message.chat_().chat_type(),
+        model::ChatType::BasicGroup(_) | model::ChatType::Supergroup(_)
+    ) {
+        return None;
+    }
+
+    match message.sender() {
+        model::MessageSender::User(user) => Some(user),
+        model::MessageSender::Chat(_) => None,
     }
 }
 

@@ -1,6 +1,7 @@
 use std::cell::OnceCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -152,6 +153,41 @@ impl ChatInfoWindow {
         }
 
         obj
+    }
+
+    pub(crate) fn show_user_profile(
+        parent_window: Option<gtk::Window>,
+        user: &model::User,
+    ) {
+        let user = user.clone();
+
+        utils::spawn(async move {
+            let session = user.session_();
+            let chat = if let Some(chat) = session.try_chat(user.id()) {
+                Some(chat)
+            } else {
+                match tdlib::functions::create_private_chat(
+                    user.id(),
+                    true,
+                    session.client_().id(),
+                )
+                .await
+                {
+                    Ok(tdlib::enums::Chat::Chat(data)) => {
+                        wait_for_chat(&session, data.id).await
+                    }
+                    Err(e) => {
+                        log::warn!("Failed to create private chat for user {}: {e:?}", user.id());
+                        None
+                    }
+                }
+            };
+
+            if let Some(chat) = chat {
+                let dialog = ChatInfoWindow::new(&parent_window, &chat);
+                dialog.present(parent_window.as_ref());
+            }
+        });
     }
 
     fn setup_window(&self) {
@@ -553,6 +589,23 @@ impl ChatInfoWindow {
     pub(crate) fn chat(&self) -> Option<&model::Chat> {
         self.imp().chat.get()
     }
+}
+
+async fn wait_for_chat(
+    session: &model::ClientStateSession,
+    chat_id: ChatId,
+) -> Option<model::Chat> {
+    // TDLib responses can arrive before the corresponding NewChat update is
+    // handled on the main context.
+    for _ in 0..20 {
+        if let Some(chat) = session.try_chat(chat_id) {
+            return Some(chat);
+        }
+        glib::timeout_future(Duration::from_millis(25)).await;
+    }
+
+    log::warn!("Created chat {chat_id} was not available in the session");
+    None
 }
 
 fn new_property_row(title: &str, subtitle: &str) -> adw::ActionRow {
