@@ -1,0 +1,23 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplMessageComments : Adw.Bin {
+  visible: false;
+
+  child: Button button {
+    styles ["flat", "comments-button"]
+    child: Box {
+      spacing: 6;
+      Image { icon-name: "all-chats-symbolic"; }
+      Box avatars { spacing: 0; }
+      Label label { hexpand: true; xalign: 0; ellipsize: end; max-width-chars: 24; }
+      Label unread {
+        label: "●";
+        tooltip-text: _("Unread comments");
+        styles ["accent"]
+        visible: false;
+      }
+      Image { icon-name: "go-next-symbolic"; }
+    };
+  };
+}

@@ -41,7 +41,8 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/content/chat_action_bar.ui")]
     pub(crate) struct ChatActionBar {
         pub(super) chat: glib::WeakRef<model::Chat>,
-        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
+        pub(super) scope: RefCell<model::ChatHistoryScope>,
+        pub(super) sending: Cell<bool>,
         pub(super) is_direct_messages_chat: Cell<bool>,
         pub(super) chat_action_in_cooldown: Cell<bool>,
         pub(super) state: Cell<ChatActionBarState>,
@@ -50,6 +51,7 @@ mod imp {
         pub(super) saved_composition:
             RefCell<Option<(ChatActionBarState, Option<model::BoxedFormattedText>)>>,
         pub(super) media_picker: RefCell<Option<ui::MediaPicker>>,
+        pub(super) picker_composition: RefCell<Option<model::BoxedFormattedText>>,
         pub(super) chat_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) basic_group_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) supergroup_signal_group: OnceCell<glib::SignalGroup>,
@@ -72,6 +74,8 @@ mod imp {
         pub(super) restriction_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) mute_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) join_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) action_bar_stack: TemplateChild<gtk::Stack>,
     }
@@ -119,9 +123,18 @@ mod imp {
                         .await
                     {
                         Ok(_) => {
-                            let sidebar = utils::ancestor::<_, ui::Sidebar>(&widget);
-                            // Select chat recently joined by the user
-                            sidebar.set_selected_chat(Some(&chat));
+                            if matches!(widget.scope(), model::ChatHistoryScope::Thread(_)) {
+                                widget.update_stack_page();
+                            } else {
+                                let session = utils::ancestor::<_, ui::Session>(&widget);
+                                session.sidebar().set_selected_chat(Some(&chat));
+                            }
+                        }
+                        Err(e) if e.message == "INVITE_REQUEST_SENT" => {
+                            utils::show_toast(
+                                &widget,
+                                gettext("Your request to join has been sent."),
+                            );
                         }
                         Err(e) => {
                             log::warn!("Failed to join chat: {e:?}");
@@ -262,6 +275,11 @@ mod imp {
     }
 
     impl WidgetImpl for ChatActionBar {
+        fn unmap(&self) {
+            self.obj().save_draft();
+            self.parent_unmap();
+        }
+
         fn map(&self) {
             self.parent_map();
             self.obj().focus_entry();
@@ -284,15 +302,12 @@ impl Default for ChatActionBar {
 impl ChatActionBar {
     pub(crate) fn focus_entry(&self) {
         let chat = self.chat();
-        let topic = self.direct_messages_topic_id();
+        let scope = self.scope();
         glib::idle_add_local_once(clone!(
             #[weak(rename_to = obj)]
             self,
             move || {
-                if chat.is_none()
-                    || obj.chat() != chat
-                    || obj.direct_messages_topic_id() != topic
-                    || !obj.is_mapped()
+                if chat.is_none() || obj.chat() != chat || obj.scope() != scope || !obj.is_mapped()
                 {
                     return;
                 }
@@ -342,9 +357,14 @@ impl ChatActionBar {
         } else {
             false
         };
+        let can_compose = !matches!(self.scope(), model::ChatHistoryScope::Thread(_))
+            || imp.action_bar_stack.visible_child_name().as_deref() == Some("entry");
+        self.action_set_enabled("chat-action-bar.select-file", can_compose);
         self.action_set_enabled(
             "chat-action-bar.send-message",
             (!imp.saving_edit.get() || !matches!(imp.state.get(), ChatActionBarState::Editing(_)))
+                && !imp.sending.get()
+                && can_compose
                 && (has_text || editing_caption),
         );
     }
@@ -369,6 +389,14 @@ impl ChatActionBar {
                 obj.update_stack_page();
             }),
         );
+        chat_signal_group.connect_notify_local(
+            Some("permissions"),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| obj.update_stack_page()
+            ),
+        );
         imp.chat_signal_group.set(chat_signal_group).unwrap();
 
         let basic_group_signal_group = glib::SignalGroup::new::<model::BasicGroup>();
@@ -384,7 +412,7 @@ impl ChatActionBar {
 
         let supergroup_signal_group = glib::SignalGroup::new::<model::Supergroup>();
         supergroup_signal_group.connect_notify_local(
-            Some("status"),
+            None,
             clone!(#[weak(rename_to = obj)] self, move |_, _| {
                 obj.update_stack_page();
             }),
@@ -407,7 +435,7 @@ impl ChatActionBar {
             // If we were editing, go back to the previous state by loading the
             // draft message if we have one, otherwise just reset everything
             // and go back to the "Composing" state.
-            if let Some(draft_message) = self.chat().and_then(|c| c.draft_message()) {
+            if let Some(draft_message) = self.draft() {
                 self.load_draft_message(draft_message);
             } else {
                 self.reset();
@@ -569,9 +597,20 @@ impl ChatActionBar {
             picker.connect_emoji_picked(clone!(#[weak(rename_to = obj)] self, move |_, emoji| {
                 obj.imp().message_entry.insert_at_cursor(emoji);
             }));
-            picker.connect_message_sent(clone!(#[weak(rename_to = obj)] self, move |_| {
-                obj.reset();
-            }));
+            picker.connect_message_sent(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |picker| {
+                    if obj.chat() == picker.chat()
+                        && obj.scope().topic() == picker.topic()
+                        && obj.imp().state.get().replying() == picker.reply_to_message_id()
+                        && obj.imp().message_entry.formatted_text()
+                            == *obj.imp().picker_composition.borrow()
+                    {
+                        obj.reset();
+                    }
+                }
+            ));
             picker.connect_hide(clone!(#[weak(rename_to = obj)] self, move |_| {
                 obj.imp().message_entry.grab_focus();
             }));
@@ -579,25 +618,21 @@ impl ChatActionBar {
         }
 
         let picker = media_picker.as_ref().unwrap();
+        imp.picker_composition
+            .replace(imp.message_entry.formatted_text());
         picker.set_chat(self.chat());
-        picker.set_direct_messages_topic_id(self.direct_messages_topic_id());
+        picker.set_topic(self.scope().topic());
         picker.set_reply_to_message_id(self.imp().state.get().replying());
         picker.popup();
     }
 
     async fn select_file(&self) {
+        let Some(chat) = self.chat() else { return };
+        let topic = self.scope().topic();
+        let reply_id = self.imp().state.get().replying();
         let parent = self.root().and_downcast::<gtk::Window>().unwrap();
         if let Some(paths) = ui::SendMediaWindow::choose_files(&parent).await {
-            let chat = self.chat().unwrap();
-
-            ui::SendMediaWindow::new(
-                &parent,
-                &chat,
-                paths,
-                self.imp().state.get().replying(),
-                self.direct_messages_topic_id(),
-            )
-            .present();
+            ui::SendMediaWindow::new(&parent, &chat, paths, reply_id, topic).present();
         }
     }
 
@@ -665,43 +700,64 @@ impl ChatActionBar {
     }
 
     async fn send_text_message(&self) {
-        if let Some(chat) = self.chat() {
-            if let Some(message) = self.compose_text_message().await {
-                let client_id = chat.session_().client_().id();
-                let chat_id = chat.id();
-                let message_id = match self.imp().state.get() {
-                    ChatActionBarState::Replying(id) => id,
-                    _ => 0,
-                };
-                let reply_to = (message_id != 0).then(|| {
-                    tdlib::enums::InputMessageReplyTo::Message(
-                        tdlib::types::InputMessageReplyToMessage {
-                            message_id,
-                            quote: None,
-                            checklist_task_id: 0,
-                        },
-                    )
-                });
-
-                // Send the message
-                let result = tdlib::functions::send_message(
-                    chat_id,
-                    self.direct_messages_topic_id().map(model::direct_messages_message_topic),
-                    reply_to,
-                    None,
-                    message,
-                    client_id,
-                )
-                .await;
-                match result {
-                    Ok(_) => self.reset(),
-                    Err(e) => {
-                        log::warn!("Error sending a message: {:?}", e);
-                        utils::show_toast(self, e.message);
+        let Some(chat) = self.chat() else { return };
+        let Some(composition) = self.imp().message_entry.formatted_text() else {
+            return;
+        };
+        if self.imp().sending.replace(true) {
+            return;
+        }
+        let scope = self.scope();
+        let state = self.imp().state.get();
+        let client_id = chat.session_().client_().id();
+        self.update_send_enabled();
+        let text = match tdlib::functions::parse_markdown(composition.0.clone(), client_id).await {
+            Ok(tdlib::enums::FormattedText::FormattedText(text)) => text,
+            Err(_) => composition.0.clone(),
+        };
+        let message_id = state.replying();
+        let reply_to = (message_id != 0).then(|| {
+            tdlib::enums::InputMessageReplyTo::Message(tdlib::types::InputMessageReplyToMessage {
+                message_id,
+                quote: None,
+                checklist_task_id: 0,
+            })
+        });
+        let result = tdlib::functions::send_message(
+            chat.id(),
+            scope.topic(),
+            reply_to,
+            None,
+            tdlib::enums::InputMessageContent::InputMessageText(tdlib::types::InputMessageText {
+                text,
+                link_preview_options: None,
+                clear_draft: true,
+            }),
+            client_id,
+        )
+        .await;
+        self.imp().sending.set(false);
+        match result {
+            Ok(_) => {
+                if self.chat().as_ref() == Some(&chat)
+                    && self.scope() == scope
+                    && self.imp().state.get() == state
+                    && self.imp().message_entry.formatted_text().as_ref() == Some(&composition)
+                {
+                    self.reset();
+                    if matches!(scope, model::ChatHistoryScope::Thread(_)) {
+                        self.save_draft();
                     }
+                } else if self.chat().as_ref() == Some(&chat) && self.scope() == scope {
+                    self.save_draft();
                 }
             }
+            Err(e) => {
+                log::warn!("Error sending a message: {e:?}");
+                utils::show_toast(self, e.message);
+            }
         }
+        self.update_send_enabled();
     }
 
     fn is_chat_muted(&self) -> bool {
@@ -749,51 +805,73 @@ impl ChatActionBar {
         let chat = self
             .chat()
             .filter(|_| !matches!(self.imp().state.get(), ChatActionBarState::Editing(_)));
-        let text = self.imp().message_entry.formatted_text().map(|text| text.0);
+        let scope = self.scope();
         let reply_id = self.imp().state.get().replying();
-        let topic = self
-            .direct_messages_topic_id()
-            .map(model::direct_messages_message_topic);
-
-        async move {
-            let Some(chat) = chat else { return };
-            let client_id = chat.session_().client_().id();
-            let draft_message = if let Some(text) = text {
-                let text = match tdlib::functions::parse_markdown(text.clone(), client_id).await {
-                    Ok(tdlib::enums::FormattedText::FormattedText(text)) => text,
-                    Err(_) => text,
-                };
-                let reply_to = (reply_id != 0).then(|| {
-                    tdlib::enums::InputMessageReplyTo::Message(
-                        tdlib::types::InputMessageReplyToMessage {
-                            message_id: reply_id,
-                            quote: None,
-                            checklist_task_id: 0,
-                        },
-                    )
-                });
-                Some(tdlib::types::DraftMessage {
-                    reply_to,
+        let mut draft =
+            self.imp()
+                .message_entry
+                .formatted_text()
+                .map(|text| tdlib::types::DraftMessage {
+                    reply_to: (reply_id != 0).then(|| {
+                        tdlib::enums::InputMessageReplyTo::Message(
+                            tdlib::types::InputMessageReplyToMessage {
+                                message_id: reply_id,
+                                quote: None,
+                                checklist_task_id: 0,
+                            },
+                        )
+                    }),
                     date: glib::DateTime::now_local().unwrap().to_unix() as i32,
                     input_message_text: tdlib::enums::InputMessageContent::InputMessageText(
                         tdlib::types::InputMessageText {
-                            text,
+                            text: text.0,
                             link_preview_options: None,
                             clear_draft: true,
                         },
                     ),
                     effect_id: 0,
                     suggested_post_info: None,
-                })
-            } else {
-                None
-            };
-
-            if let Err(e) =
-                tdlib::functions::set_chat_draft_message(chat.id(), topic, draft_message, client_id)
-                    .await
+                });
+        let generation = match &scope {
+            model::ChatHistoryScope::Thread(thread) if chat.is_some() => {
+                thread.set_draft(draft.clone().map(model::BoxedDraftMessage));
+                thread.draft_generation()
+            }
+            _ => 0,
+        };
+        async move {
+            let Some(chat) = chat else { return };
+            let client_id = chat.session_().client_().id();
+            if let Some(draft) = &mut draft {
+                if let tdlib::enums::InputMessageContent::InputMessageText(content) =
+                    &mut draft.input_message_text
+                {
+                    if let Ok(tdlib::enums::FormattedText::FormattedText(text)) =
+                        tdlib::functions::parse_markdown(content.text.clone(), client_id).await
+                    {
+                        content.text = text;
+                    }
+                }
+            }
+            if let model::ChatHistoryScope::Thread(thread) = &scope {
+                if thread.draft_generation() != generation {
+                    return;
+                }
+            }
+            match tdlib::functions::set_chat_draft_message(
+                chat.id(),
+                scope.topic(),
+                draft,
+                client_id,
+            )
+            .await
             {
-                log::warn!("Error setting a draft message: {e:?}");
+                Ok(_) => {
+                    if let model::ChatHistoryScope::Thread(thread) = &scope {
+                        thread.draft_saved(generation);
+                    }
+                }
+                Err(e) => log::warn!("Error setting a draft message: {e:?}"),
             }
         }
     }
@@ -838,7 +916,7 @@ impl ChatActionBar {
             // Send typing action
             let result = tdlib::functions::send_chat_action(
                 chat_id,
-                self.direct_messages_topic_id().map(model::direct_messages_message_topic),
+                self.scope().topic(),
                 Some(action),
                 client_id,
             )
@@ -857,26 +935,41 @@ impl ChatActionBar {
     }
 
     pub(crate) fn handle_paste_action(&self) {
+        if self.imp().action_bar_stack.visible_child_name().as_deref() != Some("entry") {
+            return;
+        }
         if let Some(chat) = self.chat() {
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                if let Err(e) = obj.handle_image_clipboard(chat).await {
-                    log::warn!("Error on pasting an image: {:?}", e);
+            let topic = self.scope().topic();
+            let reply_id = self.imp().state.get().replying();
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    if let Err(e) = obj.handle_image_clipboard(chat, topic, reply_id).await {
+                        log::warn!("Error on pasting an image: {e:?}");
+                    }
                 }
-            }));
+            ));
         }
     }
 
-    async fn handle_image_clipboard(&self, chat: model::Chat) -> Result<(), anyhow::Error> {
+    async fn handle_image_clipboard(
+        &self,
+        chat: model::Chat,
+        topic: Option<tdlib::enums::MessageTopic>,
+        reply_id: i64,
+    ) -> Result<(), anyhow::Error> {
+        let Some(parent) = self.root().and_downcast::<gtk::Window>() else {
+            return Ok(());
+        };
         if let Some(path) = ui::SendMediaWindow::save_clipboard_image(&self.clipboard()).await? {
-            let parent = self.root().and_downcast().unwrap();
-            ui::SendMediaWindow::new(
-                &parent,
-                &chat,
-                vec![path],
-                self.imp().state.get().replying(),
-                self.direct_messages_topic_id(),
-            )
-            .present();
+            if self.chat().as_ref() != Some(&chat)
+                || self.scope().topic() != topic
+                || !self.is_mapped()
+            {
+                return Ok(());
+            }
+            ui::SendMediaWindow::new(&parent, &chat, vec![path], reply_id, topic).present();
         }
 
         Ok(())
@@ -886,12 +979,35 @@ impl ChatActionBar {
         self.imp().chat.upgrade()
     }
 
-    pub(crate) fn direct_messages_topic_id(&self) -> Option<i64> {
-        self.imp().direct_messages_topic_id.get()
+    pub(crate) fn scope(&self) -> model::ChatHistoryScope {
+        self.imp().scope.borrow().clone()
     }
 
-    pub(crate) fn set_direct_messages_topic_id(&self, topic_id: Option<i64>) {
-        self.imp().direct_messages_topic_id.set(topic_id);
+    pub(crate) fn set_scope(&self, scope: model::ChatHistoryScope) {
+        let comments = matches!(&scope, model::ChatHistoryScope::Thread(_));
+        self.imp().scope.replace(scope);
+        self.imp()
+            .message_entry
+            .set_placeholder_text(Some(&if comments {
+                gettext("Comment")
+            } else {
+                gettext("Message")
+            }));
+    }
+
+    pub(crate) fn save_draft(&self) {
+        utils::spawn(self.save_message_as_draft());
+    }
+
+    fn draft(&self) -> Option<model::BoxedDraftMessage> {
+        let chat = self.chat()?;
+        match self.scope() {
+            model::ChatHistoryScope::Thread(thread) => thread.draft(),
+            model::ChatHistoryScope::DirectMessages(id) => chat
+                .direct_messages_topic(id)
+                .and_then(|topic| topic.draft_message()),
+            model::ChatHistoryScope::Chat => chat.draft_message(),
+        }
     }
 
     pub(crate) fn set_direct_messages_chat(&self, is_direct_messages_chat: bool) {
@@ -920,16 +1036,7 @@ impl ChatActionBar {
         }
 
         if let Some(chat) = chat {
-            let draft_message = self
-                .direct_messages_topic_id()
-                .and_then(|topic_id| chat.direct_messages_topic(topic_id))
-                .and_then(|topic| topic.draft_message())
-                .or_else(|| {
-                    self.direct_messages_topic_id()
-                        .is_none()
-                        .then(|| chat.draft_message())
-                        .flatten()
-                });
+            let draft_message = self.draft();
 
             if let Some(draft_message) = draft_message {
                 self.load_draft_message(draft_message);
@@ -970,6 +1077,44 @@ impl ChatActionBar {
     fn update_stack_page(&self) {
         if let Some(chat) = self.chat() {
             let imp = self.imp();
+
+            if matches!(self.scope(), model::ChatHistoryScope::Thread(_)) {
+                if let model::ChatType::Supergroup(group) = chat.chat_type() {
+                    let (page, request) = match group.status().0 {
+                        tdlib::enums::ChatMemberStatus::Left if group.join_to_send_messages() => {
+                            ("join", group.join_by_request())
+                        }
+                        tdlib::enums::ChatMemberStatus::Banned(_) => ("restricted", false),
+                        tdlib::enums::ChatMemberStatus::Restricted(status)
+                            if !status.permissions.can_send_basic_messages
+                                || !chat.permissions().0.can_send_basic_messages =>
+                        {
+                            ("restricted", false)
+                        }
+                        tdlib::enums::ChatMemberStatus::Restricted(status)
+                            if !status.is_member && group.join_to_send_messages() =>
+                        {
+                            ("join", group.join_by_request())
+                        }
+                        tdlib::enums::ChatMemberStatus::Creator(_)
+                        | tdlib::enums::ChatMemberStatus::Administrator(_) => ("entry", false),
+                        _ if !chat.permissions().0.can_send_basic_messages => ("restricted", false),
+                        _ => ("entry", false),
+                    };
+                    imp.join_button.set_label(&if request {
+                        gettext("Request to Join")
+                    } else {
+                        gettext("Join")
+                    });
+                    if page == "restricted" && imp.restriction_label.label().is_empty() {
+                        imp.restriction_label
+                            .set_label(&gettext("You cannot comment in this discussion."));
+                    }
+                    imp.action_bar_stack.set_visible_child_name(page);
+                    self.update_send_enabled();
+                    return;
+                }
+            }
 
             if imp.is_direct_messages_chat.get() {
                 imp.action_bar_stack.set_visible_child_name("entry");

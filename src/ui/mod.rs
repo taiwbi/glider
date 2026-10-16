@@ -67,6 +67,7 @@ pub(crate) use self::session::MessageBase;
 pub(crate) use self::session::MessageBaseExt;
 pub(crate) use self::session::MessageBaseImpl;
 pub(crate) use self::session::MessageBubble;
+pub(crate) use self::session::MessageComments;
 pub(crate) use self::session::MessageDocument;
 pub(crate) use self::session::MessageDocumentStatusIndicator;
 pub(crate) use self::session::MessageIndicators;
@@ -156,6 +157,7 @@ pub(crate) fn init() {
     MessageBase::static_type();
     RichTextView::static_type();
     MessageBubble::static_type();
+    MessageComments::static_type();
     MessageDocument::static_type();
     MessageDocumentStatusIndicator::static_type();
     MessageEntry::static_type();

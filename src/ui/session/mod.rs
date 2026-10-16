@@ -41,6 +41,7 @@ pub(crate) use self::content::MessageBase;
 pub(crate) use self::content::MessageBaseExt;
 pub(crate) use self::content::MessageBaseImpl;
 pub(crate) use self::content::MessageBubble;
+pub(crate) use self::content::MessageComments;
 pub(crate) use self::content::MessageDocument;
 pub(crate) use self::content::MessageDocumentStatusIndicator;
 pub(crate) use self::content::MessageIndicators;
@@ -262,14 +263,46 @@ impl Session {
 
     fn show_message_in_chat(&self, chat: &model::Chat, message_id: i64) {
         let imp = self.imp();
-
-        match imp.content.top_chat_history() {
-            Some(history) if history.chat().as_ref() == Some(chat) => {
+        if let Some(history) = imp
+            .content
+            .top_chat_history()
+            .filter(|history| history.chat().as_ref() == Some(chat))
+        {
+            if matches!(history.scope(), model::ChatHistoryScope::Chat) {
                 history.scroll_to_message(message_id);
+            } else {
+                let chat = chat.clone();
+                utils::spawn(clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    async move {
+                        let result = chat.fetch_message(message_id).await;
+                        if obj.imp().content.top_chat_history().as_ref() != Some(&history) {
+                            return;
+                        }
+                        match result {
+                            Ok(message) if history.scope().contains(&message) => {
+                                history.scroll_to_message(message_id)
+                            }
+                            Ok(_) => {
+                                if let model::ChatHistoryScope::Thread(thread) = history.scope() {
+                                    if thread.is_root(message_id) {
+                                        obj.go_back();
+                                        let source = thread.source();
+                                        obj.show_message_in_chat(&source.chat_(), source.id());
+                                        return;
+                                    }
+                                }
+                                obj.imp().content.push_chat(&chat, Some(message_id));
+                            }
+                            Err(e) => utils::show_toast(&history, e.message),
+                        }
+                    }
+                ));
             }
-            _ => imp.content.push_chat(chat, Some(message_id)),
+        } else {
+            imp.content.push_chat(chat, Some(message_id));
         }
-
         imp.split_view.set_show_content(true);
     }
 
@@ -295,6 +328,11 @@ impl Session {
             })),
         }
 
+        self.imp().split_view.set_show_content(true);
+    }
+
+    pub(crate) fn open_comments(&self, message: &model::Message) {
+        self.imp().content.push_comments(message);
         self.imp().split_view.set_show_content(true);
     }
 

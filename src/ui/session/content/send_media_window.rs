@@ -39,7 +39,7 @@ mod imp {
         pub(super) chat: glib::WeakRef<model::Chat>,
         pub(super) paths: RefCell<Vec<String>>,
         pub(super) reply_to: OnceCell<i64>,
-        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
+        pub(super) topic: RefCell<Option<tdlib::enums::MessageTopic>>,
         pub(super) sending: Cell<bool>,
         pub(super) emoji_chooser: RefCell<Option<gtk::EmojiChooser>>,
         #[template_child]
@@ -197,7 +197,7 @@ impl SendMediaWindow {
         chat: &model::Chat,
         paths: Vec<String>,
         reply_to: i64,
-        direct_messages_topic_id: Option<i64>,
+        topic: Option<tdlib::enums::MessageTopic>,
     ) -> Self {
         let obj: Self = glib::Object::builder()
             .property("transient-for", parent)
@@ -207,7 +207,7 @@ impl SendMediaWindow {
         imp.caption_entry.set_chat(Some(chat.clone()));
         imp.chat.set(Some(chat));
         imp.reply_to.set(reply_to).unwrap();
-        imp.direct_messages_topic_id.set(direct_messages_topic_id);
+        imp.topic.replace(topic);
         obj.add_media_paths(paths);
         obj.update_controls();
         obj
@@ -470,10 +470,7 @@ impl SendMediaWindow {
             .ok_or_else(|| gettextrs::gettext("Chat is no longer available"))?;
         let chat_id = chat.id();
         let client_id = chat.session_().client_().id();
-        let topic = imp
-            .direct_messages_topic_id
-            .get()
-            .map(model::direct_messages_message_topic);
+        let topic = imp.topic.borrow().clone();
         let message_id = *imp.reply_to.get().unwrap();
         let reply_to = (message_id != 0).then(|| {
             InputMessageReplyTo::Message(InputMessageReplyToMessage {

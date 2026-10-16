@@ -27,6 +27,28 @@ mod imp {
     pub(crate) struct ChatHistory {
         pub(super) chat: glib::WeakRef<model::Chat>,
         pub(super) direct_messages_topic_id: Cell<Option<i64>>,
+        pub(super) thread: RefCell<Option<model::MessageThread>>,
+        pub(super) thread_source: RefCell<Option<model::Message>>,
+        pub(super) thread_generation: Cell<u64>,
+        pub(super) thread_error: Cell<bool>,
+        pub(super) saved_scroll_position: Cell<Option<f64>>,
+        pub(super) title_binding: RefCell<Option<gtk::ExpressionWatch>>,
+        #[template_child]
+        pub(super) thread_source_bar: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) thread_source_button: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) thread_source_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) thread_status: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) thread_status_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) thread_spinner: TemplateChild<gtk::Spinner>,
+        #[template_child]
+        pub(super) thread_retry: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) unread_badge: TemplateChild<gtk::Box>,
         pub(super) is_direct_messages_chat: Cell<bool>,
         pub(super) chat_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) chat_pinned_handler: RefCell<Option<glib::SignalHandlerId>>,
@@ -75,6 +97,9 @@ mod imp {
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
+            klass.install_action("chat-history.retry-comments", None, |widget, _, _| {
+                widget.retry_comments()
+            });
 
             klass.install_action("chat-history.view-info", None, move |widget, _, _| {
                 widget.open_info_dialog();
@@ -194,83 +219,123 @@ mod imp {
             let obj = self.obj();
 
             obj.setup_expressions();
+            let source_click = gtk::GestureClick::new();
+            source_click.connect_released(clone!(
+                #[weak]
+                obj,
+                move |_, _, _, _| {
+                    let thread = obj.imp().thread.borrow().clone();
+                    if let Some(thread) = thread {
+                        if let Some(root) = thread.roots().last() {
+                            obj.scroll_to_message(root.id());
+                        }
+                    }
+                }
+            ));
+            self.thread_source_button.add_controller(source_click);
+            self.thread_source_button.set_cursor_from_name(Some("pointer"));
 
             let adj = self.list_view.vadjustment().unwrap();
-            adj.connect_value_changed(clone!(#[weak] obj, move |adj| {
-                obj.view_messages();
+            adj.connect_value_changed(clone!(
+                #[weak]
+                obj,
+                move |adj| {
+                    obj.view_messages();
 
-                let imp = obj.imp();
+                    let imp = obj.imp();
 
-                if imp.is_loading_messages.get() {
-                    return;
-                }
-
-                // Don't fight the centering with stickiness/loading updates while it's active
-                if imp.scroll_to_active.get() {
-                    return;
-                }
-
-                let model = imp.model.borrow().clone();
-                let is_at_end = model.as_ref().map(|m| m.is_at_end()).unwrap_or(true);
-                let is_at_bottom = adj.value() + adj.page_size() + 5.0 >= adj.upper();
-
-                if imp.is_auto_scrolling.get() {
-                    if is_at_bottom {
-                        imp.is_auto_scrolling.set(false);
-                        obj.set_sticky(is_at_end);
-                    }
-                } else {
-                    obj.set_sticky(is_at_end && is_at_bottom);
-
-                    let Some(model) = model else {
+                    if !obj.is_active_page() || imp.is_loading_messages.get() {
                         return;
-                    };
+                    }
 
-                    // Load newer messages when nearing the bottom of a history with a gap
-                    if !is_at_end && adj.value() + adj.page_size() * 2.0 >= adj.upper() {
+                    // Don't fight the centering with stickiness/loading updates while it's active
+                    if imp.scroll_to_active.get() {
+                        return;
+                    }
+
+                    let model = imp.model.borrow().clone();
+                    let is_at_end = model.as_ref().map(|m| m.is_at_end()).unwrap_or(true);
+                    let is_at_bottom = adj.value() + adj.page_size() + 5.0 >= adj.upper();
+
+                    if imp.is_auto_scrolling.get() {
+                        if is_at_bottom {
+                            imp.is_auto_scrolling.set(false);
+                            obj.set_sticky(is_at_end);
+                        }
+                    } else {
+                        obj.set_sticky(is_at_end && is_at_bottom);
+
+                        let Some(model) = model else {
+                            return;
+                        };
+
+                        // Load newer messages when nearing the bottom of a history with a gap
+                        if !is_at_end && adj.value() + adj.page_size() * 2.0 >= adj.upper() {
+                            imp.is_loading_messages.set(true);
+
+                            utils::spawn(clone!(
+                                #[weak]
+                                obj,
+                                #[weak]
+                                model,
+                                async move {
+                                    let result = model.load_newer_messages(10).await;
+                                    obj.imp().is_loading_messages.set(false);
+                                    if let Err(model::ChatHistoryError::Tdlib(e)) = result {
+                                        log::warn!("Couldn't load newer chat messages: {:?}", e);
+                                        obj.comments_load_error();
+                                    } else {
+                                        obj.update_comments_empty();
+                                    }
+                                }
+                            ));
+                            return;
+                        }
+
+                        if adj.value() >= adj.page_size() * 2.0
+                            && adj.upper() > adj.page_size() * 2.0
+                        {
+                            return;
+                        }
+
                         imp.is_loading_messages.set(true);
 
-                        utils::spawn(clone!(#[weak] obj, #[weak] model, async move {
-                            obj.imp().is_loading_messages.set(false);
-
-                            if let Err(model::ChatHistoryError::Tdlib(e)) =
-                                model.load_newer_messages(10).await
-                            {
-                                log::warn!("Couldn't load newer chat messages: {:?}", e);
+                        utils::spawn(clone!(
+                            #[weak]
+                            obj,
+                            #[weak]
+                            model,
+                            async move {
+                                let result = model.load_older_messages(2).await;
+                                obj.imp().is_loading_messages.set(false);
+                                if let Err(model::ChatHistoryError::Tdlib(e)) = result {
+                                    log::warn!("Couldn't load more chat messages: {:?}", e);
+                                    obj.comments_load_error();
+                                } else {
+                                    obj.update_comments_empty();
+                                }
                             }
-                        }));
+                        ));
                     }
+                }
+            ));
 
-                    if adj.value() >= adj.page_size() * 2.0 && adj.upper() > adj.page_size() * 2.0 {
+            adj.connect_upper_notify(clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    let imp = obj.imp();
+
+                    // Don't snap to bottom while scroll-to is running, or it'll undo the centering
+                    if !obj.is_active_page() || imp.scroll_to_active.get() {
                         return;
                     }
 
-                    imp.is_loading_messages.set(true);
-
-                    utils::spawn(clone!(#[weak] obj, #[weak] model, async move {
-                        obj.imp().is_loading_messages.set(false);
-
-                        if let Err(model::ChatHistoryError::Tdlib(e)) =
-                            model.load_older_messages(2).await
-                        {
-                            log::warn!("Couldn't load more chat messages: {:?}", e);
-                        }
-                    }));
+                    if obj.sticky() || imp.is_auto_scrolling.get() {
+                        obj.scroll_down();
+                    }
                 }
-            }));
-
-            adj.connect_upper_notify(clone!(#[weak] obj, move |_| {
-                let imp = obj.imp();
-
-                // Don't snap to bottom while scroll-to is running, or it'll undo the centering
-                if imp.scroll_to_active.get() {
-                    return;
-                }
-
-                if obj.sticky() || imp.is_auto_scrolling.get() {
-                    obj.scroll_down();
-                }
-            }));
+            ));
 
             // A manual scroll takes over from any ongoing centering operation.
             let scroll_controller =
@@ -289,14 +354,22 @@ mod imp {
             self.scrolled_window.add_controller(scroll_controller);
 
             let click_gesture = gtk::GestureClick::new();
-            click_gesture.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
-                if let Some(chat) = obj.chat() {
-                    let pinned_message_id = chat.pinned_message_id();
-                    if pinned_message_id > 0 {
-                        obj.activate_action("chat-history.scroll-to-message", Some(&pinned_message_id.to_variant())).unwrap();
+            click_gesture.connect_released(clone!(
+                #[weak]
+                obj,
+                move |_, _, _, _| {
+                    if let Some(chat) = obj.chat() {
+                        let pinned_message_id = chat.pinned_message_id();
+                        if pinned_message_id > 0 {
+                            obj.activate_action(
+                                "chat-history.scroll-to-message",
+                                Some(&pinned_message_id.to_variant()),
+                            )
+                            .unwrap();
+                        }
                     }
                 }
-            }));
+            ));
             self.pinned_msg_button.add_controller(click_gesture);
 
             self.unpin_message_button.connect_clicked(clone!(#[weak] obj, move |_| {
@@ -323,6 +396,9 @@ mod imp {
         }
 
         fn dispose(&self) {
+            if let Some(binding) = self.title_binding.take() {
+                binding.unwatch();
+            }
             if let Some(chat) = self.obj().chat() {
                 perform_chat_action(&chat, tdlib::functions::close_chat);
             }
@@ -330,6 +406,41 @@ mod imp {
     }
 
     impl WidgetImpl for ChatHistory {
+        fn map(&self) {
+            self.parent_map();
+            let obj = self.obj();
+            if obj.chat().is_none() {
+                if let Some(source) = obj.comments_source() {
+                    obj.load_comments(&source);
+                }
+            }
+            glib::idle_add_local_once(clone!(
+                #[weak]
+                obj,
+                move || {
+                    if let Some(position) = obj.imp().saved_scroll_position.take() {
+                        obj.imp()
+                            .list_view
+                            .vadjustment()
+                            .unwrap()
+                            .set_value(position);
+                    }
+                    obj.view_messages();
+                }
+            ));
+        }
+
+        fn unmap(&self) {
+            if self.obj().chat().is_some() {
+                self.saved_scroll_position
+                    .set(Some(self.list_view.vadjustment().unwrap().value()));
+                self.obj().set_sticky(false);
+            }
+            self.thread_generation
+                .set(self.thread_generation.get().wrapping_add(1));
+            self.parent_unmap();
+        }
+
         fn direction_changed(&self, previous_direction: gtk::TextDirection) {
             let obj = self.obj();
 
@@ -367,15 +478,183 @@ impl ChatHistory {
         glib::Object::new()
     }
 
+    pub(crate) fn scope(&self) -> model::ChatHistoryScope {
+        if let Some(thread) = self.imp().thread.borrow().clone() {
+            model::ChatHistoryScope::Thread(thread)
+        } else if let Some(id) = self.direct_messages_topic_id() {
+            model::ChatHistoryScope::DirectMessages(id)
+        } else {
+            model::ChatHistoryScope::Chat
+        }
+    }
+
+    fn is_active_page(&self) -> bool {
+        self.ancestor(ui::Content::static_type())
+            .and_downcast::<ui::Content>()
+            .and_then(|content| content.top_chat_history())
+            .as_ref()
+            == Some(self)
+    }
+
+    pub(crate) fn comments_source(&self) -> Option<model::Message> {
+        self.imp().thread_source.borrow().clone()
+    }
+
+    pub(crate) fn load_comments(&self, source: &model::Message) {
+        let imp = self.imp();
+        imp.thread_source.replace(Some(source.clone()));
+        imp.chat_action_bar.set_sensitive(false);
+        if let Some(binding) = imp.title_binding.take() {
+            binding.unwatch();
+        }
+        imp.window_title.set_title(&gettext("Comments"));
+        imp.window_title.set_subtitle(&source.chat_().title());
+        imp.thread_generation
+            .set(imp.thread_generation.get().wrapping_add(1));
+        let generation = imp.thread_generation.get();
+        imp.thread_error.set(false);
+        self.thread_status(&gettext("Loading comments…"), true, false);
+        imp.thread_source_label
+            .set_label(&strings::message_content(source));
+        imp.thread_source_bar.set_visible(true);
+        imp.unread_badge.set_visible(false);
+        let source = source.clone();
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let result = model::MessageThread::load(&source).await;
+                if obj.imp().thread_generation.get() != generation || !obj.is_active_page() {
+                    return;
+                }
+                match result {
+                    Ok(thread) => {
+                        let read_id = thread.last_read_message_id();
+                        if read_id < thread.last_message_id() {
+                            let anchor = if read_id == 0 { thread.id() } else { read_id };
+                            if let Ok(messages) = thread.history(anchor, -49, 50).await {
+                                if obj.imp().thread_generation.get() != generation
+                                    || !obj.is_active_page()
+                                {
+                                    return;
+                                }
+                                let scope = model::ChatHistoryScope::Thread(thread.clone());
+                                if let Some(id) = messages
+                                    .iter()
+                                    .filter(|message| {
+                                        message.id() > read_id && scope.contains(message)
+                                    })
+                                    .map(|message| message.id())
+                                    .min()
+                                {
+                                    obj.set_pending_scroll_to_message(id);
+                                }
+                            }
+                        }
+                        if obj.imp().thread_generation.get() != generation || !obj.is_active_page()
+                        {
+                            return;
+                        }
+                        let chat = thread.chat();
+                        obj.imp().thread.replace(Some(thread));
+                        obj.set_chat(Some(&chat));
+                        obj.imp().chat_action_bar.set_sensitive(true);
+                        obj.focus_entry();
+                    }
+                    Err(e) => {
+                        log::warn!("Couldn't open comments: {e:?}");
+                        obj.imp().thread_error.set(true);
+                        obj.thread_status(
+                            &gettext("Could not load comments. Please try again."),
+                            false,
+                            true,
+                        );
+                    }
+                }
+            }
+        ));
+    }
+
+    fn thread_status(&self, text: &str, loading: bool, retry: bool) {
+        let imp = self.imp();
+        imp.thread_status_label.set_label(text);
+        imp.thread_spinner.set_spinning(loading);
+        imp.thread_spinner.set_visible(loading);
+        imp.thread_retry.set_visible(retry);
+        imp.thread_status.set_visible(true);
+    }
+
+    fn update_comments_empty(&self) {
+        let imp = self.imp();
+        if imp.thread.borrow().is_none() {
+            return;
+        }
+        let empty = imp
+            .model
+            .borrow()
+            .as_ref()
+            .is_none_or(|model| model.n_items() == 0);
+        if !empty {
+            imp.thread_error.set(false);
+            imp.thread_status.set_visible(false);
+        } else if !imp.is_loading_messages.get() && !imp.thread_error.get() {
+            self.thread_status(
+                &gettext("No comments yet. Be the first to comment!"),
+                false,
+                false,
+            );
+        }
+    }
+
+    fn comments_load_error(&self) {
+        let has_comments = self
+            .imp()
+            .model
+            .borrow()
+            .as_ref()
+            .is_some_and(|model| model.n_items() > 0);
+        if has_comments {
+            self.update_comments_empty();
+        } else if self.imp().thread.borrow().is_some() {
+            self.imp().thread_error.set(true);
+            self.thread_status(
+                &gettext("Could not load comments. Please try again."),
+                false,
+                true,
+            );
+        }
+    }
+
+    fn retry_comments(&self) {
+        let model = self.imp().model.borrow().clone();
+        if let Some(model) = model {
+            if self.imp().is_loading_messages.get() {
+                return;
+            }
+            self.imp().thread_error.set(false);
+            model.reset_to_latest();
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    obj.load_initial_history(&model).await;
+                }
+            ));
+        } else if let Some(source) = self.comments_source() {
+            self.load_comments(&source);
+        }
+    }
+
     fn setup_expressions(&self) {
         let chat_expression = Self::this_expression("chat");
 
         // Chat title
-        expressions::chat_display_name(&chat_expression).bind(
+        let binding = expressions::chat_display_name(&chat_expression).bind(
             &*self.imp().window_title,
             "title",
             Some(self),
         );
+        self.imp().title_binding.replace(Some(binding));
     }
 
     fn open_info_dialog(&self) {
@@ -430,7 +709,10 @@ impl ChatHistory {
                 "This chat will be removed from the current folder. The chat itself won't be deleted.",
             )),
         );
-        dialog.add_responses(&[("cancel", &gettext("_Cancel")), ("delete", &gettext("_Delete"))]);
+        dialog.add_responses(&[
+            ("cancel", &gettext("_Cancel")),
+            ("delete", &gettext("_Delete")),
+        ]);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
         dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
@@ -533,9 +815,7 @@ impl ChatHistory {
         }
 
         self.imp().direct_messages_topic_id.set(topic_id);
-        self.imp()
-            .chat_action_bar
-            .set_direct_messages_topic_id(topic_id);
+        self.imp().chat_action_bar.set_scope(self.scope());
         self.update_direct_topic_details();
     }
 
@@ -585,6 +865,7 @@ impl ChatHistory {
         let imp = self.imp();
 
         self.cancel_centering();
+        imp.saved_scroll_position.set(None);
 
         if let Some(chat) = old_chat {
             chat.disconnect(imp.chat_handler.replace(None).unwrap());
@@ -616,10 +897,40 @@ impl ChatHistory {
                     .is_some(),
             );
 
-            let model = model::ChatHistoryModel::new(chat, self.direct_messages_topic_id());
+            let model = model::ChatHistoryModel::new(chat, self.scope());
+            model.connect_items_changed(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _, _, _| obj.update_comments_empty()
+            ));
 
             // Request sponsored message, if needed
-            let list_view_model: gio::ListModel = if matches!(chat.chat_type(), model::ChatType::Supergroup(supergroup) if supergroup.is_channel())
+            let list_view_model: gio::ListModel = if let Some(thread) = imp.thread.borrow().as_ref() {
+                let roots = gio::ListStore::new::<model::ChatHistoryItem>();
+                let mut album: Option<model::MediaGroup> = None;
+                for message in thread.roots() {
+                    if message.media_album_id() != 0 {
+                        if let Some(group) = album
+                            .as_ref()
+                            .filter(|group| group.album_id() == message.media_album_id())
+                        {
+                            group.push_message(message);
+                            continue;
+                        }
+                        let group = model::MediaGroup::new(message);
+                        roots.append(&model::ChatHistoryItem::for_media_group(group.clone()));
+                        album = Some(group);
+                    } else {
+                        roots.append(&model::ChatHistoryItem::for_message(message));
+                        album = None;
+                    }
+                }
+                let list = gio::ListStore::new::<gio::ListModel>();
+                list.append(&model);
+                // The list view is reversed: roots follow the comments in model order.
+                list.append(&roots);
+                gtk::FlattenListModel::new(Some(list)).upcast()
+            } else if matches!(chat.chat_type(), model::ChatType::Supergroup(supergroup) if supergroup.is_channel())
             {
                 let list = gio::ListStore::new::<gio::ListModel>();
 
@@ -636,27 +947,35 @@ impl ChatHistory {
                 model.clone().upcast()
             };
 
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] model, async move {
-                if let Some(target_message_id) = obj.imp().pending_scroll_message_id.take() {
-                    obj.scroll_to_message_inner(target_message_id).await;
-                    obj.view_messages();
-                } else {
-                    obj.load_initial_history(&model).await;
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                #[weak]
+                model,
+                async move {
+                    if let Some(target_message_id) = obj.imp().pending_scroll_message_id.take() {
+                        obj.scroll_to_message_inner(target_message_id).await;
+                        obj.update_comments_empty();
+                        obj.view_messages();
+                    } else {
+                        obj.load_initial_history(&model).await;
+                    }
                 }
-            }));
+            ));
 
-            let handler = chat.connect_new_message(clone!(#[weak(rename_to = obj)] self, move |_, msg| {
-                if obj
-                    .direct_messages_topic_id()
-                    .is_some_and(|topic_id| !msg.belongs_to_direct_messages_topic(topic_id))
-                {
-                    return;
+            let handler = chat.connect_new_message(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, msg| {
+                    if !obj.scope().contains(&msg) || !obj.is_active_page() {
+                        return;
+                    }
+                    if msg.is_outgoing() {
+                        obj.imp().background.animate();
+                        obj.scroll_down();
+                    }
                 }
-                if msg.is_outgoing() {
-                    obj.imp().background.animate();
-                    obj.scroll_down();
-                }
-            }));
+            ));
             imp.chat_handler.replace(Some(handler));
 
             let pinned_handler = chat.connect_pinned_message_id_notify(clone!(#[weak(rename_to = obj)] self, move |chat| {
@@ -677,12 +996,17 @@ impl ChatHistory {
         }
 
         imp.chat.set(chat);
-        imp.chat_action_bar
-            .set_direct_messages_topic_id(self.direct_messages_topic_id());
+        imp.chat_action_bar.set_scope(self.scope());
         imp.chat_action_bar
             .set_direct_messages_chat(self.is_direct_messages_chat());
         self.update_direct_topic_details();
         self.notify("chat");
+        if let Some(thread) = imp.thread.borrow().as_ref() {
+            imp.window_title.set_title(&gettext("Comments"));
+            imp.window_title
+                .set_subtitle(&thread.source().chat_().title());
+            imp.pinned_bar_revealer.set_reveal_child(false);
+        }
     }
 
     pub(crate) fn sticky(&self) -> bool {
@@ -754,13 +1078,24 @@ impl ChatHistory {
         let adj = imp.list_view.vadjustment().unwrap();
         adj.set_value(0.0);
 
+        if imp.thread.borrow().is_some() {
+            self.thread_status(&gettext("Loading comments…"), true, false);
+        }
+        let mut failed = false;
         while adj.value() == 0.0 {
-            match model.load_older_messages(2).await {
-                Ok(can_load_more) => if !can_load_more {
-                    break;
+            let result = model.load_older_messages(2).await;
+            if imp.model.borrow().as_ref() != Some(model) {
+                return;
+            }
+            match result {
+                Ok(can_load_more) => {
+                    if !can_load_more {
+                        break;
+                    }
                 }
                 Err(e) => {
                     log::warn!("Couldn't load initial history messages: {}", e);
+                    failed = true;
                     break;
                 }
             }
@@ -772,35 +1107,66 @@ impl ChatHistory {
         self.set_sticky(true);
         self.scroll_down();
 
+        if imp.thread.borrow().is_some() {
+            if failed {
+                self.comments_load_error();
+            } else {
+                imp.thread_error.set(false);
+                self.update_comments_empty();
+            }
+        }
         self.view_messages();
     }
 
     pub(crate) fn view_messages(&self) {
         let imp = self.imp();
 
+        if !self.is_active_page() || !self.is_mapped() {
+            return;
+        }
         if imp.viewed_message_ids_changed.get() {
             imp.viewed_message_ids_changed.set(false);
 
             let chat = self.chat().unwrap();
             let chat_id = chat.id();
             let client_id = chat.session_().client_().id();
-            let source = self
-                .direct_messages_topic_id()
-                .map(|_| tdlib::enums::MessageSource::DirectMessagesChatTopicHistory);
+            let scope = self.scope();
+            let source = match &scope {
+                model::ChatHistoryScope::Thread(_) => {
+                    Some(tdlib::enums::MessageSource::MessageThreadHistory)
+                }
+                model::ChatHistoryScope::DirectMessages(_) => {
+                    Some(tdlib::enums::MessageSource::DirectMessagesChatTopicHistory)
+                }
+                model::ChatHistoryScope::Chat => None,
+            };
             let viewed_message_ids =
                 Vec::from_iter(imp.viewed_message_ids.borrow().iter().copied());
 
-            utils::spawn(async move {
-                tdlib::functions::view_messages(
-                    chat_id,
-                    viewed_message_ids,
-                    source,
-                    true,
-                    client_id,
-                )
-                .await
-                .unwrap();
-            });
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    if !obj.is_active_page()
+                        || !obj.is_mapped()
+                        || obj.chat().as_ref() != Some(&chat)
+                        || obj.scope() != scope
+                    {
+                        return;
+                    }
+                    if let Err(e) = tdlib::functions::view_messages(
+                        chat_id,
+                        viewed_message_ids,
+                        source,
+                        true,
+                        client_id,
+                    )
+                    .await
+                    {
+                        log::warn!("Couldn't mark messages as read: {e:?}");
+                    }
+                }
+            ));
         }
     }
 
@@ -828,7 +1194,8 @@ impl ChatHistory {
         self.cancel_centering();
 
         imp.scroll_to_active.set(true);
-        imp.target_highlight_message_id.replace(Some(target_message_id));
+        imp.target_highlight_message_id
+            .replace(Some(target_message_id));
 
         // Turn off sticky/auto-scroll first, or upper-notify would undo the scroll-to
         imp.is_auto_scrolling.set(false);
@@ -841,7 +1208,7 @@ impl ChatHistory {
         }
 
         // Load history around the target instead of looping through everything in between
-        let was_loaded = model_contains_message(model.upcast_ref(), target_message_id);
+        let was_loaded = self.find_position_by_message_id(target_message_id).is_some();
         if !was_loaded {
             imp.is_loading_messages.set(true);
             let result = model.load_around_message(target_message_id).await;
@@ -853,10 +1220,13 @@ impl ChatHistory {
                     target_message_id,
                     e
                 );
+                self.comments_load_error();
                 imp.target_highlight_message_id.replace(None);
                 imp.scroll_to_active.set(false);
                 return;
             }
+            imp.thread_error.set(false);
+            self.update_comments_empty();
         }
 
         let Some(position) = self.find_position_by_message_id(target_message_id) else {
@@ -1121,6 +1491,9 @@ impl ChatHistory {
     }
 
     fn update_pinned_bar(&self, chat: &model::Chat) {
+        if self.imp().thread_source.borrow().is_some() {
+            return;
+        }
         let pinned_message_id = chat.pinned_message_id();
         if pinned_message_id > 0 {
             utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] chat, async move {
@@ -1161,15 +1534,6 @@ impl ChatHistory {
     }
 }
 
-fn model_contains_message(model: &gio::ListModel, message_id: i64) -> bool {
-    (0..model.n_items()).any(|i| {
-        model
-            .item(i)
-            .and_then(|obj| obj.downcast::<model::ChatHistoryItem>().ok())
-            .is_some_and(|item| item.contains_message(message_id))
-    })
-}
-
 fn find_row_in_widget(widget: &gtk::Widget, target_message_id: i64) -> Option<ui::ChatHistoryRow> {
     if let Ok(row) = widget.clone().downcast::<ui::ChatHistoryRow>() {
         if let Some(item) = row.item() {
@@ -1196,14 +1560,13 @@ where
     F: Fn(i64, i32) -> Fut + 'static,
     Fut: Future<Output = Result<(), tdlib::types::Error>>,
 {
-    utils::spawn(clone!(#[weak] chat, async move  {
-        op(
-            chat.id(),
-            chat.session_().client_().id(),
-        )
-        .await
-        .unwrap();
-    }));
+    utils::spawn(clone!(
+        #[weak]
+        chat,
+        async move {
+            op(chat.id(), chat.session_().client_().id()).await.unwrap();
+        }
+    ));
 }
 
 fn find_stack(widget: &gtk::Widget) -> Option<gtk::Stack> {

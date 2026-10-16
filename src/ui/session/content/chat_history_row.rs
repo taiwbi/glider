@@ -85,11 +85,15 @@ mod imp {
                 if let Some(item) = item.downcast_ref::<model::ChatHistoryItem>() {
                     match item.type_() {
                         model::ChatHistoryItemType::Message(message) => {
-                            op(&chat_history, message.id());
+                            if chat_history.scope().contains(message) {
+                                op(&chat_history, message.id());
+                            }
                         }
                         model::ChatHistoryItemType::MediaGroup(media_group) => {
                             for message in media_group.messages() {
-                                op(&chat_history, message.id());
+                                if chat_history.scope().contains(&message) {
+                                    op(&chat_history, message.id());
+                                }
                             }
                         }
                         model::ChatHistoryItemType::DayDivider(_) => {}

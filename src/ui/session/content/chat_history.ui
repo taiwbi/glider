@@ -39,6 +39,47 @@
               </object>
             </child>
             <child>
+              <object class="GtkBox" id="thread_source_bar">
+                <property name="visible">False</property>
+                <style><class name="pinned-bar"/></style>
+                <child>
+                  <object class="GtkBox" id="thread_source_button">
+                    <property name="hexpand">True</property>
+                    <property name="spacing">8</property>
+                    <property name="tooltip-text" translatable="yes">Show original message</property>
+                    <child>
+                      <object class="GtkImage">
+                        <property name="icon-name">view-pin-symbolic</property>
+                        <style><class name="dim-label"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="valign">center</property>
+                        <property name="hexpand">True</property>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Original Message</property>
+                            <property name="xalign">0</property>
+                            <style><class name="bold"/><class name="caption"/></style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="thread_source_label">
+                            <property name="xalign">0</property>
+                            <property name="ellipsize">end</property>
+                            <property name="single-line-mode">True</property>
+                            <style><class name="caption"/><class name="dim-label"/></style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
               <object class="PaplNowPlayingBar" id="now_playing_bar"/>
             </child>
             <child>
@@ -139,23 +180,29 @@
                 <child>
                   <object class="GtkOverlay">
                     <child type="overlay">
-                      <object class="GtkLabel">
+                      <object class="GtkBox" id="unread_badge">
                         <property name="halign">center</property>
                         <property name="valign">start</property>
-                        <property name="ellipsize">middle</property>
-                        <binding name="label">
-                          <lookup name="unread-count" type="Chat">
-                            <lookup name="chat">PaplChatHistory</lookup>
-                          </lookup>
-                        </binding>
-                        <binding name="visible">
-                          <lookup name="unread-count" type="Chat">
-                            <lookup name="chat">PaplChatHistory</lookup>
-                          </lookup>
-                        </binding>
-                        <style>
-                          <class name="unread-count"/>
-                        </style>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="halign">center</property>
+                            <property name="valign">start</property>
+                            <property name="ellipsize">middle</property>
+                            <binding name="label">
+                              <lookup name="unread-count" type="Chat">
+                                <lookup name="chat">PaplChatHistory</lookup>
+                              </lookup>
+                            </binding>
+                            <binding name="visible">
+                              <lookup name="unread-count" type="Chat">
+                                <lookup name="chat">PaplChatHistory</lookup>
+                              </lookup>
+                            </binding>
+                            <style>
+                              <class name="unread-count"/>
+                            </style>
+                          </object>
+                        </child>
                       </object>
                     </child>
                     <child>
@@ -178,6 +225,7 @@
                 </child>
               </object>
             </child>
+
             <child>
               <object class="PaplContentBackground" id="background">
                 <property name="vexpand">True</property>
@@ -225,6 +273,34 @@
             </child>
           </object>
         </property>
+        <child type="bottom">
+          <object class="GtkBox" id="thread_status">
+            <property name="visible">False</property>
+            <property name="orientation">vertical</property>
+            <property name="spacing">12</property>
+            <property name="halign">center</property>
+            <property name="valign">center</property>
+            <property name="margin-start">24</property>
+            <property name="margin-end">24</property>
+            <property name="margin-top">12</property>
+            <property name="margin-bottom">12</property>
+            <child><object class="GtkSpinner" id="thread_spinner"/></child>
+            <child>
+              <object class="GtkLabel" id="thread_status_label">
+                <property name="wrap">True</property>
+                <property name="justify">center</property>
+                <property name="max-width-chars">36</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="thread_retry">
+                <property name="label" translatable="yes">Try Again</property>
+                <property name="action-name">chat-history.retry-comments</property>
+                <property name="halign">center</property>
+              </object>
+            </child>
+          </object>
+        </child>
         <child type="bottom">
           <object class="AdwClamp">
             <property name="maximum-size">800</property>

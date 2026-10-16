@@ -3,6 +3,11 @@ using Adw 1;
 
 template $PaplMessageRow {
   focusable: false;
+
+  Box content_box {
+    orientation: vertical;
+    $PaplMessageComments comments {}
+  }
   
   GestureClick {
     button: 1;

@@ -2,60 +2,67 @@ using Gtk 4.0;
 using Adw 1;
 
 template $PaplMessageBubble {
-  Box box_ {
+  Box container {
     orientation: vertical;
 
-    Overlay overlay {
+    Box box_ {
+      orientation: vertical;
+      styles ["message-bubble-content"]
 
-      Box {
-        orientation: vertical;
+      Overlay overlay {
 
-        Label forward_label {
-          styles ["caption", "dim-label"]
-          ellipsize: end;
-          xalign: 0;
-          margin-bottom: 4;
-          visible: false;
+        Box {
+          orientation: vertical;
+
+          Label forward_label {
+            styles ["caption", "dim-label"]
+            ellipsize: end;
+            xalign: 0;
+            margin-bottom: 4;
+            visible: false;
+          }
+
+          Label sender_label {
+            styles ["caption-heading"]
+
+            ellipsize: end;
+            xalign: 0;
+            visible: false;
+          }
+
+          Adw.Bin message_reply_bin {}
+
+          Adw.Bin prefix_bin {}
         }
 
-        Label sender_label {
-          styles ["caption-heading"]
-
-          ellipsize: end;
-          xalign: 0;
-          visible: false;
+        [overlay]
+        $PaplMessageIndicators indicators {
+            halign: end;
+            valign: end;
         }
-
-        Adw.Bin message_reply_bin {}
-
-        Adw.Bin prefix_bin {}
       }
 
-      [overlay]
-      $PaplMessageIndicators indicators {
-          halign: end;
-          valign: end;
+      Adw.Bin suffix_bin {
+        overflow: hidden;
+      }
+
+      $PaplMessageLabel message_label {
+        visible: false;
+      }
+
+      $PaplMessageReactions reactions_bar {
+        visible: false;
+        margin-top: 4;
+        margin-bottom: 2;
+      }
+
+      Adw.Bin indicators_bin {
+        halign: end;
+        valign: end;
+        visible: false;
       }
     }
 
-    Adw.Bin suffix_bin {
-      overflow: hidden;
-    }
-
-    $PaplMessageLabel message_label {
-      visible: false;
-    }
-
-    $PaplMessageReactions reactions_bar {
-      visible: false;
-      margin-top: 4;
-      margin-bottom: 2;
-    }
-
-    Adw.Bin indicators_bin {
-      halign: end;
-      valign: end;
-      visible: false;
-    }
+    $PaplMessageComments comments {}
   }
 }

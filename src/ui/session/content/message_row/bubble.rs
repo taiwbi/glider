@@ -37,7 +37,9 @@ mod imp {
         pub(super) sender_binding: RefCell<Option<gtk::ExpressionWatch>>,
         pub(super) forward_binding: RefCell<Option<gtk::ExpressionWatch>>,
         #[template_child]
-        pub(super) box_: TemplateChild<gtk::Box>,
+        pub(super) container: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) comments: TemplateChild<ui::MessageComments>,
         #[template_child]
         pub(super) overlay: TemplateChild<gtk::Overlay>,
         #[template_child]
@@ -114,6 +116,17 @@ mod imp {
             self.parent_constructed();
 
             let obj = self.obj();
+            self.comments.connect_visible_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |comments| {
+                    if comments.is_visible() {
+                        obj.add_css_class("with-comments");
+                    } else {
+                        obj.remove_css_class("with-comments");
+                    }
+                }
+            ));
             let click = gtk::GestureClick::new();
             click.connect_released(glib::clone!(#[weak] obj, move |_, _, _, _| {
                 obj.open_sender_profile();
@@ -131,7 +144,7 @@ mod imp {
             // Limit the widget width
             if orientation == gtk::Orientation::Horizontal {
                 let (minimum, natural, minimum_baseline, natural_baseline) =
-                    self.box_.measure(orientation, for_size);
+                    self.container.measure(orientation, for_size);
 
                 (
                     minimum.min(MAX_WIDTH),
@@ -141,12 +154,12 @@ mod imp {
                 )
             } else {
                 let adjusted_for_size = for_size.min(MAX_WIDTH);
-                self.box_.measure(orientation, adjusted_for_size)
+                self.container.measure(orientation, adjusted_for_size)
             }
         }
 
         fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
-            self.box_.allocate(width, height, baseline, None);
+            self.container.allocate(width, height, baseline, None);
         }
 
         fn request_mode(&self) -> gtk::SizeRequestMode {
@@ -162,9 +175,14 @@ glib::wrapper! {
 }
 
 impl MessageBubble {
+    pub(crate) fn set_comments_item(&self, item: &glib::Object) {
+        self.imp().comments.set_item(item);
+    }
+
     pub(crate) fn update_from_message(&self, message: &model::Message, force_hide_sender: bool) {
         let imp = self.imp();
 
+        self.set_comments_item(message.upcast_ref());
         imp.indicators.set_message(message.upcast_ref());
         imp.reactions_bar.set_message(Some(message));
 
@@ -317,6 +335,7 @@ impl MessageBubble {
     ) {
         let imp = self.imp();
 
+        self.set_comments_item(sponsored_message.upcast_ref());
         imp.sender_user.replace(None);
         imp.sender_label.set_cursor_from_name(None);
 

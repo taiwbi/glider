@@ -38,6 +38,7 @@ pub(crate) use self::message_row::MessageBase;
 pub(crate) use self::message_row::MessageBaseExt;
 pub(crate) use self::message_row::MessageBaseImpl;
 pub(crate) use self::message_row::MessageBubble;
+pub(crate) use self::message_row::MessageComments;
 pub(crate) use self::message_row::MessageDocument;
 pub(crate) use self::message_row::MessageDocumentStatusIndicator;
 pub(crate) use self::message_row::MessageIndicators;
@@ -163,7 +164,9 @@ impl Content {
     }
 
     pub(crate) fn handle_paste_action(&self) {
-        self.imp().chat_history.handle_paste_action();
+        if let Some(history) = self.top_chat_history() {
+            history.handle_paste_action();
+        }
     }
 
     pub(crate) fn chat_history(&self) -> ChatHistory {
@@ -229,6 +232,21 @@ impl Content {
         // from links/replies can't hit the infallible ancestor helper unrooted.
         self.imp().nav_view.push(&page);
         chat_history.set_chat(Some(chat));
+    }
+
+    pub(crate) fn push_comments(&self, message: &model::Message) {
+        if self
+            .top_chat_history()
+            .and_then(|history| history.comments_source())
+            .as_ref()
+            == Some(message)
+        {
+            return;
+        }
+        let history = ChatHistory::new();
+        let page = Self::chat_page(&history, &gettextrs::gettext("Comments"));
+        self.imp().nav_view.push(&page);
+        history.load_comments(message);
     }
 
     pub(crate) fn push_direct_messages_chat(&self, chat: &model::Chat) {

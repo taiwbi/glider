@@ -20,6 +20,10 @@ mod imp {
         #[property(get, set, construct_only)]
         pub(super) is_channel: OnceCell<bool>,
         #[property(get)]
+        pub(super) join_to_send_messages: Cell<bool>,
+        #[property(get)]
+        pub(super) join_by_request: Cell<bool>,
+        #[property(get)]
         pub(super) username: RefCell<String>,
         #[property(get)]
         pub(super) member_count: Cell<i32>,
@@ -68,6 +72,9 @@ impl From<tdlib::types::Supergroup> for Supergroup {
                 .unwrap_or_default(),
         );
         imp.member_count.set(td_supergroup.member_count);
+        imp.join_to_send_messages
+            .set(td_supergroup.join_to_send_messages);
+        imp.join_by_request.set(td_supergroup.join_by_request);
         imp.status
             .replace(model::BoxedChatMemberStatus(td_supergroup.status));
 
@@ -108,6 +115,22 @@ impl Supergroup {
                 .unwrap_or_default(),
         );
         self.set_member_count(td_supergroup.member_count);
+        if self
+            .imp()
+            .join_to_send_messages
+            .replace(td_supergroup.join_to_send_messages)
+            != td_supergroup.join_to_send_messages
+        {
+            self.notify_join_to_send_messages();
+        }
+        if self
+            .imp()
+            .join_by_request
+            .replace(td_supergroup.join_by_request)
+            != td_supergroup.join_by_request
+        {
+            self.notify_join_by_request();
+        }
         self.set_status(model::BoxedChatMemberStatus(td_supergroup.status));
     }
 }

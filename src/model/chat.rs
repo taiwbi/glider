@@ -217,8 +217,8 @@ impl Chat {
     }
 
     pub(crate) fn handle_update(&self, update: tdlib::enums::Update) {
-        use tdlib::enums::Update::*;
         use std::option::Option;
+        use tdlib::enums::Update::*;
 
         let imp = self.imp();
 
@@ -249,18 +249,23 @@ impl Chat {
             }
             MessageIsPinned(update) => {
                 let client_id = self.session_().client_().id();
-                glib::spawn_future_local(glib::clone!(#[weak(rename_to = obj)] self, async move {
-                    let chat_id = obj.id();
-                    let pinned_msg_id = match tdlib::functions::get_chat_pinned_message(chat_id, client_id).await {
-                        Ok(message) => {
-                            match message {
-                                tdlib::enums::Message::Message(m) => m.id,
-                            }
-                        }
-                        Err(_) => 0,
-                    };
-                    obj.set_pinned_message_id(pinned_msg_id);
-                }));
+                glib::spawn_future_local(glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    async move {
+                        let chat_id = obj.id();
+                        let pinned_msg_id =
+                            match tdlib::functions::get_chat_pinned_message(chat_id, client_id)
+                                .await
+                            {
+                                Ok(message) => match message {
+                                    tdlib::enums::Message::Message(m) => m.id,
+                                },
+                                Err(_) => 0,
+                            };
+                        obj.set_pinned_message_id(pinned_msg_id);
+                    }
+                ));
             }
             ChatPhoto(update) => self.set_avatar(update.photo.map(Into::into)),
             ChatReadInbox(update) => self.set_unread_count(update.unread_count),
@@ -304,24 +309,15 @@ impl Chat {
                 }
             }
             MessageSendSucceeded(data) => {
-                let mut messages = imp.messages.borrow_mut();
-                let old_message = messages.remove(&data.old_message_id);
-
-                let message_id = data.message.id;
-                let message = model::Message::new(self, data.message);
-                messages.insert(message_id, message.clone());
-
-                drop(messages);
-                self.emit_by_name::<()>("deleted-message", &[&old_message]);
+                let old_message = imp.messages.borrow_mut().remove(&data.old_message_id);
+                let message = self.cache_message(data.message);
+                if let Some(old_message) = old_message {
+                    self.emit_by_name::<()>("deleted-message", &[&old_message]);
+                }
                 self.emit_by_name::<()>("new-message", &[&message]);
             }
             NewMessage(data) => {
-                let message_id = data.message.id;
-                let message = model::Message::new(self, data.message);
-                imp.messages
-                    .borrow_mut()
-                    .insert(message_id, message.clone());
-
+                let message = self.cache_message(data.message);
                 self.emit_by_name::<()>("new-message", &[&message]);
             }
             MessageMentionRead(update) => {
@@ -481,16 +477,24 @@ impl Chat {
         let client_id = self.session_().client_().id();
         let result = tdlib::functions::get_message(self.id(), id, client_id).await;
 
-        result.map(|r| {
-            let tdlib::enums::Message::Message(message) = r;
+        let tdlib::enums::Message::Message(message) = result?;
+        self.session_()
+            .resolve_message_senders(std::slice::from_ref(&message))
+            .await?;
+        Ok(self.cache_message(message))
+    }
 
-            self.imp()
-                .messages
-                .borrow_mut()
-                .entry(id)
-                .or_insert_with(|| model::Message::new(self, message))
-                .clone()
-        })
+    pub(crate) fn cache_message(&self, message: tdlib::types::Message) -> model::Message {
+        if let Some(existing) = self.message(message.id) {
+            existing.update_from_td(message);
+            return existing;
+        }
+        let message = model::Message::new(self, message);
+        self.imp()
+            .messages
+            .borrow_mut()
+            .insert(message.id(), message.clone());
+        message
     }
 
     pub(crate) async fn get_chat_history(
@@ -506,17 +510,12 @@ impl Chat {
 
         let tdlib::enums::Messages::Messages(data) = result?;
 
-        let mut messages = self.imp().messages.borrow_mut();
         let loaded_messages: Vec<model::Message> = data
             .messages
             .into_iter()
             .flatten()
-            .map(|m| model::Message::new(self, m))
+            .map(|message| self.cache_message(message))
             .collect();
-
-        for message in &loaded_messages {
-            messages.insert(message.id(), message.clone());
-        }
 
         Ok(loaded_messages)
     }
@@ -530,7 +529,12 @@ impl Chat {
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
         let client_id = self.session_().client_().id();
         let result = tdlib::functions::get_direct_messages_chat_topic_history(
-            self.id(), topic_id, from_id, offset, limit, client_id,
+            self.id(),
+            topic_id,
+            from_id,
+            offset,
+            limit,
+            client_id,
         )
         .await;
 
@@ -539,15 +543,8 @@ impl Chat {
             .messages
             .into_iter()
             .flatten()
-            .map(|message| model::Message::new(self, message))
+            .map(|message| self.cache_message(message))
             .collect::<Vec<_>>();
-
-        for message in &loaded_messages {
-            self.imp()
-                .messages
-                .borrow_mut()
-                .insert(message.id(), message.clone());
-        }
 
         Ok(loaded_messages)
     }

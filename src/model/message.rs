@@ -62,6 +62,10 @@ mod imp {
         pub(super) sender: OnceCell<MessageSender>,
         #[property(get, set, construct_only)]
         pub(super) is_outgoing: OnceCell<bool>,
+        #[property(get, set, construct_only)]
+        pub(super) is_channel_post: OnceCell<bool>,
+        #[property(get)]
+        pub(super) can_get_message_thread: Cell<bool>,
         #[property(get)]
         pub(super) can_be_forwarded: Cell<bool>,
         #[property(get)]
@@ -179,9 +183,15 @@ impl Message {
             .property("id", td_message.id)
             .property(
                 "sender",
-                model::MessageSender::new(&chat.session_(), &td_message.sender_id),
+                match &td_message.sender_id {
+                    tdlib::enums::MessageSender::Chat(sender) if sender.chat_id == chat.id() => {
+                        model::MessageSender::Chat(chat.clone())
+                    }
+                    sender => model::MessageSender::new(&chat.session_(), sender),
+                },
             )
             .property("is-outgoing", td_message.is_outgoing)
+            .property("is-channel-post", td_message.is_channel_post)
             .property(
                 "sending-state",
                 td_message
@@ -239,6 +249,13 @@ impl Message {
             == Some(topic_id)
     }
 
+    pub(crate) fn update_from_td(&self, message: tdlib::types::Message) {
+        self.set_content(model::BoxedMessageContent(message.content));
+        self.set_is_edited(message.edit_date > 0);
+        self.set_is_pinned(message.is_pinned);
+        self.interaction_info().update(message.interaction_info);
+    }
+
     pub(crate) fn handle_update(&self, update: tdlib::enums::Update) {
         use tdlib::enums::Update::*;
 
@@ -271,6 +288,14 @@ impl Message {
             tdlib::functions::get_message_properties(chat.id(), self.id(), client_id).await;
 
         if let Ok(tdlib::enums::MessageProperties::MessageProperties(properties)) = result {
+            if self
+                .imp()
+                .can_get_message_thread
+                .replace(properties.can_get_message_thread)
+                != properties.can_get_message_thread
+            {
+                self.notify_can_get_message_thread();
+            }
             self.set_can_be_forwarded(properties.can_be_forwarded);
             self.set_can_be_edited(properties.can_be_edited);
             self.set_can_be_deleted_only_for_self(properties.can_be_deleted_only_for_self);

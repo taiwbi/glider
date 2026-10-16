@@ -1,6 +1,7 @@
 mod audio;
 mod base;
 mod bubble;
+mod comments;
 mod document;
 mod indicators;
 mod label;
@@ -35,6 +36,7 @@ pub(crate) use self::base::MessageBase;
 pub(crate) use self::base::MessageBaseExt;
 pub(crate) use self::base::MessageBaseImpl;
 pub(crate) use self::bubble::MessageBubble;
+pub(crate) use self::comments::MessageComments;
 pub(crate) use self::document::MessageDocument;
 pub(crate) use self::document::StatusIndicator as MessageDocumentStatusIndicator;
 pub(crate) use self::indicators::MessageIndicators;
@@ -71,6 +73,10 @@ mod imp {
         /// A `model::Message` or `SponsoredMessage`
         pub(super) message: RefCell<Option<glib::Object>>,
         pub(super) content: RefCell<Option<gtk::Widget>>,
+        #[template_child]
+        pub(super) content_box: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) comments: TemplateChild<MessageComments>,
         pub(super) avatar: RefCell<Option<ui::Avatar>>,
         pub(super) message_handler: RefCell<Option<glib::SignalHandlerId>>,
         /// The message the pinned handler is connected to, which is the album's
@@ -155,13 +161,7 @@ mod imp {
                 }
             }
 
-            if let Some(avatar) = self.avatar.borrow().as_ref() {
-                avatar.unparent();
-            }
-
-            if let Some(content) = self.content.borrow().as_ref() {
-                content.unparent();
-            }
+            utils::unparent_children(&*self.obj());
         }
     }
 
@@ -644,8 +644,21 @@ impl Row {
             false
         };
 
+        self.imp().content_box.set_halign(if is_outgoing {
+            gtk::Align::End
+        } else {
+            gtk::Align::Start
+        });
+        self.imp().content_box.set_hexpand(true);
         let content_ref = self.imp().content.borrow();
         let content = content_ref.as_ref().unwrap();
+
+        // Stickers have no bubble to contain their footer.
+        if content.is::<ui::MessageSticker>() {
+            self.imp().comments.set_item(&message);
+        } else {
+            self.imp().comments.clear();
+        }
 
         if is_outgoing {
             content.set_halign(gtk::Align::End);
@@ -665,7 +678,7 @@ impl Row {
             }
             None => {
                 if let Some(old_content) = &*content_ref {
-                    old_content.unparent();
+                    self.imp().content_box.remove(old_content);
                 }
 
                 let content = B::new(message);
@@ -673,7 +686,7 @@ impl Row {
                 content.set_valign(gtk::Align::Start);
 
                 // Insert at the end
-                content.insert_before(self, gtk::Widget::NONE);
+                self.imp().content_box.prepend(&content);
 
                 *content_ref = Some(content.upcast());
             }
@@ -711,7 +724,12 @@ fn can_send_messages_in_chat(chat: &model::Chat) -> bool {
                 chat.permissions().0.can_send_basic_messages
                     && data.permissions.can_send_basic_messages
             }
-            Left => false,
+            Left => match chat.chat_type() {
+                model::ChatType::Supergroup(group) => {
+                    !group.join_to_send_messages() && chat.permissions().0.can_send_basic_messages
+                }
+                _ => false,
+            },
             Banned(_) => false,
         })
         .unwrap_or(true)

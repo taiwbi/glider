@@ -15,6 +15,8 @@ mod imp {
         #[property(get)]
         pub(super) reply_count: Cell<u32>,
         #[property(get)]
+        pub(super) reply_info: RefCell<Option<crate::model::BoxedMessageReplyInfo>>,
+        #[property(get)]
         pub(super) reactions_count: Cell<u32>,
         pub(super) reactions: RefCell<Vec<tdlib::types::MessageReaction>>,
     }
@@ -45,9 +47,14 @@ glib::wrapper! {
 impl From<Option<tdlib::types::MessageInteractionInfo>> for MessageInteractionInfo {
     fn from(interaction_info: Option<tdlib::types::MessageInteractionInfo>) -> Self {
         let obj: Self = glib::Object::new();
-        let (reply_count, reactions) = extract_info(interaction_info);
+        let (reply_info, reactions) = extract_info(interaction_info);
+        let reply_count = reply_info
+            .as_ref()
+            .map(|info| info.0.reply_count.max(0) as u32)
+            .unwrap_or(0);
         let reactions_count: u32 = reactions.iter().map(|r| r.total_count as u32).sum();
         obj.imp().reply_count.set(reply_count);
+        obj.imp().reply_info.replace(reply_info);
         obj.imp().reactions.replace(reactions);
         obj.imp().reactions_count.set(reactions_count);
         obj
@@ -56,7 +63,15 @@ impl From<Option<tdlib::types::MessageInteractionInfo>> for MessageInteractionIn
 
 impl MessageInteractionInfo {
     pub(crate) fn update(&self, interaction_info: Option<tdlib::types::MessageInteractionInfo>) {
-        let (reply_count, reactions) = extract_info(interaction_info);
+        let (reply_info, reactions) = extract_info(interaction_info);
+        let reply_count = reply_info
+            .as_ref()
+            .map(|info| info.0.reply_count.max(0) as u32)
+            .unwrap_or(0);
+        if *self.imp().reply_info.borrow() != reply_info {
+            self.imp().reply_info.replace(reply_info);
+            self.notify_reply_info();
+        }
         self.set_reply_count(reply_count);
         self.set_reactions(reactions);
     }
@@ -86,14 +101,19 @@ impl MessageInteractionInfo {
     }
 }
 
-fn extract_info(interaction_info: Option<tdlib::types::MessageInteractionInfo>) -> (u32, Vec<tdlib::types::MessageReaction>) {
-    if let Some(info) = interaction_info {
-        let reply_count = info.reply_info
-            .map(|reply_info| reply_info.reply_count)
-            .unwrap_or(0) as u32;
-        let reactions = info.reactions.map(|r| r.reactions).unwrap_or_default();
-        (reply_count, reactions)
-    } else {
-        (0, Vec::new())
+fn extract_info(
+    interaction_info: Option<tdlib::types::MessageInteractionInfo>,
+) -> (
+    Option<crate::model::BoxedMessageReplyInfo>,
+    Vec<tdlib::types::MessageReaction>,
+) {
+    match interaction_info {
+        Some(info) => (
+            info.reply_info.map(crate::model::BoxedMessageReplyInfo),
+            info.reactions
+                .map(|reactions| reactions.reactions)
+                .unwrap_or_default(),
+        ),
+        None => (None, Vec::new()),
     }
 }

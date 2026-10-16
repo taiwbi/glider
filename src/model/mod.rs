@@ -6,6 +6,7 @@ mod chat_action_list;
 mod chat_folder_list;
 mod chat_history_item;
 mod chat_history_model;
+mod chat_history_scope;
 mod chat_list;
 mod chat_list_item;
 mod client;
@@ -25,6 +26,7 @@ mod media_group;
 mod message;
 mod message_forward_info;
 mod message_interaction_info;
+mod message_thread;
 mod secret_chat;
 mod sponsored_message;
 mod supergroup;
@@ -60,6 +62,7 @@ pub(crate) use self::chat_history_item::ChatHistoryItem;
 pub(crate) use self::chat_history_item::ChatHistoryItemType;
 pub(crate) use self::chat_history_model::ChatHistoryError;
 pub(crate) use self::chat_history_model::ChatHistoryModel;
+pub(crate) use self::chat_history_scope::ChatHistoryScope;
 pub(crate) use self::chat_list::ChatList;
 pub(crate) use self::chat_list_item::ChatListItem;
 pub(crate) use self::client::Client;
@@ -84,6 +87,7 @@ pub(crate) use self::message::MessageSender;
 pub(crate) use self::message_forward_info::MessageForwardInfo;
 pub(crate) use self::message_forward_info::MessageForwardOrigin;
 pub(crate) use self::message_interaction_info::MessageInteractionInfo;
+pub(crate) use self::message_thread::MessageThread;
 pub(crate) use self::secret_chat::SecretChat;
 pub(crate) use self::secret_chat::SecretChatState;
 pub(crate) use self::sponsored_message::SponsoredMessage;
@@ -190,6 +194,10 @@ pub(crate) struct BoxedMessageReplyTo(pub(crate) MessageReplyTo);
 #[derive(Clone, Debug, PartialEq, glib::Boxed)]
 #[boxed_type(name = "BoxedMessageTopic", nullable)]
 pub(crate) struct BoxedMessageTopic(pub(crate) tdlib::enums::MessageTopic);
+
+#[derive(Clone, Debug, PartialEq, glib::Boxed)]
+#[boxed_type(name = "BoxedMessageReplyInfo", nullable)]
+pub(crate) struct BoxedMessageReplyInfo(pub(crate) tdlib::types::MessageReplyInfo);
 pub(crate) fn direct_messages_message_topic(topic_id: i64) -> tdlib::enums::MessageTopic {
     tdlib::enums::MessageTopic::DirectMessages(tdlib::types::MessageTopicDirectMessages {
         direct_messages_chat_topic_id: topic_id,

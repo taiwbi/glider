@@ -266,7 +266,7 @@ messagebubble.outgoing .rich-text-quote {
   background-color: alpha(@accent_bg_color, 0.18);
 }
 
-messagebubble > box {
+messagebubble .message-bubble-content {
   padding: 6px 9px;
 }
 
@@ -678,7 +678,7 @@ messagebubble.outgoing.video-note {
   border-radius: 9999px;
 }
 
-messagebubble.video-note > box {
+messagebubble.video-note .message-bubble-content {
   padding: 0;
 }
 
@@ -903,4 +903,18 @@ button.big-button {
 
 .media-viewer video {
   background: none;
+}
+
+.comments-button {
+  margin: 0;
+  padding: 8px 9px;
+  color: var(--accent-color);
+  border-top: 1px solid alpha(currentColor, 0.15);
+  border-radius: 0 0 15px 15px;
+}
+
+messagebubble.media.with-comments:not(.video-note) mediapicture,
+messagebubble.media.with-comments albummosaic {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }

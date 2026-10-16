@@ -27,9 +27,10 @@ mod imp {
     #[derive(Debug, Default)]
     pub(crate) struct ChatHistoryModel {
         pub(super) chat: glib::WeakRef<model::Chat>,
-        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
+        pub(super) scope: RefCell<model::ChatHistoryScope>,
         pub(super) is_loading: Cell<bool>,
         pub(super) is_at_end: Cell<bool>,
+        pub(super) is_at_start: Cell<bool>,
         pub(super) list: RefCell<VecDeque<model::ChatHistoryItem>>,
     }
 
@@ -85,25 +86,27 @@ glib::wrapper! {
 }
 
 impl ChatHistoryModel {
-    pub(crate) fn new(chat: &model::Chat, direct_messages_topic_id: Option<i64>) -> Self {
+    pub(crate) fn new(chat: &model::Chat, scope: model::ChatHistoryScope) -> Self {
         let obj: ChatHistoryModel = glib::Object::new();
 
         obj.imp().chat.set(Some(chat));
-        obj.imp()
-            .direct_messages_topic_id
-            .set(direct_messages_topic_id);
+        obj.imp().is_at_start.set(matches!(
+            &scope,
+            model::ChatHistoryScope::Thread(thread) if thread.is_empty()
+        ));
+        obj.imp().scope.replace(scope);
         obj.imp().is_at_end.set(true);
 
-        chat.connect_new_message(clone!(#[weak] obj, move |_, message| {
-            // avoid a gap: only append if we're not missing any messages already
-            if obj.is_at_end()
-                && obj
-                    .direct_messages_topic_id()
-                    .is_none_or(|topic_id| message.belongs_to_direct_messages_topic(topic_id))
-            {
-                obj.push_front(message);
+        chat.connect_new_message(clone!(
+            #[weak]
+            obj,
+            move |_, message| {
+                // Avoid appending over a gap in the loaded history.
+                if obj.is_at_end() && obj.contains(&message) {
+                    obj.push_front(message);
+                }
             }
-        }));
+        ));
         chat.connect_deleted_message(clone!(#[weak] obj, move |_, message| {
             obj.remove(message);
         }));
@@ -122,6 +125,10 @@ impl ChatHistoryModel {
     pub(crate) async fn load_older_messages(&self, limit: i32) -> Result<bool, ChatHistoryError> {
         let imp = self.imp();
 
+        if imp.is_at_start.get() {
+            return Ok(false);
+        }
+
         if imp.is_loading.get() {
             return Err(ChatHistoryError::AlreadyLoading);
         }
@@ -137,19 +144,21 @@ impl ChatHistoryModel {
 
         imp.is_loading.set(true);
 
-        let chat = self.chat();
-        let result = if let Some(topic_id) = self.direct_messages_topic_id() {
-            chat.get_direct_messages_topic_history(topic_id, oldest_message_id, 0, limit)
-                .await
-        } else {
-            chat.get_chat_history(oldest_message_id, 0, limit).await
-        };
+        let result = self.history(oldest_message_id, 0, limit).await;
 
         imp.is_loading.set(false);
 
-        let messages = result.map_err(ChatHistoryError::Tdlib)?;
+        let messages = result
+            .map_err(ChatHistoryError::Tdlib)?
+            .into_iter()
+            .filter(|message| {
+                self.contains(message)
+                    && (oldest_message_id == 0 || message.id() < oldest_message_id)
+            })
+            .collect::<Vec<_>>();
 
         if messages.is_empty() {
+            imp.is_at_start.set(true);
             return Ok(false);
         }
 
@@ -187,30 +196,12 @@ impl ChatHistoryModel {
         // Negative offset asks TDLib for newer messages; retry since it may return none.
         let mut newer = vec![];
         for _ in 0..3 {
-            let result = if let Some(topic_id) = self.direct_messages_topic_id() {
-                self.chat()
-                    .get_direct_messages_topic_history(
-                        topic_id,
-                        newest_message_id,
-                        -limit,
-                        limit + 1,
-                    )
-                    .await
-            } else {
-                self.chat()
-                    .get_chat_history(newest_message_id, -limit, limit + 1)
-                    .await
-            };
+            let result = self.history(newest_message_id, -limit, limit + 1).await;
             match result {
                 Ok(messages) => {
                     newer = messages
                         .into_iter()
-                        .filter(|m| {
-                            m.id() > newest_message_id
-                                && self.direct_messages_topic_id().is_none_or(|topic_id| {
-                                    m.belongs_to_direct_messages_topic(topic_id)
-                                })
-                        })
+                        .filter(|m| m.id() > newest_message_id && self.contains(m))
                         .collect::<Vec<_>>();
 
                     if !newer.is_empty() {
@@ -239,8 +230,8 @@ impl ChatHistoryModel {
         }
 
         let at_end = self
-            .last_message()
-            .map(|m| newest_loaded_id >= m.id())
+            .last_message_id()
+            .map(|id| newest_loaded_id >= id)
             .unwrap_or(false);
         imp.is_at_end.set(at_end);
 
@@ -271,12 +262,7 @@ impl ChatHistoryModel {
         // Retry until we get the target message along with some surrounding context.
         let mut messages = vec![];
         for _ in 0..4 {
-            let result = if let Some(topic_id) = self.direct_messages_topic_id() {
-                chat.get_direct_messages_topic_history(topic_id, message_id, -10, 16)
-                    .await
-            } else {
-                chat.get_chat_history(message_id, -10, 16).await
-            };
+            let result = self.history(message_id, -10, 16).await;
             match result {
                 Ok(msgs) => {
                     let has_target = msgs.iter().any(|m| m.id() == message_id);
@@ -305,9 +291,7 @@ impl ChatHistoryModel {
             }
         }
 
-        if let Some(topic_id) = self.direct_messages_topic_id() {
-            messages.retain(|message| message.belongs_to_direct_messages_topic(topic_id));
-        }
+        messages.retain(|message| self.contains(message));
 
         if messages.is_empty() {
             imp.is_loading.set(false);
@@ -322,8 +306,8 @@ impl ChatHistoryModel {
         self.append(messages);
 
         let at_end = self
-            .last_message()
-            .map(|m| newest_loaded_id >= m.id())
+            .last_message_id()
+            .map(|id| newest_loaded_id >= id)
             .unwrap_or(true);
         imp.is_at_end.set(at_end);
 
@@ -337,6 +321,7 @@ impl ChatHistoryModel {
     }
 
     fn clear(&self) {
+        self.imp().is_at_start.set(false);
         let removed = {
             let mut list = self.imp().list.borrow_mut();
             let removed = list.len();
@@ -462,6 +447,14 @@ impl ChatHistoryModel {
 
     fn push_front(&self, message: model::Message) {
         let imp = self.imp();
+        if imp
+            .list
+            .borrow()
+            .iter()
+            .any(|item| item.contains_message(message.id()))
+        {
+            return;
+        }
 
         // Messages of the same album melt into their existing media group.
         if message.media_album_id() != 0 {
@@ -485,6 +478,14 @@ impl ChatHistoryModel {
         // Album messages merge into their existing media group wherever it is,
         // otherwise they start a new one.
         for message in messages {
+            if imp
+                .list
+                .borrow()
+                .iter()
+                .any(|item| item.contains_message(message.id()))
+            {
+                continue;
+            }
             if message.media_album_id() != 0 {
                 if let Some(media_group) = self.media_group_for(message.media_album_id()) {
                     media_group.push_message(message);
@@ -545,7 +546,10 @@ impl ChatHistoryModel {
                 Err(_) => return,
             };
 
-            (index, list.get(index).and_then(|item| item.media_group().cloned()))
+            (
+                index,
+                list.get(index).and_then(|item| item.media_group().cloned()),
+            )
         };
 
         if let Some(media_group) = media_group {
@@ -565,17 +569,39 @@ impl ChatHistoryModel {
         self.imp().chat.upgrade().unwrap()
     }
 
-    pub(crate) fn direct_messages_topic_id(&self) -> Option<i64> {
-        self.imp().direct_messages_topic_id.get()
+    pub(crate) fn contains(&self, message: &model::Message) -> bool {
+        self.imp().scope.borrow().contains(message)
     }
 
-    fn last_message(&self) -> Option<model::Message> {
-        let chat = self.chat();
-        match self.direct_messages_topic_id() {
-            Some(id) => chat
-                .direct_messages_topic(id)
-                .and_then(|topic| topic.last_message()),
-            None => chat.last_message(),
+    async fn history(
+        &self,
+        from_id: i64,
+        offset: i32,
+        limit: i32,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        let scope = self.imp().scope.borrow().clone();
+        match scope {
+            model::ChatHistoryScope::Chat => {
+                self.chat().get_chat_history(from_id, offset, limit).await
+            }
+            model::ChatHistoryScope::DirectMessages(id) => {
+                self.chat()
+                    .get_direct_messages_topic_history(id, from_id, offset, limit)
+                    .await
+            }
+            model::ChatHistoryScope::Thread(thread) => thread.history(from_id, offset, limit).await,
+        }
+    }
+
+    fn last_message_id(&self) -> Option<i64> {
+        match &*self.imp().scope.borrow() {
+            model::ChatHistoryScope::Thread(thread) => Some(thread.last_message_id()),
+            model::ChatHistoryScope::DirectMessages(id) => self
+                .chat()
+                .direct_messages_topic(*id)
+                .and_then(|topic| topic.last_message())
+                .map(|message| message.id()),
+            model::ChatHistoryScope::Chat => self.chat().last_message().map(|message| message.id()),
         }
     }
 }

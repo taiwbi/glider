@@ -118,6 +118,7 @@ impl ui::MessageBaseExt for MessageMediaGroup {
         // oldest message, matching the order the messages were sent in.
         imp.message_bubble
             .update_from_message(&media_group.oldest_message(), false);
+        imp.message_bubble.set_comments_item(media_group.upcast_ref());
 
         let handler_id =
             media_group.connect_messages_changed(clone!(#[weak(rename_to = obj)] self, move |group| {

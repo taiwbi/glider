@@ -4,6 +4,7 @@ mod gif_page;
 mod sticker_page;
 
 use std::cell::Cell;
+use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use glib::clone;
@@ -27,8 +28,9 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/components/media_picker/media_picker.ui")]
     pub(crate) struct MediaPicker {
         pub(super) chat: glib::WeakRef<model::Chat>,
-        pub(super) direct_messages_topic_id: Cell<Option<i64>>,
+        pub(super) topic: RefCell<Option<tdlib::enums::MessageTopic>>,
         pub(super) reply_to_message_id: Cell<i64>,
+        pub(super) generation: Cell<u64>,
         #[template_child]
         pub(super) stack: TemplateChild<adw::ViewStack>,
         #[template_child]
@@ -145,8 +147,19 @@ impl MediaPicker {
         self.imp().reply_to_message_id.set(message_id);
     }
 
-    pub(crate) fn set_direct_messages_topic_id(&self, topic_id: Option<i64>) {
-        self.imp().direct_messages_topic_id.set(topic_id);
+    pub(crate) fn topic(&self) -> Option<tdlib::enums::MessageTopic> {
+        self.imp().topic.borrow().clone()
+    }
+
+    pub(crate) fn reply_to_message_id(&self) -> i64 {
+        self.imp().reply_to_message_id.get()
+    }
+
+    pub(crate) fn set_topic(&self, topic: Option<tdlib::enums::MessageTopic>) {
+        self.imp().topic.replace(topic);
+        self.imp()
+            .generation
+            .set(self.imp().generation.get().wrapping_add(1));
     }
 
     pub(crate) async fn send(&self, content: tdlib::enums::InputMessageContent) {
@@ -154,13 +167,13 @@ impl MediaPicker {
             return;
         };
         let client_id = chat.session_().client_().id();
+        let topic = self.imp().topic.borrow().clone();
+        let reply_id = self.imp().reply_to_message_id.get();
+        let generation = self.imp().generation.get();
 
         let result = tdlib::functions::send_message(
             chat.id(),
-            self.imp()
-                .direct_messages_topic_id
-                .get()
-                .map(model::direct_messages_message_topic),
+            topic.clone(),
             self.reply_to(),
             None,
             content,
@@ -168,7 +181,15 @@ impl MediaPicker {
         )
         .await;
         match result {
-            Ok(_) => self.message_sent(),
+            Ok(_) => {
+                if self.chat().as_ref() == Some(&chat)
+                    && *self.imp().topic.borrow() == topic
+                    && self.imp().reply_to_message_id.get() == reply_id
+                    && self.imp().generation.get() == generation
+                {
+                    self.message_sent();
+                }
+            }
             Err(e) => {
                 log::warn!("Error sending a media message: {e:?}");
                 utils::show_toast(self, e.message);
@@ -181,13 +202,13 @@ impl MediaPicker {
             return;
         };
         let client_id = chat.session_().client_().id();
+        let topic = self.imp().topic.borrow().clone();
+        let reply_id = self.imp().reply_to_message_id.get();
+        let generation = self.imp().generation.get();
 
         let result = tdlib::functions::send_inline_query_result_message(
             chat.id(),
-            self.imp()
-                .direct_messages_topic_id
-                .get()
-                .map(model::direct_messages_message_topic),
+            topic.clone(),
             self.reply_to(),
             None,
             query_id,
@@ -197,7 +218,15 @@ impl MediaPicker {
         )
         .await;
         match result {
-            Ok(_) => self.message_sent(),
+            Ok(_) => {
+                if self.chat().as_ref() == Some(&chat)
+                    && *self.imp().topic.borrow() == topic
+                    && self.imp().reply_to_message_id.get() == reply_id
+                    && self.imp().generation.get() == generation
+                {
+                    self.message_sent();
+                }
+            }
             Err(e) => {
                 log::warn!("Error sending an inline query result: {e:?}");
                 utils::show_toast(self, e.message);

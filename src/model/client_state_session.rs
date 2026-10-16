@@ -2,6 +2,7 @@ use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::time::Duration;
 
 use glib::clone;
 use glib::prelude::*;
@@ -22,6 +23,7 @@ mod imp {
     #[properties(wrapper_type = super::ClientStateSession)]
     pub(crate) struct ClientStateSession {
         pub(super) chats: RefCell<HashMap<i64, model::Chat>>,
+        pub(super) message_threads: RefCell<HashMap<(i64, i64), model::MessageThread>>,
         pub(super) users: RefCell<HashMap<i64, model::User>>,
         pub(super) basic_groups: RefCell<HashMap<i64, model::BasicGroup>>,
         pub(super) supergroups: RefCell<HashMap<i64, model::Supergroup>>,
@@ -74,24 +76,28 @@ mod imp {
 
             let obj = &*self.obj();
 
-            utils::spawn(clone!(#[weak] obj, async move {
-                if let Err(e) = tdlib::functions::set_option(
-                    "notification_group_count_max".to_string(),
-                    Some(tdlib::enums::OptionValue::Integer(tdlib::types::OptionValueInteger {
-                        value: 5,
-                    })),
-                    obj.client_().id(),
-                )
-                .await
-                {
-                    log::warn!(
-                        "Error setting the notification_group_count_max option: {:?}",
-                        e
-                    );
-                }
+            utils::spawn(clone!(
+                #[weak]
+                obj,
+                async move {
+                    if let Err(e) = tdlib::functions::set_option(
+                        "notification_group_count_max".to_string(),
+                        Some(tdlib::enums::OptionValue::Integer(
+                            tdlib::types::OptionValueInteger { value: 5 },
+                        )),
+                        obj.client_().id(),
+                    )
+                    .await
+                    {
+                        log::warn!(
+                            "Error setting the notification_group_count_max option: {:?}",
+                            e
+                        );
+                    }
 
-                obj.fetch_chats();
-            }));
+                    obj.fetch_chats();
+                }
+            ));
         }
     }
 
@@ -137,6 +143,52 @@ impl ClientStateSession {
         self.me().unwrap()
     }
 
+    pub(crate) async fn resolve_chat(&self, id: i64) -> Result<model::Chat, tdlib::types::Error> {
+        if let Some(chat) = self.try_chat(id) {
+            return Ok(chat);
+        }
+        tdlib::functions::get_chat(id, self.client_().id()).await?;
+        // Function responses can overtake NewChat on the main context.
+        for _ in 0..20 {
+            if let Some(chat) = self.try_chat(id) {
+                return Ok(chat);
+            }
+            glib::timeout_future(Duration::from_millis(25)).await;
+        }
+        Err(tdlib::types::Error {
+            code: 404,
+            message: "Chat is unavailable".into(),
+        })
+    }
+
+    pub(crate) async fn resolve_message_senders(
+        &self,
+        messages: &[tdlib::types::Message],
+    ) -> Result<(), tdlib::types::Error> {
+        for message in messages {
+            if let tdlib::enums::MessageSender::Chat(sender) = &message.sender_id {
+                self.resolve_chat(sender.chat_id).await?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn message_thread(&self, source: &model::Message) -> Option<model::MessageThread> {
+        self.imp()
+            .message_threads
+            .borrow()
+            .get(&(source.chat_().id(), source.id()))
+            .cloned()
+    }
+
+    pub(crate) fn cache_message_thread(&self, thread: &model::MessageThread) {
+        let source = thread.source();
+        self.imp()
+            .message_threads
+            .borrow_mut()
+            .insert((source.chat_().id(), source.id()), thread.clone());
+    }
+
     /// Returns the `model::Chat` of the specified id, if present.
     pub(crate) fn try_chat(&self, id: ChatId) -> Option<model::Chat> {
         self.imp().chats.borrow().get(&id).cloned()
@@ -153,13 +205,15 @@ impl ClientStateSession {
     }
 
     pub(crate) fn upsert_chat(&self, td_chat: tdlib::types::Chat) -> model::Chat {
-        let mut chats = self.imp().chats.borrow_mut();
-        if let Some(chat) = chats.get(&td_chat.id) {
-            return chat.clone();
+        if let Some(chat) = self.try_chat(td_chat.id) {
+            return chat;
         }
 
         let chat = model::Chat::new(self, td_chat);
-        chats.insert(chat.id(), chat.clone());
+        self.imp()
+            .chats
+            .borrow_mut()
+            .insert(chat.id(), chat.clone());
         chat
     }
 
