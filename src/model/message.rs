@@ -91,6 +91,8 @@ mod imp {
         #[property(get)]
         pub(super) content: RefCell<model::BoxedMessageContent>,
         #[property(get)]
+        pub(super) reply_markup: RefCell<Option<model::BoxedReplyMarkup>>,
+        #[property(get)]
         pub(super) is_edited: Cell<bool>,
         #[property(get, set, construct_only)]
         pub(super) can_be_pinned: OnceCell<bool>,
@@ -223,6 +225,8 @@ impl Message {
         imp.content
             .replace(model::BoxedMessageContent(td_message.content));
         imp.is_edited.set(td_message.edit_date > 0);
+        imp.reply_markup
+            .replace(td_message.reply_markup.map(model::BoxedReplyMarkup));
         imp.is_pinned.set(td_message.is_pinned);
 
         // TDLib no longer sends these along with the message itself; assume the message is
@@ -250,6 +254,7 @@ impl Message {
     }
 
     pub(crate) fn update_from_td(&self, message: tdlib::types::Message) {
+        self.set_reply_markup(message.reply_markup.map(model::BoxedReplyMarkup));
         self.set_content(model::BoxedMessageContent(message.content));
         self.set_is_edited(message.edit_date > 0);
         self.set_is_pinned(message.is_pinned);
@@ -264,7 +269,10 @@ impl Message {
                 let new_content = model::BoxedMessageContent(data.new_content);
                 self.set_content(new_content);
             }
-            MessageEdited(data) => self.set_is_edited(data.edit_date > 0),
+            MessageEdited(data) => {
+                self.set_is_edited(data.edit_date > 0);
+                self.set_reply_markup(data.reply_markup.map(model::BoxedReplyMarkup));
+            }
             MessageInteractionInfo(data) => self.interaction_info().update(data.interaction_info),
             _ => {}
         }
@@ -301,6 +309,14 @@ impl Message {
             self.set_can_be_deleted_only_for_self(properties.can_be_deleted_only_for_self);
             self.set_can_be_deleted_for_all_users(properties.can_be_deleted_for_all_users);
         }
+    }
+
+    fn set_reply_markup(&self, markup: Option<model::BoxedReplyMarkup>) {
+        if self.reply_markup() == markup {
+            return;
+        }
+        self.imp().reply_markup.replace(markup);
+        self.notify_reply_markup();
     }
 
     fn set_content(&self, content: model::BoxedMessageContent) {

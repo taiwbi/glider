@@ -1,6 +1,7 @@
 mod client_manager_view;
 mod client_view;
 mod components;
+pub(crate) mod links;
 mod login;
 mod media;
 mod session;
@@ -71,6 +72,7 @@ pub(crate) use self::session::MessageComments;
 pub(crate) use self::session::MessageDocument;
 pub(crate) use self::session::MessageDocumentStatusIndicator;
 pub(crate) use self::session::MessageIndicators;
+pub(crate) use self::session::InlineKeyboard;
 pub(crate) use self::session::MessageLabel;
 pub(crate) use self::session::MessageLocation;
 pub(crate) use self::session::MessagePhoto;
@@ -162,6 +164,7 @@ pub(crate) fn init() {
     MessageDocumentStatusIndicator::static_type();
     MessageEntry::static_type();
     MessageIndicators::static_type();
+    InlineKeyboard::static_type();
     MessageLabel::static_type();
     MessageLocation::static_type();
     MessagePhoto::static_type();

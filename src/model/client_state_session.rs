@@ -473,6 +473,7 @@ impl ClientStateSession {
             ChatTitle(ref data) => self.chat(data.chat_id).handle_update(update),
             ChatPhoto(ref data) => self.chat(data.chat_id).handle_update(update),
             ChatPermissions(ref data) => self.chat(data.chat_id).handle_update(update),
+            ChatReplyMarkup(ref data) => self.chat(data.chat_id).handle_update(update),
             ChatLastMessage(ref data) => {
                 let chat = self.chat(data.chat_id);
                 for position in &data.positions {

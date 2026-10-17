@@ -1,3 +1,5 @@
+mod bot_controls;
+
 use std::cell::Cell;
 use std::cell::OnceCell;
 use std::cell::RefCell;
@@ -56,6 +58,20 @@ mod imp {
         pub(super) basic_group_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) supergroup_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) bindings: RefCell<Vec<gtk::ExpressionWatch>>,
+        pub(super) user_signal_group: OnceCell<glib::SignalGroup>,
+        pub(super) keyboard_generation: Cell<u64>,
+        pub(super) keyboard_message: RefCell<Option<model::Message>>,
+        pub(super) keyboard_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) keyboard_visibility: RefCell<super::super::bot_keyboard::KeyboardVisibility>,
+        pub(super) keyboard_failed: Cell<bool>,
+        pub(super) starting_bot: Cell<bool>,
+        pub(super) start_sent: Cell<bool>,
+        #[template_child]
+        pub(super) keyboard_toggle: TemplateChild<gtk::ToggleButton>,
+        #[template_child]
+        pub(super) keyboard_revealer: TemplateChild<gtk::Revealer>,
+        #[template_child]
+        pub(super) keyboard_rows: TemplateChild<gtk::Box>,
         #[template_child]
         pub(super) top_bar_revealer: TemplateChild<gtk::Revealer>,
         #[template_child]
@@ -88,6 +104,17 @@ mod imp {
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
+
+            klass.install_action("chat-action-bar.toggle-keyboard", None, |widget, _, _| {
+                widget.toggle_keyboard();
+            });
+            klass.install_action_async(
+                "chat-action-bar.start-bot",
+                None,
+                |widget, _, _| async move {
+                    widget.start_bot().await;
+                },
+            );
 
             klass.install_action(
                 "chat-action-bar.cancel-action",
@@ -266,8 +293,10 @@ mod imp {
         }
 
         fn dispose(&self) {
+            self.obj().clear_bot_keyboard();
             self.top_bar_revealer.unparent();
             self.action_bar_stack.unparent();
+            self.keyboard_revealer.unparent();
             if let Some(media_picker) = self.media_picker.take() {
                 media_picker.unparent();
             }
@@ -357,8 +386,7 @@ impl ChatActionBar {
         } else {
             false
         };
-        let can_compose = !matches!(self.scope(), model::ChatHistoryScope::Thread(_))
-            || imp.action_bar_stack.visible_child_name().as_deref() == Some("entry");
+        let can_compose = imp.action_bar_stack.visible_child_name().as_deref() == Some("entry");
         self.action_set_enabled("chat-action-bar.select-file", can_compose);
         self.action_set_enabled(
             "chat-action-bar.send-message",
@@ -367,6 +395,7 @@ impl ChatActionBar {
                 && can_compose
                 && (has_text || editing_caption),
         );
+        self.update_bot_controls();
     }
 
     pub(crate) fn new() -> Self {
@@ -399,12 +428,48 @@ impl ChatActionBar {
         );
         imp.chat_signal_group.set(chat_signal_group).unwrap();
 
+        imp.chat_signal_group.get().unwrap().connect_notify_local(
+            Some("last-message"),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    if obj.chat().is_some_and(|chat| chat.last_message().is_some()) {
+                        obj.imp().start_sent.set(false);
+                    }
+                    obj.update_stack_page();
+                }
+            ),
+        );
+        imp.chat_signal_group.get().unwrap().connect_notify_local(
+            Some("reply-markup-message-id"),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| obj.load_bot_keyboard()
+            ),
+        );
+        let user_signal_group = glib::SignalGroup::new::<model::User>();
+        user_signal_group.connect_notify_local(
+            Some("user-type"),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| obj.update_stack_page()
+            ),
+        );
+        imp.user_signal_group.set(user_signal_group).unwrap();
+
         let basic_group_signal_group = glib::SignalGroup::new::<model::BasicGroup>();
         basic_group_signal_group.connect_notify_local(
             Some("status"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_stack_page();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_stack_page();
+                }
+            ),
         );
         imp.basic_group_signal_group
             .set(basic_group_signal_group)
@@ -589,14 +654,21 @@ impl ChatActionBar {
     }
 
     fn show_media_picker(&self, parent: &impl IsA<gtk::Widget>) {
+        if self.imp().action_bar_stack.visible_child_name().as_deref() != Some("entry") {
+            return;
+        }
         let imp = self.imp();
         let mut media_picker = imp.media_picker.borrow_mut();
         if media_picker.is_none() {
             let picker = ui::MediaPicker::new();
             picker.set_parent(parent);
-            picker.connect_emoji_picked(clone!(#[weak(rename_to = obj)] self, move |_, emoji| {
-                obj.imp().message_entry.insert_at_cursor(emoji);
-            }));
+            picker.connect_emoji_picked(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, emoji| {
+                    obj.imp().message_entry.insert_at_cursor(emoji);
+                }
+            ));
             picker.connect_message_sent(clone!(
                 #[weak(rename_to = obj)]
                 self,
@@ -984,6 +1056,7 @@ impl ChatActionBar {
     }
 
     pub(crate) fn set_scope(&self, scope: model::ChatHistoryScope) {
+        let changed = self.scope() != scope;
         let comments = matches!(&scope, model::ChatHistoryScope::Thread(_));
         self.imp().scope.replace(scope);
         self.imp()
@@ -993,6 +1066,11 @@ impl ChatActionBar {
             } else {
                 gettext("Message")
             }));
+        if changed {
+            self.clear_bot_keyboard();
+            self.load_bot_keyboard();
+            self.update_stack_page();
+        }
     }
 
     pub(crate) fn save_draft(&self) {
@@ -1030,6 +1108,9 @@ impl ChatActionBar {
             .set(imp.edit_generation.get().wrapping_add(1));
         imp.message_entry.set_sensitive(true);
         imp.chat.set(chat);
+        self.clear_bot_keyboard();
+        *imp.keyboard_visibility.borrow_mut() = Default::default();
+        imp.start_sent.set(false);
         let mut bindings = imp.bindings.borrow_mut();
         while let Some(binding) = bindings.pop() {
             binding.unwatch();
@@ -1058,6 +1139,7 @@ impl ChatActionBar {
 
         self.update_stack_page();
         self.update_signal_groups();
+        self.load_bot_keyboard();
 
         self.notify("chat");
         self.update_send_enabled();
@@ -1118,6 +1200,7 @@ impl ChatActionBar {
 
             if imp.is_direct_messages_chat.get() {
                 imp.action_bar_stack.set_visible_child_name("entry");
+                self.update_send_enabled();
                 return;
             }
 
@@ -1130,6 +1213,13 @@ impl ChatActionBar {
                         imp.action_bar_stack.set_visible_child_name("entry");
                     } else if is_blocked {
                         imp.action_bar_stack.set_visible_child_name("unblock");
+                    } else if super::bot_keyboard::needs_start(
+                        matches!(user.user_type().0, tdlib::enums::UserType::Bot(_)),
+                        chat.last_message().is_none() && !imp.start_sent.get(),
+                        is_blocked,
+                        matches!(self.scope(), model::ChatHistoryScope::Chat),
+                    ) {
+                        imp.action_bar_stack.set_visible_child_name("start");
                     } else {
                         imp.action_bar_stack.set_visible_child_name("entry");
                     }
@@ -1189,7 +1279,12 @@ impl ChatActionBar {
                     }
                 },
             }
+        } else {
+            self.imp()
+                .action_bar_stack
+                .set_visible_child_name("restricted");
         }
+        self.update_send_enabled();
     }
 
     fn update_signal_groups(&self) {
@@ -1200,6 +1295,12 @@ impl ChatActionBar {
             .get()
             .unwrap()
             .set_target(chat.as_ref());
+
+        let user = chat.as_ref().and_then(|chat| chat.chat_type().user());
+        imp.user_signal_group
+            .get()
+            .unwrap()
+            .set_target(user.as_ref());
 
         let basic_group = chat
             .as_ref()

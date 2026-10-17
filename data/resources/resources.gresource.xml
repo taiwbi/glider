@@ -9,6 +9,7 @@
     <file preprocess="xml-stripblanks">icons/scalable/actions/ghost-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/move-archived-chats-to-chat-list-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/media-skip-backward-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/input-keyboard-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/media-skip-forward-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/all-chats-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/application-exit-symbolic.svg</file>

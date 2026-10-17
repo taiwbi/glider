@@ -4,6 +4,7 @@ mod bubble;
 mod comments;
 mod document;
 mod indicators;
+mod inline_keyboard;
 mod label;
 mod location;
 mod media_group;
@@ -40,6 +41,7 @@ pub(crate) use self::comments::MessageComments;
 pub(crate) use self::document::MessageDocument;
 pub(crate) use self::document::StatusIndicator as MessageDocumentStatusIndicator;
 pub(crate) use self::indicators::MessageIndicators;
+pub(crate) use self::inline_keyboard::InlineKeyboard;
 pub(crate) use self::label::MessageLabel;
 pub(crate) use self::location::MessageLocation;
 pub(crate) use self::media_group::AlbumCell;
@@ -77,6 +79,8 @@ mod imp {
         pub(super) content_box: TemplateChild<gtk::Box>,
         #[template_child]
         pub(super) comments: TemplateChild<MessageComments>,
+        #[template_child]
+        pub(super) inline_keyboard: TemplateChild<InlineKeyboard>,
         pub(super) avatar: RefCell<Option<ui::Avatar>>,
         pub(super) message_handler: RefCell<Option<glib::SignalHandlerId>>,
         /// The message the pinned handler is connected to, which is the album's
@@ -497,6 +501,7 @@ impl Row {
         }
 
         self.update_content(message.clone());
+        imp.inline_keyboard.set_item(&message);
 
         imp.message.replace(Some(message));
 

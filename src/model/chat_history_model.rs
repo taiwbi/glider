@@ -394,7 +394,7 @@ impl ChatHistoryModel {
 
                     match item_after_removed.map(|item| item.type_()) {
                         None | Some(model::ChatHistoryItemType::DayDivider(_)) => {
-                            list.remove(position + removed);
+                            list.remove(position);
 
                             removed += 1;
                         }
@@ -611,5 +611,94 @@ fn new_item(message: model::Message) -> model::ChatHistoryItem {
         model::ChatHistoryItem::for_media_group(model::MediaGroup::new(message))
     } else {
         model::ChatHistoryItem::for_message(message)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+
+    fn message(id: i64, date: i32) -> model::Message {
+        let user: model::User = glib::Object::new();
+        glib::Object::builder()
+            .property("id", id)
+            .property("date", date)
+            .property("sender", model::MessageSender::User(user))
+            .property(
+                "interaction-info",
+                model::MessageInteractionInfo::from(None),
+            )
+            .build()
+    }
+
+    fn observe_changes(model: &ChatHistoryModel) -> Rc<RefCell<Vec<(u32, u32, u32)>>> {
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let previous_count = Cell::new(model.n_items());
+        model.connect_items_changed(clone!(
+            #[strong]
+            changes,
+            move |model, position, removed, added| {
+                let count = previous_count.get();
+                assert!(position <= count);
+                assert!(removed <= count - position);
+                assert_eq!(model.n_items(), count - removed + added);
+                for index in 0..model.n_items() {
+                    assert!(model.item(index).is_some());
+                }
+                previous_count.set(model.n_items());
+                changes.borrow_mut().push((position, removed, added));
+            }
+        ));
+        changes
+    }
+
+    #[test]
+    fn confirming_first_message_removes_its_divider_before_reinsertion() {
+        let model: ChatHistoryModel = glib::Object::new();
+        let changes = observe_changes(&model);
+        let pending = message(1, 1_700_000_000);
+        model.push_front(pending.clone());
+        assert_eq!(model.n_items(), 2);
+
+        model.remove(pending);
+        assert_eq!(model.n_items(), 0);
+
+        let confirmed = message(2, 1_700_000_000);
+        model.push_front(confirmed.clone());
+        assert_eq!(model.n_items(), 2);
+        assert_eq!(model.imp().list.borrow()[0].message(), Some(&confirmed));
+        assert_eq!(*changes.borrow(), vec![(0, 0, 2), (0, 2, 0), (0, 0, 2)]);
+    }
+
+    #[test]
+    fn removing_only_message_of_newest_day_preserves_older_messages() {
+        let model: ChatHistoryModel = glib::Object::new();
+        let changes = observe_changes(&model);
+        let older = message(1, 1_700_000_000);
+        let newer = message(2, 1_700_086_400);
+        model.push_front(older.clone());
+        model.push_front(newer.clone());
+
+        model.remove(newer);
+        assert_eq!(model.n_items(), 2);
+        assert_eq!(model.imp().list.borrow()[0].message(), Some(&older));
+        assert_eq!(changes.borrow().last(), Some(&(0, 2, 0)));
+    }
+
+    #[test]
+    fn removing_only_message_of_oldest_day_removes_trailing_divider() {
+        let model: ChatHistoryModel = glib::Object::new();
+        let changes = observe_changes(&model);
+        let older = message(1, 1_700_000_000);
+        let newer = message(2, 1_700_086_400);
+        model.push_front(older.clone());
+        model.push_front(newer.clone());
+
+        model.remove(older);
+        assert_eq!(model.n_items(), 2);
+        assert_eq!(model.imp().list.borrow()[0].message(), Some(&newer));
+        assert_eq!(changes.borrow().last(), Some(&(2, 2, 0)));
     }
 }

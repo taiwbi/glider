@@ -54,6 +54,8 @@ template $PaplChatActionBar  {
   }
 
   Stack action_bar_stack {
+    vhomogeneous: false;
+
     StackPage {
         name: "entry";
         child: Box {
@@ -73,6 +75,15 @@ template $PaplChatActionBar  {
             chat: bind template.chat;
           }
 
+          ToggleButton keyboard_toggle {
+            styles ["circular"]
+            visible: false;
+            valign: end;
+            icon-name: "input-keyboard-symbolic";
+            tooltip-text: _("Toggle Bot Keyboard");
+            action-name: "chat-action-bar.toggle-keyboard";
+          }
+
           Button send_message_button {
             styles ["circular", "suggested-action"]
 
@@ -81,6 +92,19 @@ template $PaplChatActionBar  {
             icon-name: "go-up-symbolic";
           }
         };
+    }
+    StackPage {
+      name: "start";
+      child: Box {
+        styles ["toolbar"]
+
+        Button start_button {
+          hexpand: true;
+          label: _("Start");
+          action-name: "chat-action-bar.start-bot";
+          styles ["suggested-action", "pill"]
+        }
+      };
     }
     StackPage {
       name: "restricted";
@@ -137,5 +161,26 @@ template $PaplChatActionBar  {
         };
       };
     }
+  }
+
+  Revealer keyboard_revealer {
+    transition-type: slide_down;
+    transition-duration: 200;
+
+    child: ScrolledWindow {
+      hscrollbar-policy: never;
+      vscrollbar-policy: automatic;
+      propagate-natural-height: true;
+      max-content-height: 240;
+
+      child: Box keyboard_rows {
+        orientation: vertical;
+        spacing: 4;
+        margin-start: 6;
+        margin-end: 6;
+        margin-bottom: 6;
+        styles ["bot-keyboard"]
+      };
+    };
   }
 }

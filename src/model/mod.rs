@@ -188,6 +188,10 @@ impl Default for BoxedMessageContent {
 }
 
 #[derive(Clone, Debug, PartialEq, glib::Boxed)]
+#[boxed_type(name = "BoxedReplyMarkup", nullable)]
+pub(crate) struct BoxedReplyMarkup(pub(crate) tdlib::enums::ReplyMarkup);
+
+#[derive(Clone, Debug, PartialEq, glib::Boxed)]
 #[boxed_type(name = "BoxedMessageReplyTo", nullable)]
 pub(crate) struct BoxedMessageReplyTo(pub(crate) MessageReplyTo);
 

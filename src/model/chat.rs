@@ -114,6 +114,8 @@ mod imp {
         pub(super) permissions: RefCell<model::BoxedChatPermissions>,
         #[property(get)]
         pub(super) pinned_message_id: Cell<MessageId>,
+        #[property(get)]
+        pub(super) reply_markup_message_id: Cell<MessageId>,
     }
 
     #[glib::object_subclass]
@@ -198,6 +200,8 @@ impl Chat {
             ));
         imp.permissions
             .replace(model::BoxedChatPermissions(td_chat.permissions));
+        imp.reply_markup_message_id
+            .set(td_chat.reply_markup_message_id);
         imp.direct_messages_topics
             .set(gio::ListStore::new::<model::DirectMessagesChatTopic>())
             .unwrap();
@@ -273,6 +277,15 @@ impl Chat {
                 self.set_last_read_outbox_message_id(update.last_read_outbox_message_id);
             }
             ChatTitle(update) => self.set_title(update.title),
+            ChatReplyMarkup(update) => {
+                if imp
+                    .reply_markup_message_id
+                    .replace(update.reply_markup_message_id)
+                    != update.reply_markup_message_id
+                {
+                    self.notify_reply_markup_message_id();
+                }
+            }
             ChatUnreadMentionCount(update) => {
                 self.set_unread_mention_count(update.unread_mention_count)
             }

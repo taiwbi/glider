@@ -53,6 +53,7 @@
     <file compressed="true" preprocess="xml-stripblanks">session/content/message_row/document/mod.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/content/message_row/document/status_indicator.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/content/message_row/indicators.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">session/content/message_row/inline_keyboard.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/content/message_row/label.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/content/message_row/location.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/content/message_row/media_group/mod.ui</file>
