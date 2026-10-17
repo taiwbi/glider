@@ -8,6 +8,7 @@ mod ui;
 #[allow(clippy::all)]
 mod config;
 mod expressions;
+mod fonts;
 mod i18n;
 mod model;
 mod strings;
@@ -42,6 +43,7 @@ fn main() -> glib::ExitCode {
             // ... and exit application.
             std::ops::ControlFlow::Break(glib::ExitCode::from(0))
         } else {
+            fonts::init().expect("Failed to initialize bundled fonts");
             adw::init().expect("Failed to init GTK/libadwaita");
             gst::init().expect("Failed to init GStreamer");
             ui::init();
