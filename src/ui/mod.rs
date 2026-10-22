@@ -90,6 +90,8 @@ pub(crate) use self::session::MessageVenue;
 pub(crate) use self::session::MessageVideo;
 pub(crate) use self::session::MessageVoiceNote;
 pub(crate) use self::session::PreferencesWindow;
+pub(crate) use self::session::ProfilePreferencesPage;
+pub(crate) use self::session::ProfilePhotoViewer;
 pub(crate) use self::session::Row as SessionRow;
 pub(crate) use self::session::SendMediaWindow;
 pub(crate) use self::session::Session;
@@ -184,6 +186,8 @@ pub(crate) fn init() {
     MessageVideo::static_type();
     MessageVoiceNote::static_type();
     PhoneNumberInput::static_type();
+    ProfilePreferencesPage::static_type();
+    ProfilePhotoViewer::static_type();
     PreferencesWindow::static_type();
     SendMediaWindow::static_type();
     Session::static_type();

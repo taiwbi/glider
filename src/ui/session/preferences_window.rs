@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::cell::OnceCell;
 use std::sync::OnceLock;
 
@@ -22,6 +23,12 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/preferences_window.ui")]
     pub(crate) struct PreferencesWindow {
         pub(super) session: OnceCell<ui::Session>,
+        pub(super) allow_close: Cell<bool>,
+        pub(super) confirming_close: Cell<bool>,
+        #[template_child]
+        pub(super) photo_viewer: TemplateChild<ui::ProfilePhotoViewer>,
+        #[template_child]
+        pub(super) profile_page: TemplateChild<ui::ProfilePreferencesPage>,
         #[template_child]
         pub(super) split_view: TemplateChild<adw::NavigationSplitView>,
         #[template_child]
@@ -66,7 +73,9 @@ mod imp {
             klass.bind_template();
 
             klass.install_action("preferences.close", None, |widget, _, _| {
-                if !widget.imp().navigation_view.pop() {
+                if widget.imp().photo_viewer.is_visible() {
+                    widget.imp().photo_viewer.close();
+                } else if !widget.imp().navigation_view.pop() {
                     widget.close();
                 }
             });
@@ -133,6 +142,8 @@ mod imp {
                 self.follow_system_colors_switch.set_sensitive(false);
             }
 
+            self.profile_page
+                .set_session(obj.session().model().unwrap());
             obj.setup_bindings();
             obj.setup_automatic_downloads();
 
@@ -147,7 +158,50 @@ mod imp {
     }
 
     impl WidgetImpl for PreferencesWindow {}
-    impl WindowImpl for PreferencesWindow {}
+    impl WindowImpl for PreferencesWindow {
+        fn close_request(&self) -> glib::Propagation {
+            if !self.allow_close.get() && self.profile_page.has_changes() {
+                let obj = self.obj();
+                if self.profile_page.is_busy() {
+                    utils::show_toast(
+                        &*self.profile_page,
+                        gettext("Wait for the current change to finish saving."),
+                    );
+                } else if !self.confirming_close.replace(true) {
+                    utils::spawn(clone!(
+                        #[weak]
+                        obj,
+                        async move {
+                            let dialog = adw::MessageDialog::new(
+                                Some(&obj),
+                                Some(&gettext("Discard Profile Changes?")),
+                                Some(&gettext("Your unsaved profile changes will be lost.")),
+                            );
+                            dialog.add_responses(&[
+                                ("keep", &gettext("_Keep Editing")),
+                                ("discard", &gettext("_Discard")),
+                            ]);
+                            dialog.set_close_response("keep");
+                            dialog.set_default_response(Some("keep"));
+                            dialog.set_response_appearance(
+                                "discard",
+                                adw::ResponseAppearance::Destructive,
+                            );
+                            let response = dialog.choose_future().await;
+                            obj.imp().confirming_close.set(false);
+                            if response == "discard" {
+                                obj.imp().allow_close.set(true);
+                                obj.close();
+                            }
+                        }
+                    ));
+                }
+                glib::Propagation::Stop
+            } else {
+                self.parent_close_request()
+            }
+        }
+    }
     impl AdwWindowImpl for PreferencesWindow {}
 }
 
@@ -168,10 +222,66 @@ impl PreferencesWindow {
     fn setup_bindings(&self) {
         let imp = self.imp();
 
-        imp.stack
-            .property_expression_weak("visible-child")
-            .chain_property::<adw::PreferencesPage>("title")
-            .bind(&imp.preferences_page.get(), "title", Some(self));
+        imp.stack.connect_visible_child_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.update_category_title();
+            }
+        ));
+        self.update_category_title();
+
+        imp.profile_page.connect_local(
+            "view-photos",
+            false,
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                #[upgrade_or]
+                None,
+                move |_| {
+                    let imp = obj.imp();
+                    imp.photo_viewer.show_profile(
+                        imp.profile_page.session(),
+                        imp.profile_page.photo(),
+                        imp.profile_page.public_photo(),
+                    );
+                    None
+                }
+            ),
+        );
+        imp.photo_viewer.connect_local(
+            "closed",
+            false,
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                #[upgrade_or]
+                None,
+                move |_| {
+                    obj.imp().profile_page.focus_avatar();
+                    None
+                }
+            ),
+        );
+        imp.photo_viewer.connect_local(
+            "photo-deleted",
+            false,
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                #[upgrade_or]
+                None,
+                move |values| {
+                    let page = obj.imp().profile_page.get();
+                    page.photo_deleted(values[1].get::<i64>().unwrap());
+                    utils::spawn(async move {
+                        page.refresh_avatar().await;
+                    });
+                    None
+                }
+            ),
+        );
 
         imp.navigation_view
             .property_expression_weak("visible-page")
@@ -245,6 +355,16 @@ impl PreferencesWindow {
             .bind_property("dark", &*imp.dark_theme_switch, "active")
             .flags(glib::BindingFlags::SYNC_CREATE)
             .build();
+    }
+
+    fn update_category_title(&self) {
+        let imp = self.imp();
+        let title = imp
+            .stack
+            .visible_child()
+            .and_then(|child| imp.stack.page(&child).title())
+            .unwrap_or_else(|| gettext("Preferences").into());
+        imp.preferences_page.set_title(&title);
     }
 
     fn setup_automatic_downloads(&self) {

@@ -23,6 +23,7 @@ mod imp {
         pub(super) performer: RefCell<String>,
         pub(super) duration: Cell<i32>,
         pub(super) is_voice: Cell<bool>,
+        pub(super) is_profile_audio: Cell<bool>,
         pub(super) audio_file_id: Cell<i32>,
         pub(super) cover_file_id: Cell<i32>,
         pub(super) cover_minithumbnail: RefCell<Option<String>>,
@@ -80,29 +81,67 @@ impl Track {
         };
         let audio = data.audio;
 
+        let obj = Self::from_audio(&audio, &message.chat_().session_());
+        obj.fill_common(message);
+        Some(obj)
+    }
+
+    pub(crate) fn for_profile_audio(
+        audio: &tdlib::types::Audio,
+        session: &model::ClientStateSession,
+    ) -> Self {
+        let obj = Self::from_audio(audio, session);
+        obj.imp().is_profile_audio.set(true);
+        obj
+    }
+
+    fn from_audio(audio: &tdlib::types::Audio, session: &model::ClientStateSession) -> Self {
         let obj: Self = glib::Object::new();
         let imp = obj.imp();
-
-        let title = if audio.title.is_empty() {
+        imp.title.replace(if audio.title.is_empty() {
             audio.file_name.clone()
         } else {
             audio.title.clone()
-        };
-        imp.title.replace(title);
+        });
         imp.performer.replace(audio.performer.clone());
         imp.duration.set(audio.duration);
-        imp.is_voice.set(false);
         imp.audio_file_id.set(audio.audio.id);
-
-        if let Some(thumbnail) = audio.album_cover_thumbnail.as_ref() {
+        imp.session.set(Some(session));
+        if audio.audio.local.is_downloading_completed
+            && std::path::Path::new(&audio.audio.local.path).exists()
+        {
+            imp.path.replace(Some(audio.audio.local.path.clone()));
+        }
+        if let Some(thumbnail) = &audio.album_cover_thumbnail {
             imp.cover_file_id.set(thumbnail.file.id);
         }
-        imp.cover_minithumbnail
-            .replace(audio.album_cover_minithumbnail.map(|m| m.data));
+        imp.cover_minithumbnail.replace(
+            audio
+                .album_cover_minithumbnail
+                .as_ref()
+                .map(|m| m.data.clone()),
+        );
+        obj
+    }
 
-        obj.fill_common(message);
+    pub(crate) fn same_source(&self, other: &Self) -> bool {
+        let Some(session) = self.session() else {
+            return false;
+        };
+        if other.session().as_ref() != Some(&session)
+            || self.is_profile_audio() != other.is_profile_audio()
+        {
+            return false;
+        }
+        if self.is_profile_audio() {
+            self.audio_file_id() == other.audio_file_id()
+        } else {
+            self.matches(other.chat_id(), other.message_id())
+        }
+    }
 
-        Some(obj)
+    pub(crate) fn is_profile_audio(&self) -> bool {
+        self.imp().is_profile_audio.get()
     }
 
     /// Builds a track from a voice-note message.
@@ -186,7 +225,9 @@ impl Track {
     }
 
     pub(crate) fn matches(&self, chat_id: ChatId, message_id: i64) -> bool {
-        self.imp().chat_id.get() == chat_id && self.imp().message_id.get() == message_id
+        !self.is_profile_audio()
+            && self.imp().chat_id.get() == chat_id
+            && self.imp().message_id.get() == message_id
     }
 
     /// The currently known cover paintable, if any has been loaded yet.
@@ -207,9 +248,9 @@ impl Track {
 
         // Mini-thumbnail as an instant, low-resolution placeholder.
         if let Some(data) = imp.cover_minithumbnail.borrow().as_ref() {
-            if let Ok(texture) = gdk::Texture::from_bytes(&glib::Bytes::from_owned(
-                glib::base64_decode(data),
-            )) {
+            if let Ok(texture) =
+                gdk::Texture::from_bytes(&glib::Bytes::from_owned(glib::base64_decode(data)))
+            {
                 let paintable: gdk::Paintable = texture.upcast();
                 on_ready(paintable);
             }

@@ -18,211 +18,224 @@ template $PaplPreferencesWindow : Adw.Window {
   }
 
   content: Adw.ToastOverlay toast_overlay {
-    Adw.NavigationSplitView split_view {
-      min-sidebar-width: 220;
-      max-sidebar-width: 260;
-      sidebar-width-fraction: 0.28;
+    Overlay {
+      Adw.NavigationSplitView split_view {
+        min-sidebar-width: 220;
+        max-sidebar-width: 260;
+        sidebar-width-fraction: 0.28;
 
-      sidebar: Adw.NavigationPage {
-        title: _("Preferences");
+        sidebar: Adw.NavigationPage {
+          title: _("Preferences");
 
-        child: Adw.ToolbarView {
-          [top]
-          Adw.HeaderBar {}
+          child: Adw.ToolbarView {
+            [top]
+            Adw.HeaderBar {}
 
-          content: Adw.ViewSwitcherSidebar sidebar {
-            stack: stack;
+            content: Adw.ViewSwitcherSidebar sidebar {
+              stack: stack;
+            };
           };
         };
-      };
 
-      content: Adw.NavigationPage content_page {
-        child: Adw.NavigationView navigation_view {
-          pop-on-escape: false;
+        content: Adw.NavigationPage content_page {
+          child: Adw.NavigationView navigation_view {
+            pop-on-escape: false;
 
-          Adw.NavigationPage preferences_page {
-            child: Adw.ToolbarView {
-              [top]
-              Adw.HeaderBar {}
+            Adw.NavigationPage preferences_page {
+              child: Adw.ToolbarView {
+                [top]
+                Adw.HeaderBar {}
 
-              content: Adw.ViewStack stack {
-                Adw.ViewStackPage {
-                  name: "color-scheme";
-                  title: _("Color Scheme");
-                  icon-name: "applications-graphics-symbolic";
+                content: Adw.ViewStack stack {
+                  Adw.ViewStackPage {
+                    name: "profile";
+                    title: _("Profile");
+                    icon-name: "avatar-default-symbolic";
 
-                  child: Adw.PreferencesPage {
+                    child: $PaplProfilePreferencesPage profile_page {};
+                  }
+
+                  Adw.ViewStackPage {
+                    name: "color-scheme";
                     title: _("Color Scheme");
+                    icon-name: "applications-graphics-symbolic";
 
-                    Adw.PreferencesGroup {
+                    child: Adw.PreferencesPage {
                       title: _("Color Scheme");
 
-                      Adw.ActionRow {
-                        title: _("Follow System Colors");
-                        activatable-widget: follow_system_colors_switch;
+                      Adw.PreferencesGroup {
+                        title: _("Color Scheme");
 
-                        Switch follow_system_colors_switch {
-                          valign: center;
+                        Adw.ActionRow {
+                          title: _("Follow System Colors");
+                          activatable-widget: follow_system_colors_switch;
+
+                          Switch follow_system_colors_switch {
+                            valign: center;
+                          }
+                        }
+
+                        Adw.ActionRow {
+                          title: _("Dark Theme");
+                          activatable-widget: dark_theme_switch;
+
+                          Switch dark_theme_switch {
+                            valign: center;
+                          }
                         }
                       }
+                    };
+                  }
 
-                      Adw.ActionRow {
-                        title: _("Dark Theme");
-                        activatable-widget: dark_theme_switch;
-
-                        Switch dark_theme_switch {
-                          valign: center;
-                        }
-                      }
-                    }
-                  };
-                }
-
-                Adw.ViewStackPage {
-                  name: "automatic-downloads";
-                  title: _("Automatic Downloads");
-                  icon-name: "folder-download-symbolic";
-
-                  child: Adw.PreferencesPage {
+                  Adw.ViewStackPage {
+                    name: "automatic-downloads";
                     title: _("Automatic Downloads");
+                    icon-name: "folder-download-symbolic";
 
-                    Adw.PreferencesGroup {
-                      description: _("Choose which media to download automatically as you browse each type of chat.");
+                    child: Adw.PreferencesPage {
+                      title: _("Automatic Downloads");
 
-                      Adw.ActionRow private_downloads_row {
-                        title: _("Private Chats");
-                        activatable: true;
-                        action-name: "navigation.push";
-                        action-target: "'private-downloads'";
+                      Adw.PreferencesGroup {
+                        description: _("Choose which media to download automatically as you browse each type of chat.");
 
-                        [suffix]
-                        Image {
-                          icon-name: "go-next-symbolic";
-                          styles ["dim-label"]
+                        Adw.ActionRow private_downloads_row {
+                          title: _("Private Chats");
+                          activatable: true;
+                          action-name: "navigation.push";
+                          action-target: "'private-downloads'";
+
+                          [suffix]
+                          Image {
+                            icon-name: "go-next-symbolic";
+                            styles ["dim-label"]
+                          }
+                        }
+
+                        Adw.ActionRow group_downloads_row {
+                          title: _("Groups");
+                          activatable: true;
+                          action-name: "navigation.push";
+                          action-target: "'group-downloads'";
+
+                          [suffix]
+                          Image {
+                            icon-name: "go-next-symbolic";
+                            styles ["dim-label"]
+                          }
+                        }
+
+                        Adw.ActionRow channel_downloads_row {
+                          title: _("Channels");
+                          activatable: true;
+                          action-name: "navigation.push";
+                          action-target: "'channel-downloads'";
+
+                          [suffix]
+                          Image {
+                            icon-name: "go-next-symbolic";
+                            styles ["dim-label"]
+                          }
                         }
                       }
+                    };
+                  }
 
-                      Adw.ActionRow group_downloads_row {
-                        title: _("Groups");
-                        activatable: true;
-                        action-name: "navigation.push";
-                        action-target: "'group-downloads'";
-
-                        [suffix]
-                        Image {
-                          icon-name: "go-next-symbolic";
-                          styles ["dim-label"]
-                        }
-                      }
-
-                      Adw.ActionRow channel_downloads_row {
-                        title: _("Channels");
-                        activatable: true;
-                        action-name: "navigation.push";
-                        action-target: "'channel-downloads'";
-
-                        [suffix]
-                        Image {
-                          icon-name: "go-next-symbolic";
-                          styles ["dim-label"]
-                        }
-                      }
-                    }
-                  };
-                }
-
-                Adw.ViewStackPage {
-                  name: "storage";
-                  title: _("Storage");
-                  icon-name: "drive-harddisk-symbolic";
-
-                  child: Adw.PreferencesPage {
+                  Adw.ViewStackPage {
+                    name: "storage";
                     title: _("Storage");
+                    icon-name: "drive-harddisk-symbolic";
 
-                    Adw.PreferencesGroup {
+                    child: Adw.PreferencesPage {
                       title: _("Storage");
 
-                      Adw.ActionRow {
-                        title: _("Cache Size");
+                      Adw.PreferencesGroup {
+                        title: _("Storage");
 
-                        Label cache_size_label {
-                          styles ["dim-label"]
+                        Adw.ActionRow {
+                          title: _("Cache Size");
+
+                          Label cache_size_label {
+                            styles ["dim-label"]
+                          }
+                        }
+
+                        Button {
+                          styles ["pill"]
+
+                          label: _("Clear Cache");
+                          action-name: "preferences.clear-cache";
+                          halign: center;
+                          margin-top: 24;
                         }
                       }
-
-                      Button {
-                        styles ["pill"]
-
-                        label: _("Clear Cache");
-                        action-name: "preferences.clear-cache";
-                        halign: center;
-                        margin-top: 24;
-                      }
-                    }
-                  };
-                }
+                    };
+                  }
+                };
               };
-            };
-          }
+            }
 
-          Adw.NavigationPage {
-            title: _("Private Chats");
-            tag: "private-downloads";
+            Adw.NavigationPage {
+              title: _("Private Chats");
+              tag: "private-downloads";
 
-            child: Adw.ToolbarView {
-              [top]
-              Adw.HeaderBar {}
+              child: Adw.ToolbarView {
+                [top]
+                Adw.HeaderBar {}
 
-              content: Adw.PreferencesPage {
-                title: _("Private Chats");
+                content: Adw.PreferencesPage {
+                  title: _("Private Chats");
 
-                Adw.PreferencesGroup private_downloads {
-                  title: _("Media Types");
-                  description: _("Expand a media type to set its size limit in MB (1 MB = 1,000,000 bytes). Files with unknown sizes require manual download.");
-                }
+                  Adw.PreferencesGroup private_downloads {
+                    title: _("Media Types");
+                    description: _("Expand a media type to set its size limit in MB (1 MB = 1,000,000 bytes). Files with unknown sizes require manual download.");
+                  }
+                };
               };
-            };
-          }
+            }
 
-          Adw.NavigationPage {
-            title: _("Groups");
-            tag: "group-downloads";
+            Adw.NavigationPage {
+              title: _("Groups");
+              tag: "group-downloads";
 
-            child: Adw.ToolbarView {
-              [top]
-              Adw.HeaderBar {}
+              child: Adw.ToolbarView {
+                [top]
+                Adw.HeaderBar {}
 
-              content: Adw.PreferencesPage {
-                title: _("Groups");
+                content: Adw.PreferencesPage {
+                  title: _("Groups");
 
-                Adw.PreferencesGroup group_downloads {
-                  title: _("Media Types");
-                  description: _("Expand a media type to set its size limit in MB (1 MB = 1,000,000 bytes). Files with unknown sizes require manual download.");
-                }
+                  Adw.PreferencesGroup group_downloads {
+                    title: _("Media Types");
+                    description: _("Expand a media type to set its size limit in MB (1 MB = 1,000,000 bytes). Files with unknown sizes require manual download.");
+                  }
+                };
               };
-            };
-          }
+            }
 
-          Adw.NavigationPage {
-            title: _("Channels");
-            tag: "channel-downloads";
+            Adw.NavigationPage {
+              title: _("Channels");
+              tag: "channel-downloads";
 
-            child: Adw.ToolbarView {
-              [top]
-              Adw.HeaderBar {}
+              child: Adw.ToolbarView {
+                [top]
+                Adw.HeaderBar {}
 
-              content: Adw.PreferencesPage {
-                title: _("Channels");
+                content: Adw.PreferencesPage {
+                  title: _("Channels");
 
-                Adw.PreferencesGroup channel_downloads {
-                  title: _("Media Types");
-                  description: _("Expand a media type to set its size limit in MB (1 MB = 1,000,000 bytes). Files with unknown sizes require manual download.");
-                }
+                  Adw.PreferencesGroup channel_downloads {
+                    title: _("Media Types");
+                    description: _("Expand a media type to set its size limit in MB (1 MB = 1,000,000 bytes). Files with unknown sizes require manual download.");
+                  }
+                };
               };
-            };
-          }
+            }
+          };
         };
-      };
+      }
+
+      [overlay]
+      $PaplProfilePhotoViewer photo_viewer {}
     }
   };
 }

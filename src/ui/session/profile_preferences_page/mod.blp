@@ -1,0 +1,163 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplProfilePreferencesPage : Adw.Bin {
+  styles ["profile-preferences"]
+
+  Adw.PreferencesPage form_page {
+    Adw.PreferencesGroup {
+      Box {
+        orientation: vertical;
+        spacing: 6;
+        halign: center;
+        margin-top: 12;
+        margin-bottom: 12;
+
+        Button avatar_button {
+          tooltip-text: _("View Profile Photos");
+          halign: center;
+          styles ["flat", "circular", "profile-avatar"]
+          child: $PaplAvatar avatar {
+            size: 96;
+          };
+        }
+
+        Button change_photo_button {
+          label: _("Change Photo");
+          styles ["flat"]
+        }
+      }
+    }
+
+    Adw.PreferencesGroup name_group {
+      title: _("Name");
+      Adw.EntryRow first_name {
+        title: _("First Name");
+      }
+      Adw.EntryRow last_name {
+        title: _("Last Name");
+      }
+    }
+
+    Adw.PreferencesGroup username_group {
+      title: _("Username");
+      description: _("Leave empty to remove your editable username.");
+      Adw.EntryRow username {
+        title: _("Username");
+      }
+    }
+
+    Adw.PreferencesGroup birthday_group {
+      title: _("Birthday");
+      description: _("Set the year to 0 to hide your birth year.");
+      Adw.SwitchRow birthday_enabled {
+        title: _("Show Birthday");
+      }
+      Adw.SpinRow birth_day {
+        title: _("Day");
+        adjustment: Adjustment {
+          lower: 1;
+          upper: 31;
+          value: 1;
+          step-increment: 1;
+        };
+        digits: 0;
+        numeric: true;
+        snap-to-ticks: true;
+      }
+      Adw.SpinRow birth_month {
+        title: _("Month");
+        adjustment: Adjustment {
+          lower: 1;
+          upper: 12;
+          value: 1;
+          step-increment: 1;
+        };
+        digits: 0;
+        numeric: true;
+        snap-to-ticks: true;
+      }
+      Adw.SpinRow birth_year {
+        title: _("Year (0 = Hidden)");
+        adjustment: Adjustment {
+          lower: 0;
+          upper: 9999;
+          step-increment: 1;
+          page-increment: 10;
+        };
+        digits: 0;
+        numeric: true;
+        snap-to-ticks: true;
+      }
+    }
+
+    Adw.PreferencesGroup bio_group {
+      title: _("Bio");
+      Adw.EntryRow bio {
+        title: _("Bio");
+      }
+    }
+
+    Adw.PreferencesGroup music_group {
+      title: _("Profile Music");
+      header-suffix: Button add_music_button {
+        label: _("Add Music…");
+        valign: center;
+      };
+      ListBox music_list {
+        selection-mode: none;
+        styles ["boxed-list"]
+      }
+      Button more_music_button {
+        label: _("Load More Music");
+        visible: false;
+      }
+    }
+
+    Adw.PreferencesGroup channel_group {
+      title: _("Personal Channel");
+      Adw.ActionRow channel_row {
+        title: _("Choose Channel");
+        subtitle: _("None");
+        use-markup: false;
+        activatable: true;
+        Image {
+          icon-name: "go-next-symbolic";
+          styles ["dim-label"]
+        }
+      }
+    }
+
+    Adw.PreferencesGroup {
+      Box {
+        orientation: vertical;
+        spacing: 6;
+        margin-top: 12;
+        margin-bottom: 12;
+
+        Box {
+          spacing: 6;
+          halign: center;
+          Spinner spinner {
+          }
+          Label status_label {
+            visible: false;
+            wrap: true;
+            justify: center;
+          }
+          Button retry_button {
+            label: _("Retry");
+            visible: false;
+          }
+        }
+
+        Button save_button {
+          label: _("Save Changes");
+          halign: center;
+          sensitive: false;
+          styles ["suggested-action", "pill"]
+        }
+      }
+    }
+  }
+}

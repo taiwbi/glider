@@ -6,6 +6,10 @@
     <file preprocess="xml-stripblanks">icons/scalable/actions/clear-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/done-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/edit-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/view-more-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/window-close-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/go-previous-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/edit-delete-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/ghost-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/move-archived-chats-to-chat-list-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/media-skip-backward-symbolic.svg</file>
@@ -24,6 +28,7 @@
     <file preprocess="xml-stripblanks">icons/scalable/status/message-unread-left-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/message-unread-right-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/emoji-symbols-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/avatar-default-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/user-available-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/user-bookmarks-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/view-pin-symbolic.svg</file>

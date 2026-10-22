@@ -1,0 +1,88 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplProfilePhotoViewer : Adw.Bin {
+  visible: false;
+  focusable: true;
+  styles ["media-viewer"]
+
+  Overlay {
+    Picture picture {
+      content-fit: contain;
+      hexpand: true;
+      vexpand: true;
+    }
+
+    [overlay]
+    Box {
+      spacing: 12;
+      margin-top: 12;
+      margin-start: 12;
+      margin-end: 12;
+      valign: start;
+
+      MenuButton menu_button {
+        icon-name: "view-more-symbolic";
+        tooltip-text: _("Photo Options");
+        styles ["osd", "circular"]
+      }
+      Label counter {
+        hexpand: true;
+        halign: center;
+        styles ["osd-indicator"]
+      }
+      Button close_button {
+        icon-name: "window-close-symbolic";
+        tooltip-text: _("Close");
+        styles ["osd", "circular"]
+      }
+    }
+
+    [overlay]
+    Button previous_button {
+      icon-name: "go-previous-symbolic";
+      tooltip-text: _("Previous");
+      halign: start;
+      valign: center;
+      margin-start: 12;
+      styles ["osd", "circular"]
+    }
+
+    [overlay]
+    Button next_button {
+      icon-name: "go-next-symbolic";
+      tooltip-text: _("Next");
+      halign: end;
+      valign: center;
+      margin-end: 12;
+      styles ["osd", "circular"]
+    }
+
+    [overlay]
+    Box {
+      orientation: vertical;
+      halign: center;
+      valign: end;
+      spacing: 6;
+      margin-bottom: 24;
+      margin-start: 60;
+      margin-end: 60;
+      Label photo_kind {
+        visible: false;
+        styles ["osd-indicator"]
+      }
+      Spinner spinner {}
+      Label status {
+        visible: false;
+        wrap: true;
+        justify: center;
+        styles ["osd-indicator"]
+      }
+      Button retry_button {
+        label: _("Retry");
+        visible: false;
+        styles ["osd"]
+      }
+    }
+  }
+}

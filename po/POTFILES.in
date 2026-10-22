@@ -140,6 +140,12 @@ src/ui/session/mod.blp
 src/ui/session/mod.rs
 src/ui/session/preferences_window.blp
 src/ui/session/preferences_window.rs
+src/ui/session/profile_preferences_page/mod.rs
+src/ui/session/profile_preferences_page/mod.blp
+src/ui/session/profile_preferences_page/music.rs
+src/ui/session/profile_preferences_page/channels.rs
+src/ui/session/profile_preferences_page/photo_viewer.rs
+src/ui/session/profile_preferences_page/photo_viewer.blp
 src/ui/session/row.blp
 src/ui/session/row.rs
 src/ui/session/sidebar/avatar.blp

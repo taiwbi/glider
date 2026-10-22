@@ -739,6 +739,16 @@ messagebubble.venue.with-forward map {
   background: transparent;
 }
 
+.profile-preferences .boxed-list {
+  background-color: @card_bg_color;
+}
+
+button.profile-avatar {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
 .pinned-bar {
   background-color: @view_bg_color;
   border-bottom: 1px solid @borders;

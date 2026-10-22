@@ -180,10 +180,9 @@ impl MediaPlayer {
         self.load_current(true);
     }
 
-    /// Replaces the queue while keeping the currently playing track (matched by
-    /// chat/message id) uninterrupted. Used to lazily fill in the rest of a
-    /// chat's music/voice notes after playback of a single track has already
-    /// started.
+    /// Replaces the queue while keeping the current source uninterrupted.
+    /// Message tracks match by account/chat/message; profile audio matches by
+    /// account/file. The loaded track object retains its path and cover.
     pub(crate) fn set_queue_keep_current(&self, mut tracks: Vec<Track>) {
         let Some(current) = self.current_track() else {
             self.play_tracks(tracks, 0);
@@ -193,10 +192,7 @@ impl MediaPlayer {
             return;
         }
 
-        let index = match tracks
-            .iter()
-            .position(|t| t.matches(current.chat_id(), current.message_id()))
-        {
+        let index = match tracks.iter().position(|t| t.same_source(&current)) {
             Some(i) => {
                 // Keep the already-loaded object (its path/cover are cached).
                 tracks[i] = current;
