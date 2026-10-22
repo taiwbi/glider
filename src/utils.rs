@@ -205,6 +205,20 @@ pub(crate) fn block_on<F: Future>(fut: F) -> F::Output {
     ctx.block_on(fut)
 }
 
+pub(crate) fn select_photo_size(
+    mut sizes: Vec<tdlib::types::PhotoSize>,
+    scale_factor: i32,
+) -> Option<tdlib::types::PhotoSize> {
+    if scale_factor <= 2 {
+        let type_ = if scale_factor > 1 { "y" } else { "x" };
+        if let Some(index) = sizes.iter().position(|size| size.r#type == type_) {
+            return Some(sizes.swap_remove(index));
+        }
+    }
+
+    sizes.pop()
+}
+
 #[derive(Error, Debug)]
 pub(crate) enum DecodeError {
     #[error("I/O error: {0:?}")]
@@ -307,5 +321,55 @@ impl Iterator for ChildIter {
         let r = self.0.take();
         self.0 = r.as_ref().and_then(|widget| widget.next_sibling());
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select_photo_size;
+
+    fn photo_size(type_: &str) -> tdlib::types::PhotoSize {
+        tdlib::types::PhotoSize {
+            r#type: type_.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn empty_photo_sizes_are_safe_at_every_scale() {
+        for scale in [1, 2, 3, 4] {
+            assert!(select_photo_size(Vec::new(), scale).is_none());
+        }
+    }
+
+    #[test]
+    fn photo_size_selection_respects_display_scale() {
+        let sizes = vec![
+            photo_size("s"),
+            photo_size("x"),
+            photo_size("y"),
+            photo_size("w"),
+        ];
+
+        for (scale, expected) in [(1, "x"), (2, "y"), (3, "w")] {
+            assert_eq!(
+                select_photo_size(sizes.clone(), scale).unwrap().r#type,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn missing_preferred_photo_size_uses_last_variant() {
+        for scale in [1, 2, 3] {
+            let sizes = vec![photo_size("s"), photo_size("w")];
+            assert_eq!(select_photo_size(sizes, scale).unwrap().r#type, "w");
+            assert_eq!(
+                select_photo_size(vec![photo_size("s")], scale)
+                    .unwrap()
+                    .r#type,
+                "s"
+            );
+        }
     }
 }

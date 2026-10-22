@@ -196,20 +196,12 @@ impl MediaViewer {
         imp.spoiler.set_message(Some(&message));
 
         match message.content().0 {
-            MessagePhoto(mut data) => {
-                // Select photo size based on screen scale factor.
-                let photo_size = if self.scale_factor() > 2 {
-                    data.photo.sizes.pop().unwrap()
-                } else {
-                    let type_ = if self.scale_factor() > 1 { "y" } else { "x" };
-
-                    match data.photo.sizes.iter().position(|s| s.r#type == type_) {
-                        Some(pos) => data.photo.sizes.swap_remove(pos),
-                        None => data.photo.sizes.pop().unwrap(),
-                    }
-                };
-
+            MessagePhoto(data) => {
+                let photo_size = utils::select_photo_size(data.photo.sizes, self.scale_factor());
                 self.show_minithumbnail(data.photo.minithumbnail);
+                let Some(photo_size) = photo_size else {
+                    return;
+                };
 
                 if photo_size.photo.local.is_downloading_completed
                     && Path::new(&photo_size.photo.local.path).exists()

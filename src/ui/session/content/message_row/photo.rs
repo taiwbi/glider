@@ -12,6 +12,7 @@ use gtk::CompositeTemplate;
 use crate::model;
 use crate::ui;
 use crate::ui::MessageBaseExt;
+use crate::utils;
 
 mod imp {
     use super::*;
@@ -195,28 +196,23 @@ impl ui::MessageBaseExt for MessagePhoto {
 
 impl MessagePhoto {
     fn update_photo(&self, message: &model::Message) {
-        if let tdlib::enums::MessageContent::MessagePhoto(mut data) = message.content().0 {
+        if let tdlib::enums::MessageContent::MessagePhoto(data) = message.content().0 {
             let imp = self.imp();
-            // Choose the right photo size based on the screen scale factor.
-            // See https://core.telegram.org/api/files#image-thumbnail-types for more
-            // information about photo sizes.
-            let photo_size = if self.scale_factor() > 2 {
-                data.photo.sizes.pop().unwrap()
-            } else {
-                let type_ = if self.scale_factor() > 1 { "y" } else { "x" };
-
-                match data.photo.sizes.iter().position(|s| s.r#type == type_) {
-                    Some(pos) => data.photo.sizes.swap_remove(pos),
-                    None => data.photo.sizes.pop().unwrap(),
-                }
+            let photo_size = utils::select_photo_size(data.photo.sizes, self.scale_factor());
+            imp.picture
+                .preview()
+                .show_minithumbnail(data.photo.minithumbnail);
+            let Some(photo_size) = photo_size else {
+                imp.picture.set_aspect_ratio(1.0);
+                imp.download_button
+                    .set_transfer(None::<&model::FileTransfer>);
+                imp.download_button.set_visible(false);
+                return;
             };
 
             imp.picture
                 .set_aspect_ratio(photo_size.width as f64 / photo_size.height as f64);
-
-            imp.picture
-                .preview()
-                .show_minithumbnail(data.photo.minithumbnail);
+            imp.download_button.set_visible(true);
             imp.download_button.set_file(message, &photo_size.photo);
             self.sync_transfer();
         }
