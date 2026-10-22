@@ -1,11 +1,8 @@
-use std::cell::Cell;
 use std::cell::RefCell;
-use std::path::Path;
 use std::sync::OnceLock;
 
 use glib::clone;
 use glib::closure;
-use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
@@ -13,10 +10,8 @@ use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
 use crate::model;
-use crate::types::MessageId;
 use crate::ui;
 use crate::ui::MessageBaseExt;
-use crate::utils;
 
 mod imp {
     use super::*;
@@ -27,8 +22,6 @@ mod imp {
         pub(super) binding: RefCell<Option<gtk::ExpressionWatch>>,
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) message: glib::WeakRef<model::Message>,
-        pub(super) downloaded_path: RefCell<Option<String>>,
-        pub(super) generation: Cell<u64>,
         #[template_child]
         pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
         #[template_child]
@@ -37,6 +30,8 @@ mod imp {
         pub(super) spoiler: TemplateChild<ui::SpoilerBin>,
         #[template_child]
         pub(super) click: TemplateChild<gtk::GestureClick>,
+        #[template_child]
+        pub(super) download_button: TemplateChild<ui::FileTransferButton>,
     }
 
     #[glib::object_subclass]
@@ -85,12 +80,49 @@ mod imp {
 
             let obj = self.obj();
             obj.connect_scale_factor_notify(|obj| {
-                obj.update_photo(&obj.imp().message.upgrade().unwrap());
+                if let Some(message) = obj.imp().message.upgrade() {
+                    obj.update_photo(&message);
+                }
             });
 
-            self.click.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
-                obj.open_photo();
-            }));
+            self.picture.preview().connect_load_error(clone!(
+                #[weak]
+                obj,
+                move |_, error| {
+                    if let Some(transfer) = obj.imp().download_button.transfer() {
+                        if transfer.is_ready() {
+                            transfer.fail(error);
+                        }
+                    }
+                }
+            ));
+            self.download_button.connect_transfer_changed(clone!(
+                #[weak]
+                obj,
+                move |_| obj.sync_transfer()
+            ));
+            self.click.connect_released(clone!(
+                #[weak]
+                obj,
+                move |_, _, _, _| {
+                    obj.open_photo();
+                }
+            ));
+        }
+
+        fn dispose(&self) {
+            if let Some(message) = self.message.upgrade() {
+                if let Some(handler) = self.handler_id.take() {
+                    message.disconnect(handler);
+                }
+            }
+            if let Some(binding) = self.binding.take() {
+                binding.unwatch();
+            }
+            self.download_button
+                .set_transfer(None::<&model::FileTransfer>);
+            self.picture.preview().reset();
+            self.dispose_template();
         }
     }
 
@@ -125,8 +157,9 @@ impl ui::MessageBaseExt for MessagePhoto {
         }
 
         imp.message.set(Some(message));
-        imp.downloaded_path.replace(None);
-        imp.picture.set_paintable(gdk::Paintable::NONE);
+        imp.download_button
+            .set_transfer(None::<&model::FileTransfer>);
+        imp.picture.preview().reset();
         imp.spoiler.set_message(Some(message));
 
         imp.message_bubble.update_from_message(message, true);
@@ -146,10 +179,13 @@ impl ui::MessageBaseExt for MessagePhoto {
         imp.binding.replace(Some(caption_binding));
 
         // Load photo
-        let handler_id =
-            message.connect_content_notify(clone!(#[weak(rename_to = obj)] self, move |message| {
+        let handler_id = message.connect_content_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |message| {
                 obj.update_photo(message);
-            }));
+            }
+        ));
         imp.handler_id.replace(Some(handler_id));
         self.update_photo(message);
 
@@ -158,15 +194,9 @@ impl ui::MessageBaseExt for MessagePhoto {
 }
 
 impl MessagePhoto {
-    fn message_id(&self) -> Option<MessageId> {
-        self.imp().message.upgrade().map(|message| message.id())
-    }
-
     fn update_photo(&self, message: &model::Message) {
         if let tdlib::enums::MessageContent::MessagePhoto(mut data) = message.content().0 {
             let imp = self.imp();
-            let generation = imp.generation.get().wrapping_add(1);
-            imp.generation.set(generation);
             // Choose the right photo size based on the screen scale factor.
             // See https://core.telegram.org/api/files#image-thumbnail-types for more
             // information about photo sizes.
@@ -184,95 +214,29 @@ impl MessagePhoto {
             imp.picture
                 .set_aspect_ratio(photo_size.width as f64 / photo_size.height as f64);
 
-            if photo_size.photo.local.is_downloading_completed
-                && Path::new(&photo_size.photo.local.path).exists()
-            {
-                imp.downloaded_path
-                    .replace(Some(photo_size.photo.local.path.clone()));
-                self.load_photo(photo_size.photo.local.path, generation);
-            } else {
-                imp.downloaded_path.replace(None);
-                imp.picture.set_paintable(
-                    data.photo
-                        .minithumbnail
-                        .and_then(|m| {
-                            gdk::Texture::from_bytes(&glib::Bytes::from_owned(glib::base64_decode(
-                                &m.data,
-                            )))
-                            .ok()
-                        })
-                        .as_ref(),
-                );
-
-                let file_id = photo_size.photo.id;
-                let message_id = message.id();
-                let session = message.chat_().session_();
-                utils::spawn(clone!(
-                    #[weak(rename_to = obj)]
-                    self,
-                    #[weak]
-                    session,
-                    async move {
-                        obj.download_photo(file_id, message_id, generation, &session).await;
-                    }
-                ));
-            }
+            imp.picture
+                .preview()
+                .show_minithumbnail(data.photo.minithumbnail);
+            imp.download_button
+                .set_file(&message.chat_().session_(), &photo_size.photo);
+            self.sync_transfer();
         }
     }
 
-    async fn download_photo(
-        &self,
-        file_id: i32,
-        message_id: MessageId,
-        generation: u64,
-        session: &model::ClientStateSession,
-    ) {
-        match session.download_file(file_id).await {
-            Ok(file) => {
-                if self.message_id() != Some(message_id) || self.imp().generation.get() != generation {
-                    return;
-                }
-                self.imp()
-                    .downloaded_path
-                    .replace(Some(file.local.path.clone()));
-                self.load_photo(file.local.path, generation);
-            }
-            Err(e) => {
-                log::warn!("Failed to download a photo: {e:?}");
-            }
-        }
-    }
-
-    fn load_photo(&self, path: String, generation: u64) {
-        if let Some(message_id) = self.message_id() {
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                let result = gio::spawn_blocking(move || utils::decode_image_from_path(&path))
-                    .await
-                    .unwrap();
-
-                // Check if the current message id is the same as the one at
-                // the time of the request. It may be changed because of the
-                // ListView recycling while decoding the image. It may also
-                // that the message has been already removed from the history
-                // and the WeakRef is None (after successful sent)
-                if obj.message_id().filter(|id| *id == message_id).is_some()
-                    && obj.imp().generation.get() == generation
-                {
-                    match result {
-                        Ok(texture) => {
-                            obj.imp().picture.set_paintable(Some(&texture));
-                        }
-                        Err(e) => {
-                            log::warn!("Error decoding a photo: {e:?}");
-                        }
-                    }
-                }
-            }));
+    fn sync_transfer(&self) {
+        if let Some(path) = self.imp().download_button.preview_path() {
+            self.imp().picture.preview().set_downloaded(true);
+            self.imp().picture.preview().load_file(path, false);
+        } else {
+            self.imp().picture.preview().set_downloaded(false);
         }
     }
 
     fn open_photo(&self) {
         if self.imp().spoiler.reveal() {
+            return;
+        }
+        if self.imp().download_button.handle_transfer() {
             return;
         }
         let Some(message) = self.imp().message.upgrade() else {
@@ -281,7 +245,7 @@ impl MessagePhoto {
 
         if let Some(window) = self.root().and_downcast::<ui::Window>() {
             window.media_viewer().show_message(&message);
-        } else if let Some(path) = self.imp().downloaded_path.borrow().as_ref() {
+        } else if let Some(path) = self.imp().download_button.ready_path().as_ref() {
             let file = gio::File::for_path(path);
             let launcher = gtk::FileLauncher::new(Some(&file));
             launcher.launch(gtk::Window::NONE, gio::Cancellable::NONE, |_| {});

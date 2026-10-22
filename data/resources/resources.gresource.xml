@@ -32,6 +32,15 @@
     <file preprocess="xml-stripblanks">icons/scalable/status/media-playlist-repeat-song-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/mimetypes/audio-x-generic-symbolic.svg</file>
 
+    <file preprocess="xml-stripblanks">icons/scalable/actions/go-up-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/media-playback-pause-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/media-playback-start-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/process-stop-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/view-refresh-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/places/folder-documents-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/places/folder-download-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/dialog-error-symbolic.svg</file>
+
     <file compressed="true">images/pattern.svg</file>
 
     <file compressed="true" preprocess="xml-stripblanks" alias="gtk/help-overlay.ui">ui/shortcuts.ui</file>

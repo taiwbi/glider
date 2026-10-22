@@ -2,9 +2,8 @@ use std::cell::Cell;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
-use glib::clone;
 use gettextrs::gettext;
-use gtk::gdk;
+use glib::clone;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
@@ -15,7 +14,6 @@ use crate::expressions;
 use crate::model;
 use crate::ui;
 use crate::ui::MessageBaseExt;
-use crate::utils;
 
 mod imp {
     use super::*;
@@ -27,6 +25,8 @@ mod imp {
         pub(super) message: glib::WeakRef<model::Message>,
         pub(super) is_animation: Cell<bool>,
         pub(super) downloaded_path: RefCell<Option<String>>,
+        pub(super) generation: Cell<u64>,
+        pub(super) media: RefCell<Option<gtk::MediaFile>>,
         pub(super) forward_binding: RefCell<Option<gtk::ExpressionWatch>>,
         #[template_child]
         pub(super) video_note_forward_label: TemplateChild<gtk::Label>,
@@ -38,6 +38,8 @@ mod imp {
         pub(super) indicator: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) click: TemplateChild<gtk::GestureClick>,
+        #[template_child]
+        pub(super) download_button: TemplateChild<ui::FileTransferButton>,
     }
 
     #[glib::object_subclass]
@@ -85,9 +87,34 @@ mod imp {
             self.parent_constructed();
 
             let obj = self.obj();
-            self.click.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
-                obj.open_video();
-            }));
+            self.download_button.connect_transfer_changed(clone!(
+                #[weak]
+                obj,
+                move |_| obj.sync_transfer()
+            ));
+            self.click.connect_released(clone!(
+                #[weak]
+                obj,
+                move |_, _, _, _| {
+                    obj.open_video();
+                }
+            ));
+        }
+
+        fn dispose(&self) {
+            self.obj().stop_video();
+            if let Some(message) = self.message.upgrade() {
+                if let Some(handler) = self.handler_id.take() {
+                    message.disconnect(handler);
+                }
+            }
+            if let Some(binding) = self.forward_binding.take() {
+                binding.unwatch();
+            }
+            self.download_button
+                .set_transfer(None::<&model::FileTransfer>);
+            self.picture.preview().reset();
+            self.dispose_template();
         }
     }
 
@@ -117,19 +144,25 @@ impl ui::MessageBaseExt for MessageVideo {
             old_message.disconnect(handler_id);
         }
 
+        self.stop_video();
+        imp.download_button
+            .set_transfer(None::<&model::FileTransfer>);
+        imp.message.set(Some(message));
         imp.message_bubble.update_from_message(message, true);
 
-        let handler_id =
-            message.connect_content_notify(clone!(#[weak(rename_to = obj)] self, move |message| {
+        let handler_id = message.connect_content_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |message| {
                 obj.update_content(message.content().0, &message.chat_().session_());
-            }));
+            }
+        ));
         imp.handler_id.replace(Some(handler_id));
 
         self.update_video_note_forward_label(message);
 
         self.update_content(message.content().0, &message.chat_().session_());
 
-        imp.message.set(Some(message));
         self.notify("message");
     }
 }
@@ -155,16 +188,19 @@ impl MessageVideo {
         if let Some(forward_info) = message.forward_info() {
             imp.video_note_forward_label.set_visible(true);
 
-            let bind_forward = |label: &gtk::Label, expr: gtk::Expression, binding_cell: &RefCell<Option<gtk::ExpressionWatch>>| {
-                let fmt = gtk::ClosureExpression::new::<String>(
-                    [&expr],
-                    gtk::glib::closure!(|_: Option<glib::Object>, name: String| -> String {
-                        gettext("Forwarded from {}").replace("{}", &name)
-                    }),
-                );
-                let binding = fmt.bind(label, "label", glib::Object::NONE);
-                binding_cell.replace(Some(binding));
-            };
+            let bind_forward =
+                |label: &gtk::Label,
+                 expr: gtk::Expression,
+                 binding_cell: &RefCell<Option<gtk::ExpressionWatch>>| {
+                    let fmt = gtk::ClosureExpression::new::<String>(
+                        [&expr],
+                        gtk::glib::closure!(|_: Option<glib::Object>, name: String| -> String {
+                            gettext("Forwarded from {}").replace("{}", &name)
+                        }),
+                    );
+                    let binding = fmt.bind(label, "label", glib::Object::NONE);
+                    binding_cell.replace(Some(binding));
+                };
 
             match forward_info.origin() {
                 model::MessageForwardOrigin::User(user) => {
@@ -197,6 +233,7 @@ impl MessageVideo {
         session: &model::ClientStateSession,
     ) {
         let imp = self.imp();
+        self.stop_video();
 
         let is_video_note = matches!(content, tdlib::enums::MessageContent::MessageVideoNote(_));
         if is_video_note {
@@ -205,7 +242,7 @@ impl MessageVideo {
             imp.message_bubble.remove_css_class("video-note");
         }
 
-        let (caption, file, aspect_ratio, minithumbnail) =
+        let (caption, file, aspect_ratio, minithumbnail, thumbnail) =
             if let tdlib::enums::MessageContent::MessageAnimation(data) = content {
                 imp.indicator.set_label("GIF");
                 imp.is_animation.set(true);
@@ -214,6 +251,7 @@ impl MessageVideo {
                     data.animation.animation,
                     data.animation.width as f64 / data.animation.height as f64,
                     data.animation.minithumbnail,
+                    data.animation.thumbnail,
                 )
             } else if let tdlib::enums::MessageContent::MessageVideo(data) = content {
                 self.update_remaining_time(data.video.duration as i64);
@@ -223,15 +261,20 @@ impl MessageVideo {
                     data.video.video,
                     data.video.width as f64 / data.video.height as f64,
                     data.video.minithumbnail,
+                    data.video.thumbnail,
                 )
             } else if let tdlib::enums::MessageContent::MessageVideoNote(data) = content {
                 self.update_remaining_time(data.video_note.duration as i64);
                 imp.is_animation.set(false);
                 (
-                    tdlib::types::FormattedText { text: String::new(), entities: vec![] },
+                    tdlib::types::FormattedText {
+                        text: String::new(),
+                        entities: vec![],
+                    },
                     data.video_note.video,
                     1.0,
                     data.video_note.minithumbnail,
+                    data.video_note.thumbnail,
                 )
             } else {
                 unreachable!();
@@ -241,57 +284,88 @@ impl MessageVideo {
 
         imp.picture.set_aspect_ratio(aspect_ratio);
 
-        if file.local.is_downloading_completed {
-            imp.downloaded_path.replace(Some(file.local.path.clone()));
-            self.load_video(&file.local.path);
-        } else {
-            imp.downloaded_path.replace(None);
-            imp.picture.set_paintable(
-                minithumbnail
-                    .and_then(|m| {
-                        gdk::Texture::from_bytes(&glib::Bytes::from_owned(glib::base64_decode(
-                            &m.data,
-                        )))
-                        .ok()
-                    })
-                    .as_ref(),
-            );
+        imp.picture
+            .preview()
+            .show_thumbnail(thumbnail, minithumbnail, session);
+        imp.download_button.set_file(session, &file);
+        self.sync_transfer();
+    }
 
-            let file_id = file.id;
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-                obj.download_video(file_id, &session).await;
-            }));
+    fn sync_transfer(&self) {
+        let imp = self.imp();
+        if let Some(path) = imp.download_button.preview_path() {
+            if imp.downloaded_path.borrow().as_ref() != Some(&path) {
+                self.load_video(&path);
+            }
+        } else {
+            if imp.media.borrow().is_some() {
+                self.stop_video();
+            }
+            imp.picture.preview().set_downloaded(false);
         }
     }
 
-    async fn download_video(&self, file_id: i32, session: &model::ClientStateSession) {
-        match session.download_file(file_id).await {
-            Ok(file) => {
-                self.imp().downloaded_path.replace(Some(file.local.path.clone()));
-                self.load_video(&file.local.path);
-            }
-            Err(e) => {
-                log::warn!("Failed to download a video: {e:?}");
-            }
+    fn stop_video(&self) {
+        let imp = self.imp();
+        imp.generation.set(imp.generation.get().wrapping_add(1));
+        let media = imp.media.take();
+        if let Some(media) = media {
+            media.pause();
+            media.clear();
+            imp.picture.preview().restore_thumbnail();
         }
+        imp.downloaded_path.replace(None);
     }
 
     fn load_video(&self, path: &str) {
+        self.stop_video();
         let imp = self.imp();
-
+        let generation = imp.generation.get();
+        imp.downloaded_path.replace(Some(path.to_owned()));
         let media = gtk::MediaFile::for_filename(path);
         media.set_muted(true);
         media.set_loop(true);
-        media.play();
-
+        media.connect_prepared_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |media| {
+                if media.is_prepared() && obj.imp().generation.get() == generation {
+                    obj.imp().picture.preview().set_paintable(Some(media));
+                }
+            }
+        ));
+        media.connect_error_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |media| {
+                if obj.imp().generation.get() == generation {
+                    if let Some(error) = media.error() {
+                        obj.stop_video();
+                        if let Some(transfer) = obj.imp().download_button.transfer() {
+                            transfer.fail(&error.to_string());
+                        }
+                    }
+                }
+            }
+        ));
         if !imp.is_animation.get() {
-            media.connect_timestamp_notify(clone!(#[weak(rename_to = obj)] self, move |media| {
-                let time = (media.duration() - media.timestamp()) / i64::pow(10, 6);
-                obj.update_remaining_time(time);
-            }));
+            media.connect_timestamp_notify(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |media| {
+                    if obj.imp().generation.get() == generation {
+                        obj.update_remaining_time(
+                            ((media.duration() - media.timestamp()) / 1_000_000).max(0),
+                        );
+                    }
+                }
+            ));
         }
-
-        imp.picture.set_paintable(Some(&media));
+        imp.media.replace(Some(media.clone()));
+        if media.is_prepared() {
+            imp.picture.preview().set_paintable(Some(&media));
+        }
+        media.play();
     }
 
     fn update_remaining_time(&self, time: i64) {
@@ -309,6 +383,9 @@ impl MessageVideo {
     }
 
     fn open_video(&self) {
+        if self.imp().download_button.handle_transfer() {
+            return;
+        }
         let Some(message) = self.imp().message.upgrade() else {
             return;
         };

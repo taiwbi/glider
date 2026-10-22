@@ -8,6 +8,8 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
+use crate::ui;
+
 const MAX_HEIGHT: i32 = 350;
 
 mod imp {
@@ -18,7 +20,7 @@ mod imp {
     pub(crate) struct MediaPicture {
         pub(super) aspect_ratio: Cell<f64>,
         #[template_child]
-        pub(super) picture: TemplateChild<gtk::Picture>,
+        pub(super) picture: TemplateChild<ui::MediaPreview>,
     }
 
     #[glib::object_subclass]
@@ -78,10 +80,16 @@ mod imp {
             let obj = self.obj();
             obj.set_overflow(gtk::Overflow::Hidden);
 
-            self.picture
-                .connect_paintable_notify(clone!(#[weak] obj, move |_| {
-                    obj.notify("paintable");
-                }));
+            self.picture.connect_notify_local(
+                Some("paintable"),
+                clone!(
+                    #[weak]
+                    obj,
+                    move |_, _| {
+                        obj.notify("paintable");
+                    }
+                ),
+            );
         }
 
         fn dispose(&self) {
@@ -132,6 +140,10 @@ glib::wrapper! {
 }
 
 impl MediaPicture {
+    pub(crate) fn preview(&self) -> &ui::MediaPreview {
+        &self.imp().picture
+    }
+
     pub(crate) fn paintable(&self) -> Option<gdk::Paintable> {
         self.imp().picture.paintable()
     }

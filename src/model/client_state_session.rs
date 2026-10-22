@@ -28,8 +28,8 @@ mod imp {
         pub(super) basic_groups: RefCell<HashMap<i64, model::BasicGroup>>,
         pub(super) supergroups: RefCell<HashMap<i64, model::Supergroup>>,
         pub(super) secret_chats: RefCell<HashMap<i32, model::SecretChat>>,
-        pub(super) downloading_files:
-            RefCell<HashMap<i32, Vec<async_channel::Sender<tdlib::types::File>>>>,
+        pub(super) file_transfers: RefCell<HashMap<i32, glib::WeakRef<model::FileTransfer>>>,
+        pub(super) active_file_transfers: RefCell<HashMap<i32, model::FileTransfer>>,
 
         #[property(get, set, construct_only)]
         pub(super) client: glib::WeakRef<model::Client>,
@@ -245,14 +245,18 @@ impl ClientStateSession {
         self.imp().users.borrow_mut().insert(user_id, user.clone());
 
         let client_id = self.client_().id();
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            match tdlib::functions::get_user(user_id, client_id).await {
-                Ok(tdlib::enums::User::User(td_user)) => {
-                    obj.upsert_user(td_user);
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                match tdlib::functions::get_user(user_id, client_id).await {
+                    Ok(tdlib::enums::User::User(td_user)) => {
+                        obj.upsert_user(td_user);
+                    }
+                    Err(e) => log::warn!("Failed to fetch user {user_id}: {e:?}"),
                 }
-                Err(e) => log::warn!("Failed to fetch user {user_id}: {e:?}"),
             }
-        }));
+        ));
 
         user
     }
@@ -353,6 +357,33 @@ impl ClientStateSession {
         self.notify_channel_chats_notification_settings();
     }
 
+    pub(crate) fn file_transfer(&self, file: &tdlib::types::File) -> model::FileTransfer {
+        let existing = self
+            .imp()
+            .file_transfers
+            .borrow()
+            .get(&file.id)
+            .and_then(|t| t.upgrade());
+        if let Some(transfer) = existing {
+            transfer.refresh();
+            return transfer;
+        }
+        let transfer = model::FileTransfer::new(self, file);
+        let mut transfers = self.imp().file_transfers.borrow_mut();
+        transfers.retain(|_, transfer| transfer.upgrade().is_some());
+        transfers.insert(file.id, transfer.downgrade());
+        transfer
+    }
+
+    pub(crate) fn retain_file_transfer(&self, transfer: &model::FileTransfer, active: bool) {
+        let mut transfers = self.imp().active_file_transfers.borrow_mut();
+        if active {
+            transfers.insert(transfer.file_id(), transfer.clone());
+        } else {
+            transfers.remove(&transfer.file_id());
+        }
+    }
+
     /// Downloads a file of the specified id. This will only return when the file
     /// downloading has completed or has failed.
     pub(crate) async fn download_file(
@@ -362,63 +393,29 @@ impl ClientStateSession {
         let client_id = self.client_().id();
         let result = tdlib::functions::download_file(file_id, 5, 0, 0, true, client_id).await;
 
-        result.map(|data| {
-            let tdlib::enums::File::File(file) = data;
-            file
-        })
-    }
-
-    /// Downloads a file of the specified id and calls a closure every time there's an update
-    /// about the progress or when the download has completed.
-    pub(crate) fn download_file_with_updates<F: Fn(tdlib::types::File) + 'static>(
-        &self,
-        file_id: i32,
-        f: F,
-    ) {
-        let (sender, receiver) = async_channel::unbounded::<tdlib::types::File>();
-
-        glib::spawn_future_local(async move {
-            while let Ok(file) = receiver.recv().await {
-                let is_active = file.local.is_downloading_active;
-                f(file);
-                if !is_active {
-                    break;
-                }
+        match result {
+            Ok(tdlib::enums::File::File(file)) => {
+                self.handle_file_update(file.clone());
+                Ok(file)
             }
-        });
-
-        let mut downloading_files = self.imp().downloading_files.borrow_mut();
-        match downloading_files.entry(file_id) {
-            Entry::Occupied(mut entry) => {
-                entry.get_mut().push(sender);
-            }
-            Entry::Vacant(entry) => {
-                entry.insert(vec![sender]);
-
-                let client_id = self.client_().id();
-                utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                    let result = tdlib::functions::download_file(file_id, 5, 0, 0, false, client_id).await;
-                    match result {
-                        Ok(tdlib::enums::File::File(file)) => {
-                            obj.handle_file_update(file);
-                        }
-                        Err(e) => {
-                            log::warn!("Error downloading a file: {:?}", e);
-                        }
+            Err(error) => {
+                let transfer = self
+                    .imp()
+                    .file_transfers
+                    .borrow()
+                    .get(&file_id)
+                    .and_then(|t| t.upgrade());
+                if let Some(transfer) = transfer {
+                    if !matches!(
+                        transfer.state(),
+                        model::FileTransferState::Downloaded | model::FileTransferState::Cancelling
+                    ) {
+                        transfer.fail(&error.message);
                     }
-                }));
+                }
+                Err(error)
             }
         }
-    }
-
-    pub(crate) fn cancel_download_file(&self, file_id: i32) {
-        let client_id = self.client_().id();
-        utils::spawn(async move {
-            if let Err(e) = tdlib::functions::cancel_download_file(file_id, false, client_id).await
-            {
-                log::warn!("Error canceling a file: {:?}", e);
-            }
-        });
     }
 
     fn handle_chat_position_update(
@@ -445,19 +442,14 @@ impl ClientStateSession {
     }
 
     fn handle_file_update(&self, file: tdlib::types::File) {
-        let mut downloading_files = self.imp().downloading_files.borrow_mut();
-        if let Entry::Occupied(mut entry) = downloading_files.entry(file.id) {
-            // Keep only the senders with which it was possible to send successfully.
-            // It is indeed possible that the object that created the sender and receiver and
-            // attached it to the default main context has been disposed in the meantime, in
-            // which case the receiver is dropped and `try_send` fails.
-            entry
-                .get_mut()
-                .retain(|sender| sender.try_send(file.clone()).is_ok());
-
-            if !file.local.is_downloading_active || entry.get().is_empty() {
-                entry.remove();
-            }
+        let transfer = self
+            .imp()
+            .file_transfers
+            .borrow()
+            .get(&file.id)
+            .and_then(|t| t.upgrade());
+        if let Some(transfer) = transfer {
+            transfer.update(&file);
         }
     }
 

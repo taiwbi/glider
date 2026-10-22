@@ -3,16 +3,16 @@ use std::cell::RefCell;
 use std::path::Path;
 
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use glib::clone;
-use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::CompositeTemplate;
 
 use super::super::audio::format_duration;
-use super::super::document::file_status::FileStatus;
 use crate::model;
+use crate::model::FileTransferState;
 use crate::ui;
 use crate::utils;
 
@@ -26,7 +26,6 @@ mod imp {
     pub(crate) struct AlbumFileRow {
         pub(super) message: glib::WeakRef<model::Message>,
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
-        pub(super) status_handler_id: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) player_handlers: RefCell<Vec<glib::SignalHandlerId>>,
         pub(super) duration: Cell<i32>,
         pub(super) is_audio: Cell<bool>,
@@ -36,9 +35,9 @@ mod imp {
         #[template_child]
         pub(super) click: TemplateChild<gtk::GestureClick>,
         #[template_child]
-        pub(super) thumbnail_picture: TemplateChild<gtk::Picture>,
+        pub(super) thumbnail_picture: TemplateChild<ui::MediaPreview>,
         #[template_child]
-        pub(super) status_indicator: TemplateChild<ui::MessageDocumentStatusIndicator>,
+        pub(super) status_indicator: TemplateChild<ui::FileTransferButton>,
         #[template_child]
         pub(super) title_label: TemplateChild<gtk::Label>,
         #[template_child]
@@ -65,11 +64,40 @@ mod imp {
     impl ObjectImpl for AlbumFileRow {
         fn constructed(&self) {
             self.parent_constructed();
-            self.obj().connect_player();
+            let obj = self.obj();
+            obj.connect_player();
+            self.click.connect_released(clone!(
+                #[weak]
+                obj,
+                move |_, _, _, _| {
+                    if !obj.imp().status_indicator.handle_transfer() {
+                        obj.open_file();
+                    }
+                }
+            ));
+            self.status_indicator.connect_ready_activated(clone!(
+                #[weak]
+                obj,
+                move |_| obj.open_file()
+            ));
+            self.status_indicator.connect_transfer_changed(clone!(
+                #[weak]
+                obj,
+                move |_| obj.sync_transfer()
+            ));
         }
 
         fn dispose(&self) {
             self.obj().disconnect_player();
+            if let Some(message) = self.message.upgrade() {
+                if let Some(handler) = self.handler_id.take() {
+                    message.disconnect(handler);
+                }
+            }
+            self.status_indicator
+                .set_transfer(None::<&model::FileTransfer>);
+            self.thumbnail_picture.reset();
+            self.dispose_template();
         }
     }
 
@@ -104,12 +132,18 @@ impl AlbumFileRow {
             imp.downloaded_path.replace(None);
         }
 
+        imp.status_indicator
+            .set_transfer(None::<&model::FileTransfer>);
+        imp.thumbnail_picture.reset();
         imp.message.set(Some(message));
 
-        let handler_id =
-            message.connect_content_notify(clone!(#[weak(rename_to = obj)] self, move |message| {
+        let handler_id = message.connect_content_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |message| {
                 obj.update_content(message);
-            }));
+            }
+        ));
         imp.handler_id.replace(Some(handler_id));
 
         self.update_content(message);
@@ -150,130 +184,59 @@ impl AlbumFileRow {
                 imp.title_label.set_label(&data.document.file_name);
                 imp.performer_label.set_visible(false);
 
-                self.set_thumbnail(data.document.thumbnail, data.document.minithumbnail, &session);
+                self.set_thumbnail(
+                    data.document.thumbnail,
+                    data.document.minithumbnail,
+                    &session,
+                );
                 self.update_status(data.document.document, session);
             }
             _ => {}
         }
     }
 
-    fn update_status(
-        &self,
-        file: tdlib::types::File,
-        session: model::ClientStateSession,
-    ) -> FileStatus {
-        let status = FileStatus::from(&file);
-
-        let size = file.size.max(file.expected_size) as u64;
-
-        if status == FileStatus::Downloaded {
-            self.imp()
-                .downloaded_path
-                .replace(Some(file.local.path.clone()));
-        }
-
-        self.update_subtitle_label(status, size);
-        self.update_button(file, session, status);
-
-        status
+    fn update_status(&self, file: tdlib::types::File, session: model::ClientStateSession) {
+        self.imp().status_indicator.set_file(&session, &file);
+        self.sync_transfer();
     }
 
-    fn update_button(
-        &self,
-        file: tdlib::types::File,
-        session: model::ClientStateSession,
-        status: FileStatus,
-    ) {
+    fn sync_transfer(&self) {
         let imp = self.imp();
-        let click = &*imp.click;
-        let file_id = file.id;
-
-        let handler_id = match status {
-            FileStatus::Downloading(_) | FileStatus::Uploading(_) => {
-                imp.status_indicator.set_status(status);
-                return;
-            }
-            FileStatus::CanBeDownloaded => {
-                imp.status_indicator.set_status(status);
-
-                // Download file
-                click.connect_released(clone!(#[weak(rename_to = obj)] self, #[weak] session, move |click, _, _, _| {
-                    session.download_file_with_updates(file_id, clone!(#[weak] obj, #[weak] session, move |file| {
-                        obj.update_status(file, session);
-                    }));
-
-                    let imp = obj.imp();
-
-                    imp.status_indicator.set_status(FileStatus::Downloading(0.0));
-                    let handler_id = click.connect_released(clone!(#[weak] session, move |_, _, _, _| {
-                        session.cancel_download_file(file_id);
-                    }));
-                    if let Some(handler_id) = imp.status_handler_id.replace(Some(handler_id)) {
-                        click.disconnect(handler_id);
-                    }
-                }))
-            }
-            FileStatus::Downloaded => {
-                imp.status_indicator.set_status(status);
-
-                if imp.is_audio.get() {
-                    self.sync_playback_state();
-
-                    click.connect_released(clone!(#[weak(rename_to = obj)] self, move |_, _, _, _| {
-                        obj.play_from_here();
-                    }))
-                } else {
-                    // Open file
-                    if imp.thumbnail_picture.file().is_some() {
-                        imp.status_indicator.set_visible(false);
-                    }
-                    let gio_file = gio::File::for_path(&file.local.path);
-                    click.connect_released(move |_, _, _, _| {
-                        if let Err(err) = gio::AppInfo::launch_default_for_uri(
-                            &gio_file.uri(),
-                            gio::AppLaunchContext::NONE,
-                        ) {
-                            log::error!("Error: {}", err);
-                        }
-                    })
-                }
-            }
+        let Some(transfer) = imp.status_indicator.transfer() else {
+            return;
         };
-
-        if let Some(handler_id) = imp.status_handler_id.replace(Some(handler_id)) {
-            click.disconnect(handler_id);
+        let ready = transfer.state() == FileTransferState::Downloaded;
+        imp.downloaded_path
+            .replace(ready.then(|| transfer.local_path()));
+        imp.thumbnail_picture.set_downloaded(ready);
+        if ready && imp.is_audio.get() {
+            self.sync_playback_state();
+        } else if imp.is_audio.get()
+            && !matches!(
+                transfer.state(),
+                FileTransferState::Downloading
+                    | FileTransferState::Cancelling
+                    | FileTransferState::Uploading
+            )
+        {
+            imp.subtitle_label.set_label(&format!(
+                "{} · {}",
+                format_duration(imp.duration.get() as i64),
+                transfer.size_label()
+            ));
+        } else {
+            imp.subtitle_label.set_label(&transfer.size_label());
         }
     }
 
-    fn update_subtitle_label(&self, status: FileStatus, size: u64) {
-        let imp = self.imp();
-
-        match status {
-            FileStatus::Downloading(progress) | FileStatus::Uploading(progress) => {
-                let downloaded = glib::format_size((size as f64 * progress) as u64);
-                let full_size = glib::format_size(size);
-
-                imp.subtitle_label
-                    .set_label(&format!("{downloaded} / {full_size}"));
-            }
-            FileStatus::CanBeDownloaded => {
-                if imp.is_audio.get() {
-                    imp.subtitle_label.set_label(&format!(
-                        "{} · {}",
-                        format_duration(imp.duration.get() as i64),
-                        glib::format_size(size)
-                    ));
-                } else {
-                    imp.subtitle_label.set_label(&glib::format_size(size));
-                }
-            }
-            FileStatus::Downloaded => {
-                if imp.is_audio.get() {
-                    self.sync_playback_state();
-                } else {
-                    imp.subtitle_label.set_label(&glib::format_size(size));
-                }
-            }
+    fn open_file(&self) {
+        if self.imp().is_audio.get() {
+            self.play_from_here();
+            return;
+        }
+        if let Some(path) = self.imp().status_indicator.ready_path() {
+            let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(path)));
+            launcher.launch(gtk::Window::NONE, gio::Cancellable::NONE, |_| {});
         }
     }
 
@@ -284,38 +247,15 @@ impl AlbumFileRow {
         session: &model::ClientStateSession,
     ) {
         let imp = self.imp();
-
-        if let Some(thumbnail) = thumbnail {
-            imp.status_indicator.set_masked(false);
-            imp.thumbnail_picture.set_visible(true);
+        let has_thumbnail = thumbnail.is_some() || minithumbnail.is_some();
+        imp.thumbnail_picture.set_visible(has_thumbnail);
+        if has_thumbnail {
             imp.file_box.add_css_class("with-thumbnail");
-
-            if thumbnail.file.local.is_downloading_completed {
-                imp.thumbnail_picture
-                    .set_filename(Some(&thumbnail.file.local.path));
-            } else {
-                if let Some(minithumbnail) = minithumbnail {
-                    let minithumbnail = gdk::Texture::from_bytes(&glib::Bytes::from_owned(
-                        glib::base64_decode(&minithumbnail.data),
-                    ))
-                    .unwrap();
-                    imp.thumbnail_picture.set_paintable(Some(&minithumbnail));
-                }
-
-                utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-                    if let Ok(file) = session.download_file(thumbnail.file.id).await {
-                        obj.imp()
-                            .thumbnail_picture
-                            .set_filename(Some(&file.local.path));
-                    }
-                }));
-            }
         } else {
-            imp.status_indicator.set_masked(true);
-            imp.thumbnail_picture.set_visible(false);
-            imp.thumbnail_picture.set_paintable(gdk::Paintable::NONE);
             imp.file_box.remove_css_class("with-thumbnail");
         }
+        imp.thumbnail_picture
+            .show_thumbnail(thumbnail, minithumbnail, session);
     }
 
     fn connect_player(&self) {
@@ -324,15 +264,25 @@ impl AlbumFileRow {
 
         handlers.push(player.connect_notify_local(
             Some("playing"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| obj.sync_playback_state()),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| obj.sync_playback_state()
+            ),
         ));
         handlers.push(player.connect_notify_local(
             Some("position"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| obj.sync_playback_state()),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| obj.sync_playback_state()
+            ),
         ));
-        handlers.push(player.connect_current_changed(
-            clone!(#[weak(rename_to = obj)] self, move |_| obj.sync_playback_state()),
-        ));
+        handlers.push(player.connect_current_changed(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| obj.sync_playback_state()
+        )));
 
         self.imp().player_handlers.replace(handlers);
     }
@@ -369,14 +319,18 @@ impl AlbumFileRow {
         }
         player.play_tracks(vec![track], 0);
 
-        utils::spawn(clone!(#[weak] player, async move {
-            if let Ok(mut messages) = chat.search_audio_messages().await {
-                messages.reverse();
-                let tracks: Vec<ui::Track> =
-                    messages.iter().filter_map(ui::Track::for_audio).collect();
-                player.set_queue_keep_current(tracks);
+        utils::spawn(clone!(
+            #[weak]
+            player,
+            async move {
+                if let Ok(mut messages) = chat.search_audio_messages().await {
+                    messages.reverse();
+                    let tracks: Vec<ui::Track> =
+                        messages.iter().filter_map(ui::Track::for_audio).collect();
+                    player.set_queue_keep_current(tracks);
+                }
             }
-        }));
+        ));
     }
 
     fn sync_playback_state(&self) {
@@ -402,11 +356,18 @@ impl AlbumFileRow {
         let is_current = player.is_current(message.chat_().id(), message.id());
         let playing = is_current && player.is_playing();
 
-        imp.status_indicator.set_icon_name(if playing {
-            "media-playback-pause-symbolic"
-        } else {
-            "media-playback-start-symbolic"
-        });
+        imp.status_indicator.set_ready_action(
+            if playing {
+                "media-playback-pause-symbolic"
+            } else {
+                "media-playback-start-symbolic"
+            },
+            &if playing {
+                gettext("Pause")
+            } else {
+                gettext("Play")
+            },
+        );
 
         if is_current {
             let position = player.property::<f64>("position") as i64;

@@ -14,13 +14,12 @@ template $PaplAlbumFileRow : Adw.Bin {
     Overlay {
 
       [overlay]
-      Picture thumbnail_picture {
-        content-fit: cover;
+      $PaplMediaPreview thumbnail_picture {
         visible: false;
       }
 
       [overlay]
-      $PaplMessageDocumentStatusIndicator status_indicator {
+      $PaplFileTransferButton status_indicator {
         halign: center;
         valign: center;
       }

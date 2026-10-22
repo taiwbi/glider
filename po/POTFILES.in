@@ -27,6 +27,7 @@ src/model/client_state_logging_out.rs
 src/model/client_state_session.rs
 src/model/country_info.rs
 src/model/country_list.rs
+src/model/file_transfer.rs
 src/model/message.rs
 src/model/message_forward_info.rs
 src/model/message_interaction_info.rs
@@ -49,11 +50,13 @@ src/ui/components/avatar_map_marker.rs
 src/ui/components/avatar_with_selection.blp
 src/ui/components/avatar_with_selection.rs
 src/ui/components/circular_progress_bar.rs
+src/ui/components/file_transfer_button.rs
 src/ui/components/icon_map_marker.blp
 src/ui/components/icon_map_marker.rs
 src/ui/components/map.blp
 src/ui/components/map.rs
 src/ui/components/map_marker.rs
+src/ui/components/media_preview.rs
 src/ui/components/message_entry.blp
 src/ui/components/message_entry.rs
 src/ui/components/mod.rs
@@ -61,6 +64,8 @@ src/ui/components/phone_number_input.blp
 src/ui/components/phone_number_input.rs
 src/ui/components/snow.rs
 src/ui/components/sticker.rs
+src/ui/components/transfer_indicator.blp
+src/ui/components/transfer_indicator.rs
 src/ui/login/code.blp
 src/ui/login/code.rs
 src/ui/login/mod.blp
@@ -102,11 +107,8 @@ src/ui/session/content/message_row/bubble.blp
 src/ui/session/content/message_row/comments.blp
 src/ui/session/content/message_row/comments.rs
 src/ui/session/content/message_row/bubble.rs
-src/ui/session/content/message_row/document/file_status.rs
 src/ui/session/content/message_row/document/mod.blp
 src/ui/session/content/message_row/document/mod.rs
-src/ui/session/content/message_row/document/status_indicator.blp
-src/ui/session/content/message_row/document/status_indicator.rs
 src/ui/session/content/message_row/indicators.blp
 src/ui/session/content/message_row/indicators.rs
 src/ui/session/content/message_row/label.blp

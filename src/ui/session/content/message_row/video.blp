@@ -19,7 +19,9 @@ template $PaplMessageVideo : $PaplMessageBase {
       styles ["media"]
 
       prefix: Overlay {
-        $PaplMessageMediaPicture picture {}
+        $PaplMessageMediaPicture picture {
+          GestureClick click { button: 1; }
+        }
 
         [overlay]
         Label indicator {
@@ -29,8 +31,10 @@ template $PaplMessageVideo : $PaplMessageBase {
           styles ["osd-indicator"]
         }
 
-        GestureClick click {
-          button: 1;
+        [overlay]
+        $PaplFileTransferButton download_button {
+          hide-when-ready: true;
+          styles ["media-download"]
         }
       };
     }

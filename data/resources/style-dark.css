@@ -23,7 +23,7 @@ messagebubble.outgoing.location circularprogressbar {
   color: @accent_fg_color;
 }
 
-messagebubble.document.outgoing .file > overlay > statusindicator {
+messagebubble.document.outgoing .file > overlay > button.file-transfer {
   color: white;
 }
 

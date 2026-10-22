@@ -1,0 +1,226 @@
+use std::cell::Cell;
+use std::cell::RefCell;
+use std::sync::OnceLock;
+
+use gettextrs::gettext;
+use glib::clone;
+use gtk::glib;
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
+
+use crate::model;
+use crate::model::FileTransferState;
+use crate::ui;
+
+mod imp {
+    use super::*;
+
+    #[derive(Debug, Default, glib::Properties)]
+    #[properties(wrapper_type = super::FileTransferButton)]
+    pub(crate) struct FileTransferButton {
+        #[property(get, set = Self::set_transfer, explicit_notify, nullable)]
+        pub(super) transfer: RefCell<Option<model::FileTransfer>>,
+        #[property(get, set = Self::set_hide_when_ready, explicit_notify)]
+        pub(super) hide_when_ready: Cell<bool>,
+        pub(super) handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) indicator: ui::TransferIndicator,
+        pub(super) ready_icon: RefCell<String>,
+        pub(super) ready_label: RefCell<String>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for FileTransferButton {
+        const NAME: &'static str = "PaplFileTransferButton";
+        type Type = super::FileTransferButton;
+        type ParentType = gtk::Button;
+    }
+
+    #[glib::derived_properties]
+    impl ObjectImpl for FileTransferButton {
+        fn constructed(&self) {
+            self.parent_constructed();
+            let obj = self.obj();
+            obj.add_css_class("file-transfer");
+            obj.add_css_class("circular");
+            obj.set_halign(gtk::Align::Center);
+            obj.set_valign(gtk::Align::Center);
+            obj.set_child(Some(&self.indicator));
+            self.ready_icon.replace("folder-documents-symbolic".into());
+            self.ready_label.replace(gettext("Open File"));
+            obj.connect_clicked(|obj| {
+                if !obj.handle_transfer() {
+                    obj.emit_by_name::<()>("ready-activated", &[]);
+                }
+            });
+        }
+
+        fn signals() -> &'static [glib::subclass::Signal] {
+            static SIGNALS: OnceLock<Vec<glib::subclass::Signal>> = OnceLock::new();
+            SIGNALS.get_or_init(|| {
+                vec![
+                    glib::subclass::Signal::builder("ready-activated").build(),
+                    glib::subclass::Signal::builder("transfer-changed").build(),
+                ]
+            })
+        }
+
+        fn dispose(&self) {
+            self.set_transfer(None);
+        }
+    }
+
+    impl WidgetImpl for FileTransferButton {}
+    impl ButtonImpl for FileTransferButton {}
+
+    impl FileTransferButton {
+        fn set_transfer(&self, transfer: Option<model::FileTransfer>) {
+            if *self.transfer.borrow() == transfer {
+                return;
+            }
+            if let Some(old) = self.transfer.take() {
+                if let Some(handler) = self.handler.take() {
+                    old.disconnect(handler);
+                }
+            }
+            if let Some(transfer) = transfer.as_ref() {
+                let obj = self.obj();
+                let handler = transfer.connect_notify_local(
+                    None,
+                    clone!(
+                        #[weak]
+                        obj,
+                        move |_, _| {
+                            obj.update();
+                        }
+                    ),
+                );
+                self.handler.replace(Some(handler));
+            }
+            self.transfer.replace(transfer);
+            let obj = self.obj();
+            obj.notify_transfer();
+            obj.update();
+        }
+
+        fn set_hide_when_ready(&self, hide: bool) {
+            if self.hide_when_ready.replace(hide) != hide {
+                self.obj().notify_hide_when_ready();
+                self.obj().update();
+            }
+        }
+    }
+}
+
+glib::wrapper! {
+    pub(crate) struct FileTransferButton(ObjectSubclass<imp::FileTransferButton>)
+        @extends gtk::Widget, gtk::Button,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Actionable;
+}
+
+impl Default for FileTransferButton {
+    fn default() -> Self {
+        glib::Object::new()
+    }
+}
+
+impl FileTransferButton {
+    pub(crate) fn set_file(&self, session: &model::ClientStateSession, file: &tdlib::types::File) {
+        self.set_transfer(Some(session.file_transfer(file)));
+    }
+
+    /// Returns true when this click was consumed by a transfer action.
+    pub(crate) fn handle_transfer(&self) -> bool {
+        let Some(transfer) = self.transfer() else {
+            return true;
+        };
+        if transfer.is_ready() {
+            return false;
+        }
+        match transfer.state() {
+            FileTransferState::Idle | FileTransferState::Failed => transfer.download(),
+            FileTransferState::Downloading => transfer.cancel(),
+            _ => {}
+        }
+        true
+    }
+
+    pub(crate) fn ready_path(&self) -> Option<String> {
+        self.transfer()
+            .filter(|t| t.is_ready())
+            .map(|t| t.local_path())
+    }
+
+    pub(crate) fn preview_path(&self) -> Option<String> {
+        let transfer = self.transfer()?;
+        if transfer.state() == FileTransferState::Uploading
+            && !transfer.local_path().is_empty()
+            && std::path::Path::new(&transfer.local_path()).exists()
+        {
+            Some(transfer.local_path())
+        } else {
+            self.ready_path()
+        }
+    }
+
+    pub(crate) fn set_ready_action(&self, icon: &str, label: &str) {
+        self.imp().ready_icon.replace(icon.into());
+        self.imp().ready_label.replace(label.into());
+        if self
+            .transfer()
+            .is_some_and(|t| t.state() == FileTransferState::Downloaded)
+        {
+            self.imp().indicator.set_icon_name(icon);
+            self.update_property(&[gtk::accessible::Property::Label(label)]);
+        }
+    }
+
+    fn update(&self) {
+        use FileTransferState::*;
+        let Some(transfer) = self.transfer() else {
+            self.set_sensitive(false);
+            return;
+        };
+        let state = transfer.state();
+        let imp = self.imp();
+        imp.indicator.set_status(state, transfer.progress());
+        self.set_visible(!(self.hide_when_ready() && state == Downloaded));
+        self.set_sensitive(!matches!(state, Uploading | Cancelling | Unavailable));
+        let label = match state {
+            Idle => gettext("Download"),
+            Downloading => gettext("Cancel Download"),
+            Cancelling => gettext("Cancelling Download"),
+            Uploading => gettext("Uploading"),
+            Failed => gettext("Retry Download"),
+            Unavailable => gettext("File Unavailable"),
+            Downloaded => {
+                imp.indicator.set_icon_name(&imp.ready_icon.borrow());
+                imp.ready_label.borrow().clone()
+            }
+        };
+        let description = if state == Failed {
+            transfer.error()
+        } else {
+            transfer.size_label()
+        };
+        self.set_tooltip_text(Some(&description));
+        self.update_property(&[
+            gtk::accessible::Property::Label(&label),
+            gtk::accessible::Property::Description(&description),
+        ]);
+        self.emit_by_name::<()>("transfer-changed", &[]);
+    }
+
+    pub(crate) fn connect_transfer_changed<F: Fn(&Self) + 'static>(&self, f: F) {
+        self.connect_local("transfer-changed", false, move |values| {
+            f(&values[0].get::<Self>().unwrap());
+            None
+        });
+    }
+
+    pub(crate) fn connect_ready_activated<F: Fn(&Self) + 'static>(&self, f: F) {
+        self.connect_local("ready-activated", false, move |values| {
+            f(&values[0].get::<Self>().unwrap());
+            None
+        });
+    }
+}

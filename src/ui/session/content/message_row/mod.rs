@@ -39,7 +39,6 @@ pub(crate) use self::base::MessageBaseImpl;
 pub(crate) use self::bubble::MessageBubble;
 pub(crate) use self::comments::MessageComments;
 pub(crate) use self::document::MessageDocument;
-pub(crate) use self::document::StatusIndicator as MessageDocumentStatusIndicator;
 pub(crate) use self::indicators::MessageIndicators;
 pub(crate) use self::inline_keyboard::InlineKeyboard;
 pub(crate) use self::label::MessageLabel;
