@@ -101,8 +101,6 @@ mod imp {
         #[template_child]
         pub(super) status_label: TemplateChild<gtk::Label>,
         #[template_child]
-        pub(super) spinner: TemplateChild<gtk::Spinner>,
-        #[template_child]
         pub(super) retry_button: TemplateChild<gtk::Button>,
     }
 
@@ -427,8 +425,6 @@ impl ProfilePreferencesPage {
         imp.music_list
             .set_sensitive(enabled && !imp.music_loading.get());
         imp.save_button.set_sensitive(enabled && self.has_changes());
-        imp.spinner.set_spinning(imp.busy.get());
-        imp.spinner.set_visible(imp.busy.get());
     }
 
     fn set_status(&self, text: &str) {
