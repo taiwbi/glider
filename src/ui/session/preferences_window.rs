@@ -5,6 +5,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gettextrs::gettext;
 use glib::clone;
+use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
 use gtk::CompositeTemplate;
@@ -21,6 +22,16 @@ mod imp {
     pub(crate) struct PreferencesWindow {
         pub(super) session: OnceCell<ui::Session>,
         #[template_child]
+        pub(super) split_view: TemplateChild<adw::NavigationSplitView>,
+        #[template_child]
+        pub(super) sidebar: TemplateChild<adw::ViewSwitcherSidebar>,
+        #[template_child]
+        pub(super) stack: TemplateChild<adw::ViewStack>,
+        #[template_child]
+        pub(super) content_page: TemplateChild<adw::NavigationPage>,
+        #[template_child]
+        pub(super) toast_overlay: TemplateChild<adw::ToastOverlay>,
+        #[template_child]
         pub(super) follow_system_colors_switch: TemplateChild<gtk::Switch>,
         #[template_child]
         pub(super) dark_theme_switch: TemplateChild<gtk::Switch>,
@@ -32,10 +43,19 @@ mod imp {
     impl ObjectSubclass for PreferencesWindow {
         const NAME: &'static str = "PaplPreferencesWindow";
         type Type = super::PreferencesWindow;
-        type ParentType = adw::PreferencesWindow;
+        type ParentType = adw::Window;
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
+
+            klass.install_action("preferences.close", None, |widget, _, _| {
+                widget.close();
+            });
+            klass.add_binding_action(
+                gdk::Key::Escape,
+                gdk::ModifierType::empty(),
+                "preferences.close",
+            );
 
             klass.install_action_async(
                 "preferences.clear-cache",
@@ -96,22 +116,25 @@ mod imp {
 
             obj.setup_bindings();
 
-            utils::spawn(clone!(#[weak] obj, async move {
-                obj.calculate_cache_size().await;
-            }));
+            utils::spawn(clone!(
+                #[weak]
+                obj,
+                async move {
+                    obj.calculate_cache_size().await;
+                }
+            ));
         }
     }
 
     impl WidgetImpl for PreferencesWindow {}
     impl WindowImpl for PreferencesWindow {}
     impl AdwWindowImpl for PreferencesWindow {}
-    impl PreferencesWindowImpl for PreferencesWindow {}
 }
 
 glib::wrapper! {
     pub(crate) struct PreferencesWindow(ObjectSubclass<imp::PreferencesWindow>)
-        @extends gtk::Widget, gtk::Window, adw::Window, adw::PreferencesWindow,
-        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Native, gtk::Root, gtk::ShortcutManager;
+        @extends gtk::Widget, gtk::Window, adw::Window,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Native, gtk::Root, gtk::ShortcutManager, gio::ActionGroup, gio::ActionMap;
 }
 
 impl PreferencesWindow {
@@ -124,6 +147,20 @@ impl PreferencesWindow {
 
     fn setup_bindings(&self) {
         let imp = self.imp();
+
+        imp.stack
+            .property_expression_weak("visible-child")
+            .chain_property::<adw::PreferencesPage>("title")
+            .bind(&imp.content_page.get(), "title", Some(self));
+
+        let split_view = &*imp.split_view;
+        imp.sidebar.connect_activated(clone!(
+            #[weak]
+            split_view,
+            move |_| {
+                split_view.set_show_content(true);
+            }
+        ));
 
         // 'Follow system colors' switch state handling
         imp.follow_system_colors_switch
@@ -143,8 +180,10 @@ impl PreferencesWindow {
 
         // 'Dark theme' switch state handling
         let follow_system_colors_switch = &*imp.follow_system_colors_switch;
-        imp.dark_theme_switch.connect_active_notify(
-            clone!(#[weak] follow_system_colors_switch, move |switch| {
+        imp.dark_theme_switch.connect_active_notify(clone!(
+            #[weak]
+            follow_system_colors_switch,
+            move |switch| {
                 if !follow_system_colors_switch.is_active() {
                     let style_manager = adw::StyleManager::default();
                     let settings = gio::Settings::new(config::APP_ID);
@@ -158,8 +197,8 @@ impl PreferencesWindow {
                         settings.set_string("color-scheme", "light").unwrap();
                     }
                 }
-            }),
-        );
+            }
+        ));
 
         // Make the 'Dark theme' switch insensitive if the 'Follow system colors'
         // switch is active
@@ -209,7 +248,9 @@ impl PreferencesWindow {
                 let size = glib::format_size(data.size as u64);
                 self.imp().cache_size_label.set_label(&size);
 
-                self.add_toast(adw::Toast::new(&gettext("Cache cleared")));
+                self.imp()
+                    .toast_overlay
+                    .add_toast(adw::Toast::new(&gettext("Cache cleared")));
             }
             Err(e) => {
                 log::warn!("Error optimizing the storage: {e:?}");

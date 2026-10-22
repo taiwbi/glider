@@ -31,6 +31,8 @@
     <file preprocess="xml-stripblanks">icons/scalable/status/media-playlist-shuffle-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/media-playlist-repeat-song-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/mimetypes/audio-x-generic-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/categories/applications-graphics-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/devices/drive-harddisk-symbolic.svg</file>
 
     <file preprocess="xml-stripblanks">icons/scalable/actions/go-up-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/media-playback-pause-symbolic.svg</file>
