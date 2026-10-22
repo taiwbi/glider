@@ -1,3 +1,4 @@
+mod auto_download;
 mod avatar;
 mod basic_group;
 mod chat;
@@ -52,6 +53,9 @@ use tdlib::types::FormattedText;
 use tdlib::types::ScopeNotificationSettings;
 use tdlib::types::UpdateNotificationGroup;
 
+pub(crate) use self::auto_download::within_size_limit;
+pub(crate) use self::auto_download::AutoDownloadKind;
+pub(crate) use self::auto_download::AutoDownloadScope;
 pub(crate) use self::avatar::Avatar;
 pub(crate) use self::basic_group::BasicGroup;
 pub(crate) use self::chat::Chat;

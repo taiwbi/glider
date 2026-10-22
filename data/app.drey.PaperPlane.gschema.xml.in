@@ -31,5 +31,203 @@
       <summary>Color Scheme</summary>
       <description>The color scheme to be used in the app</description>
     </key>
+    <key name="auto-download-private-voice-video" type="b">
+      <default>false</default>
+      <summary>Automatically download voice and video messages in private chats</summary>
+      <description>Download voice and video messages while browsing private chats, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-private-voice-video-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>10</default>
+      <summary>Maximum size for voice and video messages in private chats</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-private-photo" type="b">
+      <default>false</default>
+      <summary>Automatically download photos in private chats</summary>
+      <description>Download photos while browsing private chats, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-private-photo-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>10</default>
+      <summary>Maximum size for photos in private chats</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-private-animation" type="b">
+      <default>false</default>
+      <summary>Automatically download GIFs in private chats</summary>
+      <description>Download GIFs while browsing private chats, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-private-animation-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>50</default>
+      <summary>Maximum size for GIFs in private chats</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-private-video" type="b">
+      <default>false</default>
+      <summary>Automatically download videos in private chats</summary>
+      <description>Download videos while browsing private chats, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-private-video-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for videos in private chats</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-private-audio" type="b">
+      <default>false</default>
+      <summary>Automatically download music in private chats</summary>
+      <description>Download music while browsing private chats, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-private-audio-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for music in private chats</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-private-document" type="b">
+      <default>false</default>
+      <summary>Automatically download files in private chats</summary>
+      <description>Download files while browsing private chats, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-private-document-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for files in private chats</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-group-voice-video" type="b">
+      <default>false</default>
+      <summary>Automatically download voice and video messages in groups</summary>
+      <description>Download voice and video messages while browsing groups, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-group-voice-video-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>10</default>
+      <summary>Maximum size for voice and video messages in groups</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-group-photo" type="b">
+      <default>false</default>
+      <summary>Automatically download photos in groups</summary>
+      <description>Download photos while browsing groups, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-group-photo-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>10</default>
+      <summary>Maximum size for photos in groups</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-group-animation" type="b">
+      <default>false</default>
+      <summary>Automatically download GIFs in groups</summary>
+      <description>Download GIFs while browsing groups, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-group-animation-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>50</default>
+      <summary>Maximum size for GIFs in groups</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-group-video" type="b">
+      <default>false</default>
+      <summary>Automatically download videos in groups</summary>
+      <description>Download videos while browsing groups, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-group-video-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for videos in groups</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-group-audio" type="b">
+      <default>false</default>
+      <summary>Automatically download music in groups</summary>
+      <description>Download music while browsing groups, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-group-audio-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for music in groups</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-group-document" type="b">
+      <default>false</default>
+      <summary>Automatically download files in groups</summary>
+      <description>Download files while browsing groups, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-group-document-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for files in groups</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-channel-voice-video" type="b">
+      <default>false</default>
+      <summary>Automatically download voice and video messages in channels</summary>
+      <description>Download voice and video messages while browsing channels, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-channel-voice-video-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>10</default>
+      <summary>Maximum size for voice and video messages in channels</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-channel-photo" type="b">
+      <default>false</default>
+      <summary>Automatically download photos in channels</summary>
+      <description>Download photos while browsing channels, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-channel-photo-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>10</default>
+      <summary>Maximum size for photos in channels</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-channel-animation" type="b">
+      <default>false</default>
+      <summary>Automatically download GIFs in channels</summary>
+      <description>Download GIFs while browsing channels, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-channel-animation-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>50</default>
+      <summary>Maximum size for GIFs in channels</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-channel-video" type="b">
+      <default>false</default>
+      <summary>Automatically download videos in channels</summary>
+      <description>Download videos while browsing channels, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-channel-video-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for videos in channels</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-channel-audio" type="b">
+      <default>false</default>
+      <summary>Automatically download music in channels</summary>
+      <description>Download music while browsing channels, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-channel-audio-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for music in channels</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
+    <key name="auto-download-channel-document" type="b">
+      <default>false</default>
+      <summary>Automatically download files in channels</summary>
+      <description>Download files while browsing channels, subject to the configured size limit</description>
+    </key>
+    <key name="auto-download-channel-document-max-size" type="u">
+      <range min="1" max="4000"/>
+      <default>100</default>
+      <summary>Maximum size for files in channels</summary>
+      <description>Maximum automatic download size in MB (1 MB = 1,000,000 bytes)</description>
+    </key>
   </schema>
 </schemalist>

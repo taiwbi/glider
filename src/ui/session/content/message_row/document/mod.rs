@@ -176,7 +176,7 @@ impl MessageDocument {
                 &session,
             );
             imp.status_indicator
-                .set_file(&session, &data.document.document);
+                .set_file(message, &data.document.document);
             self.sync_transfer();
         }
     }

@@ -2,6 +2,7 @@ use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::time::Duration;
 
 use glib::clone;
@@ -30,6 +31,7 @@ mod imp {
         pub(super) secret_chats: RefCell<HashMap<i32, model::SecretChat>>,
         pub(super) file_transfers: RefCell<HashMap<i32, glib::WeakRef<model::FileTransfer>>>,
         pub(super) active_file_transfers: RefCell<HashMap<i32, model::FileTransfer>>,
+        pub(super) automatic_downloads: RefCell<HashSet<i32>>,
 
         #[property(get, set, construct_only)]
         pub(super) client: glib::WeakRef<model::Client>,
@@ -381,7 +383,18 @@ impl ClientStateSession {
             transfers.insert(transfer.file_id(), transfer.clone());
         } else {
             transfers.remove(&transfer.file_id());
+            if transfer.state() == model::FileTransferState::Downloaded {
+                self.imp()
+                    .automatic_downloads
+                    .borrow_mut()
+                    .remove(&transfer.file_id());
+            }
         }
+    }
+
+    // Keep attempts and cancellations across row recycling, including failed downloads.
+    pub(crate) fn claim_automatic_download(&self, file_id: i32) -> bool {
+        self.imp().automatic_downloads.borrow_mut().insert(file_id)
     }
 
     /// Downloads a file of the specified id. This will only return when the file

@@ -237,8 +237,7 @@ impl MessageVoiceNote {
             imp.time_label
                 .set_label(&format_duration(voice_note.duration as i64));
 
-            imp.status_indicator
-                .set_file(&message.chat_().session_(), &voice_note.voice);
+            imp.status_indicator.set_file(message, &voice_note.voice);
             self.sync_transfer();
         }
     }

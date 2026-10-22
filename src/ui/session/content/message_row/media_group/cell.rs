@@ -178,7 +178,7 @@ impl AlbumCell {
                 self.set_aspect_ratio(photo_size.width as f64 / photo_size.height as f64);
 
                 imp.picture.show_minithumbnail(data.photo.minithumbnail);
-                imp.download_button.set_file(&session, &photo_size.photo);
+                imp.download_button.set_file(message, &photo_size.photo);
             }
             MessageVideo(data) => {
                 imp.badge.set_visible(true);
@@ -192,7 +192,7 @@ impl AlbumCell {
                     &session,
                 );
 
-                imp.download_button.set_file(&session, &data.video.video);
+                imp.download_button.set_file(message, &data.video.video);
             }
             MessageAnimation(data) => {
                 imp.badge.set_visible(true);
@@ -206,7 +206,7 @@ impl AlbumCell {
                 );
 
                 imp.download_button
-                    .set_file(&session, &data.animation.animation);
+                    .set_file(message, &data.animation.animation);
             }
             _ => {}
         }

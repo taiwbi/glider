@@ -1,13 +1,16 @@
 use std::cell::Cell;
+use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use gettextrs::gettext;
 use glib::clone;
+use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
+use crate::config;
 use crate::model;
 use crate::model::FileTransferState;
 use crate::ui;
@@ -23,6 +26,10 @@ mod imp {
         #[property(get, set = Self::set_hide_when_ready, explicit_notify)]
         pub(super) hide_when_ready: Cell<bool>,
         pub(super) handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) settings: OnceCell<gio::Settings>,
+        pub(super) settings_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) download_policy:
+            Cell<Option<(model::AutoDownloadScope, model::AutoDownloadKind)>>,
         pub(super) indicator: ui::TransferIndicator,
         pub(super) ready_icon: RefCell<String>,
         pub(super) ready_label: RefCell<String>,
@@ -66,6 +73,9 @@ mod imp {
 
         fn dispose(&self) {
             self.set_transfer(None);
+            if let Some(handler) = self.settings_handler.take() {
+                self.settings.get().unwrap().disconnect(handler);
+            }
         }
     }
 
@@ -74,6 +84,9 @@ mod imp {
 
     impl FileTransferButton {
         fn set_transfer(&self, transfer: Option<model::FileTransfer>) {
+            if transfer.is_none() {
+                self.download_policy.set(None);
+            }
             if *self.transfer.borrow() == transfer {
                 return;
             }
@@ -124,8 +137,48 @@ impl Default for FileTransferButton {
 }
 
 impl FileTransferButton {
-    pub(crate) fn set_file(&self, session: &model::ClientStateSession, file: &tdlib::types::File) {
-        self.set_transfer(Some(session.file_transfer(file)));
+    pub(crate) fn set_file(&self, message: &model::Message, file: &tdlib::types::File) {
+        let imp = self.imp();
+        let chat = message.chat_();
+        imp.download_policy.set(
+            model::AutoDownloadKind::for_content(&message.content().0)
+                .map(|kind| (model::AutoDownloadScope::for_chat(&chat), kind)),
+        );
+        let settings = imp
+            .settings
+            .get_or_init(|| gio::Settings::new(config::APP_ID));
+        if imp.settings_handler.borrow().is_none() {
+            let handler = settings.connect_changed(
+                None,
+                clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, key| {
+                        if key.starts_with("auto-download-") {
+                            obj.maybe_download_automatically();
+                        }
+                    }
+                ),
+            );
+            imp.settings_handler.replace(Some(handler));
+        }
+        self.set_transfer(Some(chat.session_().file_transfer(file)));
+        self.maybe_download_automatically();
+    }
+
+    fn maybe_download_automatically(&self) {
+        let imp = self.imp();
+        let Some((scope, kind)) = imp.download_policy.get() else {
+            return;
+        };
+        let Some(settings) = imp.settings.get() else {
+            return;
+        };
+        if settings.boolean(&kind.enabled_key(scope)) {
+            if let Some(transfer) = self.transfer() {
+                transfer.download_automatically(settings.uint(&kind.limit_key(scope)));
+            }
+        }
     }
 
     /// Returns true when this click was consumed by a transfer action.
@@ -133,12 +186,13 @@ impl FileTransferButton {
         let Some(transfer) = self.transfer() else {
             return true;
         };
+        let was_downloading = transfer.state() == FileTransferState::Downloading;
         if transfer.is_ready() {
             return false;
         }
         match transfer.state() {
             FileTransferState::Idle | FileTransferState::Failed => transfer.download(),
-            FileTransferState::Downloading => transfer.cancel(),
+            FileTransferState::Downloading if was_downloading => transfer.cancel(),
             _ => {}
         }
         true
@@ -208,6 +262,7 @@ impl FileTransferButton {
             gtk::accessible::Property::Description(&description),
         ]);
         self.emit_by_name::<()>("transfer-changed", &[]);
+        self.maybe_download_automatically();
     }
 
     pub(crate) fn connect_transfer_changed<F: Fn(&Self) + 'static>(&self, f: F) {

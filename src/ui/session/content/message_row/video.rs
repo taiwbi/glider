@@ -154,14 +154,14 @@ impl ui::MessageBaseExt for MessageVideo {
             #[weak(rename_to = obj)]
             self,
             move |message| {
-                obj.update_content(message.content().0, &message.chat_().session_());
+                obj.update_content(message);
             }
         ));
         imp.handler_id.replace(Some(handler_id));
 
         self.update_video_note_forward_label(message);
 
-        self.update_content(message.content().0, &message.chat_().session_());
+        self.update_content(message);
 
         self.notify("message");
     }
@@ -227,11 +227,9 @@ impl MessageVideo {
         }
     }
 
-    fn update_content(
-        &self,
-        content: tdlib::enums::MessageContent,
-        session: &model::ClientStateSession,
-    ) {
+    fn update_content(&self, message: &model::Message) {
+        let content = message.content().0;
+        let session = message.chat_().session_();
         let imp = self.imp();
         self.stop_video();
 
@@ -286,8 +284,8 @@ impl MessageVideo {
 
         imp.picture
             .preview()
-            .show_thumbnail(thumbnail, minithumbnail, session);
-        imp.download_button.set_file(session, &file);
+            .show_thumbnail(thumbnail, minithumbnail, &session);
+        imp.download_button.set_file(message, &file);
         self.sync_transfer();
     }
 

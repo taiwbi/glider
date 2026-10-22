@@ -6,6 +6,7 @@ src/application.rs
 src/expressions.rs
 src/i18n.rs
 src/main.rs
+src/model/auto_download.rs
 src/model/avatar.rs
 src/model/basic_group.rs
 src/model/chat.rs

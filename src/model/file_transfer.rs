@@ -270,6 +270,20 @@ impl FileTransfer {
         });
     }
 
+    pub(crate) fn download_automatically(&self, limit_mb: u32) {
+        if self.state() != FileTransferState::Idle
+            || !model::within_size_limit(self.total_bytes(), limit_mb)
+        {
+            return;
+        }
+        let Some(session) = self.imp().session.upgrade() else {
+            return;
+        };
+        if session.claim_automatic_download(self.file_id()) {
+            self.download();
+        }
+    }
+
     pub(crate) fn cancel(&self) {
         if self.state() != FileTransferState::Downloading {
             return;
@@ -278,6 +292,7 @@ impl FileTransfer {
             return;
         };
         // Wait for an in-flight start response before sending cancellation.
+        session.claim_automatic_download(self.file_id());
         self.set_state(FileTransferState::Cancelling);
         if !self.imp().requesting.get() {
             self.send_cancel(&session);

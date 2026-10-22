@@ -237,10 +237,8 @@ impl MessageAudio {
 
             imp.duration.set(audio.duration);
 
-            let session = message.chat_().session_();
-
             self.try_load_album_cover(message);
-            imp.status_indicator.set_file(&session, &audio.audio);
+            imp.status_indicator.set_file(message, &audio.audio);
             self.sync_transfer();
         }
     }

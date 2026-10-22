@@ -217,8 +217,7 @@ impl MessagePhoto {
             imp.picture
                 .preview()
                 .show_minithumbnail(data.photo.minithumbnail);
-            imp.download_button
-                .set_file(&message.chat_().session_(), &photo_size.photo);
+            imp.download_button.set_file(message, &photo_size.photo);
             self.sync_transfer();
         }
     }

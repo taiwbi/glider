@@ -176,7 +176,7 @@ impl AlbumFileRow {
                     audio.album_cover_minithumbnail,
                     &session,
                 );
-                self.update_status(audio.audio, session);
+                self.update_status(audio.audio, message);
             }
             tdlib::enums::MessageContent::MessageDocument(data) => {
                 imp.is_audio.set(false);
@@ -189,14 +189,14 @@ impl AlbumFileRow {
                     data.document.minithumbnail,
                     &session,
                 );
-                self.update_status(data.document.document, session);
+                self.update_status(data.document.document, message);
             }
             _ => {}
         }
     }
 
-    fn update_status(&self, file: tdlib::types::File, session: model::ClientStateSession) {
-        self.imp().status_indicator.set_file(&session, &file);
+    fn update_status(&self, file: tdlib::types::File, message: &model::Message) {
+        self.imp().status_indicator.set_file(message, &file);
         self.sync_transfer();
     }
 

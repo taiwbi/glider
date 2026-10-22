@@ -11,6 +11,7 @@ use gtk::glib;
 use gtk::CompositeTemplate;
 
 use crate::config;
+use crate::model;
 use crate::ui;
 use crate::utils;
 
@@ -30,6 +31,10 @@ mod imp {
         #[template_child]
         pub(super) content_page: TemplateChild<adw::NavigationPage>,
         #[template_child]
+        pub(super) navigation_view: TemplateChild<adw::NavigationView>,
+        #[template_child]
+        pub(super) preferences_page: TemplateChild<adw::NavigationPage>,
+        #[template_child]
         pub(super) toast_overlay: TemplateChild<adw::ToastOverlay>,
         #[template_child]
         pub(super) follow_system_colors_switch: TemplateChild<gtk::Switch>,
@@ -37,6 +42,18 @@ mod imp {
         pub(super) dark_theme_switch: TemplateChild<gtk::Switch>,
         #[template_child]
         pub(super) cache_size_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) private_downloads: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub(super) group_downloads: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub(super) channel_downloads: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub(super) private_downloads_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub(super) group_downloads_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub(super) channel_downloads_row: TemplateChild<adw::ActionRow>,
     }
 
     #[glib::object_subclass]
@@ -49,7 +66,9 @@ mod imp {
             klass.bind_template();
 
             klass.install_action("preferences.close", None, |widget, _, _| {
-                widget.close();
+                if !widget.imp().navigation_view.pop() {
+                    widget.close();
+                }
             });
             klass.add_binding_action(
                 gdk::Key::Escape,
@@ -115,6 +134,7 @@ mod imp {
             }
 
             obj.setup_bindings();
+            obj.setup_automatic_downloads();
 
             utils::spawn(clone!(
                 #[weak]
@@ -151,13 +171,25 @@ impl PreferencesWindow {
         imp.stack
             .property_expression_weak("visible-child")
             .chain_property::<adw::PreferencesPage>("title")
+            .bind(&imp.preferences_page.get(), "title", Some(self));
+
+        imp.navigation_view
+            .property_expression_weak("visible-page")
+            .chain_property::<adw::NavigationPage>("title")
             .bind(&imp.content_page.get(), "title", Some(self));
 
         let split_view = &*imp.split_view;
+        let navigation_view = &*imp.navigation_view;
+        let preferences_page = &*imp.preferences_page;
         imp.sidebar.connect_activated(clone!(
             #[weak]
             split_view,
+            #[weak]
+            navigation_view,
+            #[weak]
+            preferences_page,
             move |_| {
+                navigation_view.pop_to_page(&preferences_page);
                 split_view.set_show_content(true);
             }
         ));
@@ -213,6 +245,103 @@ impl PreferencesWindow {
             .bind_property("dark", &*imp.dark_theme_switch, "active")
             .flags(glib::BindingFlags::SYNC_CREATE)
             .build();
+    }
+
+    fn setup_automatic_downloads(&self) {
+        let imp = self.imp();
+        let settings = gio::Settings::new(config::APP_ID);
+        settings.connect_changed(
+            None,
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |settings, key| {
+                    if key.starts_with("auto-download-") && !key.ends_with("-max-size") {
+                        obj.update_download_summaries(settings);
+                    }
+                }
+            ),
+        );
+        self.update_download_summaries(&settings);
+        for (scope, group) in [
+            (model::AutoDownloadScope::Private, &*imp.private_downloads),
+            (model::AutoDownloadScope::Group, &*imp.group_downloads),
+            (model::AutoDownloadScope::Channel, &*imp.channel_downloads),
+        ] {
+            for kind in model::AutoDownloadKind::ALL {
+                let row = adw::ExpanderRow::builder()
+                    .title(Self::download_kind_title(kind))
+                    .show_enable_switch(true)
+                    .build();
+                let adjustment = gtk::Adjustment::new(1.0, 1.0, 4000.0, 1.0, 10.0, 0.0);
+                let size_row = adw::SpinRow::builder()
+                    .title(gettext("Maximum Size (MB)"))
+                    .adjustment(&adjustment)
+                    .digits(0)
+                    .numeric(true)
+                    .snap_to_ticks(true)
+                    .build();
+                row.add_row(&size_row);
+                group.add(&row);
+
+                settings
+                    .bind(&kind.limit_key(scope), &adjustment, "value")
+                    .mapping(|value, _| Some(f64::from(value.get::<u32>()?).to_value()))
+                    .set_mapping(|value, _| {
+                        Some((value.get::<f64>().ok()?.round() as u32).to_variant())
+                    })
+                    .build();
+                settings
+                    .bind(&kind.enabled_key(scope), &row, "enable-expansion")
+                    .build();
+                adjustment.connect_value_changed(clone!(
+                    #[weak]
+                    row,
+                    move |adjustment| {
+                        row.set_subtitle(
+                            &gettext("Up to {} MB")
+                                .replace("{}", &(adjustment.value() as u32).to_string()),
+                        );
+                    }
+                ));
+                row.set_subtitle(
+                    &gettext("Up to {} MB").replace("{}", &(adjustment.value() as u32).to_string()),
+                );
+            }
+        }
+    }
+
+    fn download_kind_title(kind: model::AutoDownloadKind) -> String {
+        match kind {
+            model::AutoDownloadKind::VoiceAndVideoMessages => gettext("Voice and Video Messages"),
+            model::AutoDownloadKind::Photo => gettext("Photos"),
+            model::AutoDownloadKind::Animation => gettext("GIFs"),
+            model::AutoDownloadKind::Video => gettext("Videos"),
+            model::AutoDownloadKind::Audio => gettext("Music"),
+            model::AutoDownloadKind::Document => gettext("Files"),
+        }
+    }
+
+    fn update_download_summaries(&self, settings: &gio::Settings) {
+        let imp = self.imp();
+        for (scope, row) in [
+            (
+                model::AutoDownloadScope::Private,
+                &*imp.private_downloads_row,
+            ),
+            (model::AutoDownloadScope::Group, &*imp.group_downloads_row),
+            (
+                model::AutoDownloadScope::Channel,
+                &*imp.channel_downloads_row,
+            ),
+        ] {
+            let enabled = model::AutoDownloadKind::ALL
+                .into_iter()
+                .filter(|kind| settings.boolean(&kind.enabled_key(scope)))
+                .map(Self::download_kind_title)
+                .collect::<Vec<_>>();
+            row.set_subtitle(&enabled.join(", "));
+        }
     }
 
     async fn calculate_cache_size(&self) {
