@@ -4,10 +4,10 @@
   xmlns:gnome="http://api.gnome.org/doap-extensions#"
   xmlns="http://usefulinc.com/ns/doap#">
 
-  <name xml:lang="en">Paper Plane</name>
+  <name xml:lang="en">Glider</name>
   <shortdesc xml:lang="en">Chat over Telegram on a modern and elegant client</shortdesc>
-  <homepage rdf:resource="https://github.com/paper-plane-developers/paper-plane"/>
-  <bug-database rdf:resource="https://github.com/paper-plane-developers/paper-plane/issues"/>
+  <homepage rdf:resource="https://github.com/taiwbi/glider"/>
+  <bug-database rdf:resource="https://github.com/taiwbi/glider/issues"/>
   <programming-language>Rust</programming-language>
 
   <maintainer>

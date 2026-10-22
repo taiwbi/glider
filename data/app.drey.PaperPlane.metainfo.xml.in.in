@@ -4,15 +4,16 @@
   <id>@app-id@</id>
   <metadata_license>CC0</metadata_license>
   <project_license>GPL-3.0+</project_license>
-  <name>Paper Plane</name>
+  <!-- Translators: Glider is the application name. Do not translate or transliterate it. -->
+  <name>Glider</name>
   <summary>Chat over Telegram on a modern and elegant client</summary>
   <description>
     <p>
-      Paper Plane is an alternative Telegram client.
+      Glider is an alternative Telegram client.
       It uses libadwaita for its user interface and strives to meet the design principles of the GNOME desktop.
     </p>
     <p>
-      Paper Plane is still under development and not yet feature-complete.
+      Glider is still under development and not yet feature-complete.
       However, the following things are already working:
     </p>
     <ul>
@@ -37,15 +38,16 @@
   <requires>
     <display_length compare="ge">360</display_length>
   </requires>
-  <url type="homepage">https://github.com/paper-plane-developers/paper-plane</url>
-  <url type="bugtracker">https://github.com/paper-plane-developers/paper-plane/issues</url>
-  <url type="vcs-browser">https://github.com/paper-plane-developers/paper-plane</url>
+  <url type="homepage">https://github.com/taiwbi/glider</url>
+  <url type="bugtracker">https://github.com/taiwbi/glider/issues</url>
+  <url type="vcs-browser">https://github.com/taiwbi/glider</url>
+  <url type="help">https://t.me/glider_client</url>
   <url type="translate">https://hosted.weblate.org/engage/paper-plane</url>
   <content_rating type="oars-1.1" />
   <releases>
     <release version="0.1.0~beta.5" date="2023-11-03">
       <description translatable="no">
-        <p>This is the fifth beta release of Paper Plane 0.1.0 with new features and bug fixes:</p>
+        <p>This is the fifth beta release of Glider 0.1.0 with new features and bug fixes:</p>
         <ul>
           <li>Archived chats can now be displayed. (#598, #607, #613)</li>
           <li>Chats can now be archived and de-archived. (#601)</li>
@@ -65,9 +67,9 @@
     </release>
     <release version="0.1.0~beta.4" date="2023-09-25">
       <description translatable="no">
-        <p>This is the fourth beta release of Paper Plane 0.1.0 with new features and bug fixes:</p>
+        <p>This is the fourth beta release of Glider 0.1.0 with new features and bug fixes:</p>
         <ul>
-          <li>Paper Plane now uses some new shiny widgets from libadwaita 1.4, thanks to @melix99. (#518)</li>
+          <li>Glider now uses some new shiny widgets from libadwaita 1.4, thanks to @melix99. (#518)</li>
           <li>The tdlib telegram client library has been updated to 1.8.19, thanks to @alissonlauffer. (#577)</li>
           <li>The login flow has been completely redesigned and now looks more modern. (#510)</li>
           <li>We have redesigned the session switcher. It has been moved to the sidebar and shows a confirmation dialog when logging out. (#510)</li>
@@ -83,7 +85,7 @@
     </release>
     <release version="0.1.0~beta.3" date="2023-06-11">
       <description translatable="no">
-        <p>The third beta release of Paper Plane 0.1.0 should in the first place fix a build error on Flathub:</p>
+        <p>The third beta release of Glider 0.1.0 should in the first place fix a build error on Flathub:</p>
         <ul>
           <li>Added registered categories to the desktop file to fix a build error on Flathub.</li>
           <li>Dependencies have been updated.</li>
@@ -93,7 +95,7 @@
     </release>
     <release version="0.1.0~beta.2" date="2023-06-08">
       <description translatable="no">
-        <p>The second beta release of Paper Plane 0.1.0 contains the following features, fixes and chores:</p>
+        <p>The second beta release of Glider 0.1.0 contains the following features, fixes and chores:</p>
         <ul>
           <li>Blueprint compiler has been updated to version 0.8.1, thanks to @alissonlauffer.</li>
           <li>The chat history now has a background image, which is animated when new messages arrive, thanks to @yuraiz.</li>
@@ -107,7 +109,7 @@
     </release>
     <release version="0.1.0~beta.1" date="2023-05-16">
       <description translatable="no">
-        <p>Paper Plane 0.1.0-beta.1 is the first release for enthusiasts to try out and play around with.</p>
+        <p>Glider 0.1.0-beta.1 is the first release for enthusiasts to try out and play around with.</p>
       </description>
     </release>
   </releases>
@@ -119,8 +121,7 @@
      <kudo>ModernToolkit</kudo>
      <kudo>HiDpiIcon</kudo>
   </kudos>
-  <developer_name translatable="no">Marco Melorio</developer_name>
-  <update_contact>marco.melorio@protonmail.com</update_contact>
+  <developer_name translatable="no">Mahdi Tayebi</developer_name>
   <translation type="gettext">@gettext-package@</translation>
   <launchable type="desktop-id">@app-id@.desktop</launchable>
 </component>

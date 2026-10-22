@@ -1,7 +1,7 @@
 <h1 align="center">
-  <img src="data/icons/app.drey.PaperPlane.svg" alt="Paper Plane" width="192" height="192"/>
+  <img src="data/icons/app.drey.PaperPlane.svg" alt="Glider" width="192" height="192"/>
   <br>
-  Paper Plane
+  Glider
 </h1>
 
 <p align="center"><strong>Chat over Telegram on a modern and elegant client</strong></p>
@@ -16,8 +16,8 @@
   <a href="https://repology.org/project/paper-plane/versions">
     <img src="https://repology.org/badge/tiny-repos/paper-plane.svg" alt="Packaging status">
   </a>
-  <a href="https://t.me/paperplanechat">
-    <img src="https://img.shields.io/static/v1?label=Chat&message=@paperplanechat&color=blue&logo=telegram" alt="Telegram group">
+  <a href="https://t.me/glider_client">
+    <img src="https://img.shields.io/static/v1?label=Chat&message=@glider_client&color=blue&logo=telegram" alt="Telegram group">
   </a>
 </p>
 
@@ -27,10 +27,10 @@
   <img width=600 src="data/resources/screenshots/screenshot1.png" alt="Screenshot"/>
 </p>
 
-Paper Plane is an alternative Telegram client.
+Glider is an alternative Telegram client.
 It uses libadwaita for its user interface and strives to meet the design principles of the GNOME desktop.
 
-Paper Plane is still under development and not yet feature-complete.
+Glider is still under development and not yet feature-complete.
 However, the following things are already working:
 
 - The use of multiple accounts at the same time.
@@ -45,11 +45,11 @@ However, the following things are already working:
     <img src="https://repology.org/badge/vertical-allrepos/paper-plane.svg" alt="Packaging status" align="right">
 </a>
 
-Paper Plane is an in-development project and it isn't considered stable software yet.
+Glider is an in-development project and it isn't considered stable software yet.
 
 Also, the included API credentials in the Flathub release are still very new and untested. In some cases, your account may end up banned by Telegram (check the `Telegram API Credentials` section below).
 
-You can avoid that by using a custom built version of Paper Plane with provided API credentials via meson options, like [this AUR package](https://aur.archlinux.org/packages/paper-plane-git) which you may prefer using if you use Arch Linux. These API credentials
+You can avoid that by using a custom built version of Glider with provided API credentials via meson options, like [this AUR package](https://aur.archlinux.org/packages/paper-plane-git) which you may prefer using if you use Arch Linux. These API credentials
 are much older and thus the risk of getting banned is reduced.
 
 ### Flathub Beta
@@ -62,7 +62,7 @@ Then you can install the application by issuing
 ```shell
 $ flatpak install flathub-beta app.drey.PaperPlane
 ```
-Paper Plane can be kept up to date by issuing flatpak's update command like
+Glider can be kept up to date by issuing flatpak's update command like
 ```shell
 $ flatpak update
 ```
@@ -74,7 +74,7 @@ Then you need to unzip the archive's content and install the application with th
 
 ## Telegram API Credentials
 
-Telegram requires custom clients to set some credentials for using their API. Paper Plane doesn't provide official API credentials, so the packagers are expected to set their own credentials for distributing the app, obtainable at https://my.telegram.org/. However, Paper Plane includes the Telegram's test credentials by default, which are very limited, but usable (especially for development). However, it's known that Telegram sometimes decides to ban accounts that use such credentials (especially newer accounts). For that reason, it's suggested to use your own API credentials, which can be set by using meson options (see the `Build Instructions` section below).
+Telegram requires custom clients to set some credentials for using their API. Glider doesn't provide official API credentials, so the packagers are expected to set their own credentials for distributing the app, obtainable at https://my.telegram.org/. However, Glider includes the Telegram's test credentials by default, which are very limited, but usable (especially for development). However, it's known that Telegram sometimes decides to ban accounts that use such credentials (especially newer accounts). For that reason, it's suggested to use your own API credentials, which can be set by using meson options (see the `Build Instructions` section below).
 
 ## Build Instructions
 
@@ -86,7 +86,7 @@ Using Gnome Builder is the easiest way to get the app built without even using t
 
 #### Prerequisites
 
-The following packages are required to build Paper Plane:
+The following packages are required to build Glider:
 
 - meson
 - cargo
@@ -96,7 +96,7 @@ The following packages are required to build Paper Plane:
 - [TDLib 1.8.61](https://github.com/tdlib/td/commit/6d509061574d684117f74133056aa43df89022fc)
 - [Telegram API Credentials](https://my.telegram.org/) (optional, but recommended)
 
-Additionally, Paper Plane requires the following GStreamer plugins installed in your system to correctly show all media files:
+Additionally, Glider requires the following GStreamer plugins installed in your system to correctly show all media files:
 
 - gstreamer-libav
 - gstreamer-plugins-good

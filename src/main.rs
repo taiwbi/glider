@@ -39,7 +39,7 @@ fn main() -> glib::ExitCode {
     app.connect_handle_local_options(|_, dict| {
         if dict.contains("version") {
             // Print version ...
-            println!("paper-plane {}", config::VERSION);
+            println!("Glider {}", config::VERSION);
             // ... and exit application.
             std::ops::ControlFlow::Break(glib::ExitCode::from(0))
         } else {
@@ -55,7 +55,7 @@ fn main() -> glib::ExitCode {
             gettextrs::textdomain(config::GETTEXT_PACKAGE)
                 .expect("Unable to switch to the text domain");
 
-            glib::set_application_name("Paper Plane");
+            glib::set_application_name("Glider");
 
             gio::resources_register(
                 &gio::Resource::load(config::RESOURCES_FILE)

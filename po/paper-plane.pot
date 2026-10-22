@@ -18,9 +18,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
+#. Translators: Glider is the application name. Do not translate or transliterate it.
 #: data/app.drey.PaperPlane.desktop.in.in:3
-#: data/app.drey.PaperPlane.metainfo.xml.in.in:7
-msgid "Paper Plane"
+#: data/app.drey.PaperPlane.metainfo.xml.in.in:8
+msgid "Glider"
 msgstr ""
 
 #: data/app.drey.PaperPlane.desktop.in.in:4
@@ -66,14 +67,14 @@ msgstr ""
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:10
 msgid ""
-"Paper Plane is an alternative Telegram client. It uses libadwaita for its "
+"Glider is an alternative Telegram client. It uses libadwaita for its "
 "user interface and strives to meet the design principles of the GNOME "
 "desktop."
 msgstr ""
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:14
 msgid ""
-"Paper Plane is still under development and not yet feature-complete. "
+"Glider is still under development and not yet feature-complete. "
 "However, the following things are already working:"
 msgstr ""
 
@@ -103,7 +104,7 @@ msgstr ""
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:47
 msgid ""
-"The third beta release of Paper Plane 0.1.0 should in the first place fix a "
+"The third beta release of Glider 0.1.0 should in the first place fix a "
 "build error on Flathub:"
 msgstr ""
 
@@ -124,7 +125,7 @@ msgstr ""
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:57
 msgid ""
-"The second beta release of Paper Plane 0.1.0 contains the following "
+"The second beta release of Glider 0.1.0 contains the following "
 "features, fixes and chores:"
 msgstr ""
 
@@ -165,7 +166,7 @@ msgstr ""
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:71
 msgid ""
-"Paper Plane 0.1.0-beta.1 is the first release for enthusiasts to try out and "
+"Glider 0.1.0-beta.1 is the first release for enthusiasts to try out and "
 "play around with."
 msgstr ""
 
@@ -173,12 +174,10 @@ msgstr ""
 msgid "Marco Melorio"
 msgstr ""
 
-#: src/application.rs:165
-msgid "Paper Plane developers"
-msgstr ""
-
-#: src/application.rs:185
-msgid "Sponsors"
+#: src/application.rs:173
+msgid ""
+"This is a continuation of the work of these brilliant developers, designer "
+"and sponsers:"
 msgstr ""
 
 #: src/application.rs:191
@@ -1285,7 +1284,7 @@ msgid "_Keyboard Shortcuts"
 msgstr ""
 
 #: src/ui/session/sidebar/mod.ui:21
-msgid "_About Paper Plane"
+msgid "_About Glider"
 msgstr ""
 
 #: src/ui/session/sidebar/mod.ui:148 src/ui/session/sidebar/search/mod.ui:16

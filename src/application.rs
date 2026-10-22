@@ -49,7 +49,7 @@ mod imp {
         fn startup(&self) {
             log::debug!("GtkApplication<Application>::startup");
 
-            log::info!("Paper Plane ({})", config::APP_ID);
+            log::info!("Glider ({})", config::APP_ID);
             log::info!("Version: {} ({})", config::VERSION, config::PROFILE);
             log::info!("Datadir: {}", config::PKGDATADIR);
 
@@ -156,34 +156,32 @@ impl Application {
     fn show_about_dialog(&self) {
         let about = adw::AboutWindow::builder()
             .transient_for(&self.main_window())
-            .application_name("Paper Plane")
+            .application_name("Glider")
             .application_icon(config::APP_ID)
             .version(config::VERSION)
-            .website("https://github.com/paper-plane-developers/paper-plane")
-            .issue_url("https://github.com/paper-plane-developers/paper-plane/issues")
-            .support_url("https://t.me/paperplanechat")
-            .developer_name(gettext("Paper Plane developers"))
+            .website("https://github.com/taiwbi/glider")
+            .issue_url("https://github.com/taiwbi/glider/issues")
+            .support_url("https://t.me/glider_client")
+            .developer_name("Mahdi Tayebi")
             .copyright("© 2021–2023 Marco Melorio")
             .license_type(gtk::License::Gpl30)
-            .developers([
+            .developers(["Mahdi Tayebi https://github.com/taiwbi"])
+            .build();
+
+        about.add_credit_section(
+            Some(&gettext(
+                "This is a continuation of the work of these brilliant developers, designer and sponsers:",
+            )),
+            &[
                 "Karol Lademan https://github.com/karl0d",
                 "Marco Melorio (orig. author) https://github.com/melix99",
                 "Marcus Behrendt https://github.com/marhkb",
                 "Yuri Izmer https://github.com/yuraiz",
-            ])
-            .designers([
-                "Marco Melorio https://github.com/melix99",
-                "Yuri Izmer https://github.com/yuraiz",
-            ])
-            .artists([
                 "Mateus Santos https://github.com/swyknox",
                 "noëlle https://github.com/jannuary",
-            ])
-            .build();
-
-        about.add_acknowledgement_section(
-            Some(&gettext("Sponsors")),
-            &["Alisson Lauffer", "Jordan Maris"],
+                "Alisson Lauffer",
+                "Jordan Maris",
+            ],
         );
         about.add_legal_section(
             "Maps",

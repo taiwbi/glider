@@ -1,5 +1,6 @@
 [Desktop Entry]
-Name=Paper Plane
+# Translators: Glider is the application name. Do not translate or transliterate it.
+Name=Glider
 Comment=Chat over Telegram on a modern and elegant client
 Type=Application
 Exec=paper-plane

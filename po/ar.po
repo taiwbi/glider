@@ -20,10 +20,11 @@ msgstr ""
 "&& n%100<=10 ? 3 : n%100>=11 ? 4 : 5;\n"
 "X-Generator: Weblate 4.18-dev\n"
 
+#. Translators: Glider is the application name. Do not translate or transliterate it.
 #: data/app.drey.PaperPlane.desktop.in.in:3
-#: data/app.drey.PaperPlane.metainfo.xml.in.in:7
-msgid "Paper Plane"
-msgstr "بيبر بلين"
+#: data/app.drey.PaperPlane.metainfo.xml.in.in:8
+msgid "Glider"
+msgstr "Glider"
 
 #: data/app.drey.PaperPlane.desktop.in.in:4
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:8
@@ -69,14 +70,14 @@ msgstr "نمط اللون المستخدم في التطبيق"
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:10
 msgid ""
-"Paper Plane is an alternative Telegram client. It uses libadwaita for its "
+"Glider is an alternative Telegram client. It uses libadwaita for its "
 "user interface and strives to meet the design principles of the GNOME "
 "desktop."
 msgstr ""
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:14
 msgid ""
-"Paper Plane is still under development and not yet feature-complete. "
+"Glider is still under development and not yet feature-complete. "
 "However, the following things are already working:"
 msgstr ""
 
@@ -106,7 +107,7 @@ msgstr "النافذة الرئيسية"
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:47
 msgid ""
-"The third beta release of Paper Plane 0.1.0 should in the first place fix a "
+"The third beta release of Glider 0.1.0 should in the first place fix a "
 "build error on Flathub:"
 msgstr ""
 
@@ -127,7 +128,7 @@ msgstr ""
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:57
 msgid ""
-"The second beta release of Paper Plane 0.1.0 contains the following "
+"The second beta release of Glider 0.1.0 contains the following "
 "features, fixes and chores:"
 msgstr ""
 
@@ -168,7 +169,7 @@ msgstr ""
 
 #: data/app.drey.PaperPlane.metainfo.xml.in.in:71
 msgid ""
-"Paper Plane 0.1.0-beta.1 is the first release for enthusiasts to try out and "
+"Glider 0.1.0-beta.1 is the first release for enthusiasts to try out and "
 "play around with."
 msgstr ""
 
@@ -176,13 +177,11 @@ msgstr ""
 msgid "Marco Melorio"
 msgstr "ماركو ميلوريو"
 
-#: src/application.rs:165
-msgid "Paper Plane developers"
-msgstr "مطورو بيبر بلين"
-
-#: src/application.rs:185
-msgid "Sponsors"
-msgstr "الرعاة"
+#: src/application.rs:173
+msgid ""
+"This is a continuation of the work of these brilliant developers, designer "
+"and sponsers:"
+msgstr ""
 
 #: src/application.rs:191
 msgid ""
@@ -1324,8 +1323,8 @@ msgid "_Keyboard Shortcuts"
 msgstr "_اختصارات لوحة المفاتيح"
 
 #: src/ui/session/sidebar/mod.ui:21
-msgid "_About Paper Plane"
-msgstr "_حول بيبر بلين"
+msgid "_About Glider"
+msgstr "_حول Glider"
 
 #: src/ui/session/sidebar/mod.ui:148 src/ui/session/sidebar/search/mod.ui:16
 msgid "Search"
