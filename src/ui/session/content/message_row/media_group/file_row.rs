@@ -124,6 +124,9 @@ impl AlbumFileRow {
 
     pub(crate) fn set_message(&self, message: &model::Message) {
         let imp = self.imp();
+        if imp.message.upgrade().as_ref() == Some(message) {
+            return;
+        }
 
         if let Some(old_message) = imp.message.upgrade() {
             if let Some(handler_id) = imp.handler_id.take() {

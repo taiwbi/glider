@@ -81,6 +81,15 @@ mod imp {
         }
 
         fn dispose(&self) {
+            for signals in [
+                &self.message_signal_group,
+                &self.interaction_info_signal_group,
+                &self.chat_signal_group,
+            ] {
+                if let Some(signals) = signals.get() {
+                    signals.set_target(glib::Object::NONE);
+                }
+            }
             let mut child = self.obj().first_child();
             while let Some(child_) = child {
                 child = child_.next_sibling();
@@ -105,9 +114,35 @@ impl MessageIndicators {
         let message_signal_group = glib::SignalGroup::new::<model::Message>();
         message_signal_group.connect_notify_local(
             Some("is-edited"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_message_info();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_message_info();
+                }
+            ),
+        );
+        for property in ["sending-state", "id", "is-outgoing"] {
+            message_signal_group.connect_notify_local(
+                Some(property),
+                clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, _| {
+                        obj.update_sending_state();
+                    }
+                ),
+            );
+        }
+        message_signal_group.connect_notify_local(
+            Some("date"),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_message_info();
+                }
+            ),
         );
         imp.message_signal_group.set(message_signal_group).unwrap();
 

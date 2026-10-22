@@ -24,6 +24,8 @@ mod imp {
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) message: glib::WeakRef<model::Message>,
         pub(super) is_animation: Cell<bool>,
+        pub(super) file_id: Cell<i32>,
+        pub(super) content_kind: Cell<u8>,
         pub(super) downloaded_path: RefCell<Option<String>>,
         pub(super) generation: Cell<u64>,
         pub(super) media: RefCell<Option<gtk::MediaFile>>,
@@ -145,6 +147,9 @@ impl ui::MessageBaseExt for MessageVideo {
         }
 
         self.stop_video();
+        imp.file_id.set(0);
+        imp.content_kind.set(0);
+        imp.picture.preview().reset();
         imp.download_button
             .set_transfer(None::<&model::FileTransfer>);
         imp.message.set(Some(message));
@@ -231,7 +236,12 @@ impl MessageVideo {
         let content = message.content().0;
         let session = message.chat_().session_();
         let imp = self.imp();
-        self.stop_video();
+        let kind = match &content {
+            tdlib::enums::MessageContent::MessageAnimation(_) => 1,
+            tdlib::enums::MessageContent::MessageVideo(_) => 2,
+            tdlib::enums::MessageContent::MessageVideoNote(_) => 3,
+            _ => return,
+        };
 
         let is_video_note = matches!(content, tdlib::enums::MessageContent::MessageVideoNote(_));
         if is_video_note {
@@ -278,6 +288,18 @@ impl MessageVideo {
                 unreachable!();
             };
 
+        let same_path = imp
+            .downloaded_path
+            .borrow()
+            .as_ref()
+            .is_some_and(|path| !path.is_empty() && path == &file.local.path);
+        if imp.content_kind.replace(kind) != kind || (imp.file_id.get() != file.id && !same_path) {
+            self.stop_video();
+            imp.picture.preview().reset();
+        }
+        imp.file_id.set(file.id);
+        imp.picture.preview().set_source_file(&file);
+        self.update_video_note_forward_label(message);
         imp.message_bubble.set_formatted_text(caption);
 
         imp.picture.set_aspect_ratio(aspect_ratio);

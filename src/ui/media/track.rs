@@ -29,7 +29,7 @@ mod imp {
         pub(super) cover_minithumbnail: RefCell<Option<String>>,
         pub(super) session: glib::WeakRef<model::ClientStateSession>,
         pub(super) chat_id: Cell<ChatId>,
-        pub(super) message_id: Cell<i64>,
+        pub(super) message: RefCell<Option<model::Message>>,
         pub(super) path: RefCell<Option<String>>,
         pub(super) cover: RefCell<Option<gdk::Paintable>>,
         pub(super) cover_loaded: Cell<bool>,
@@ -170,7 +170,7 @@ impl Track {
         let imp = self.imp();
         imp.session.set(Some(&message.chat_().session_()));
         imp.chat_id.set(message.chat_().id());
-        imp.message_id.set(message.id());
+        imp.message.replace(Some(message.clone()));
     }
 
     pub(crate) fn title(&self) -> String {
@@ -213,7 +213,12 @@ impl Track {
     }
 
     pub(crate) fn message_id(&self) -> i64 {
-        self.imp().message_id.get()
+        self.imp()
+            .message
+            .borrow()
+            .as_ref()
+            .map(model::Message::id)
+            .unwrap_or(0)
     }
 
     pub(crate) fn path(&self) -> Option<String> {
@@ -227,7 +232,14 @@ impl Track {
     pub(crate) fn matches(&self, chat_id: ChatId, message_id: i64) -> bool {
         !self.is_profile_audio()
             && self.imp().chat_id.get() == chat_id
-            && self.imp().message_id.get() == message_id
+            && self
+                .imp()
+                .message
+                .borrow()
+                .as_ref()
+                .map(model::Message::id)
+                .unwrap_or(0)
+                == message_id
     }
 
     /// The currently known cover paintable, if any has been loaded yet.

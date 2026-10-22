@@ -81,10 +81,8 @@ mod imp {
         #[template_child]
         pub(super) inline_keyboard: TemplateChild<InlineKeyboard>,
         pub(super) avatar: RefCell<Option<ui::Avatar>>,
-        pub(super) message_handler: RefCell<Option<glib::SignalHandlerId>>,
-        /// The message the pinned handler is connected to, which is the album's
-        /// oldest message for a media group.
-        pub(super) message_handler_target: RefCell<Option<model::Message>>,
+        pub(super) message_handlers: RefCell<Vec<(model::Message, glib::SignalHandlerId)>>,
+        pub(super) group_handler: RefCell<Option<(model::MediaGroup, glib::SignalHandlerId)>>,
         pub(super) saving_gif: Cell<bool>,
     }
 
@@ -157,11 +155,11 @@ mod imp {
         }
 
         fn dispose(&self) {
-            let obj = self.obj();
-            if let Some(target) = self.message_handler_target.take() {
-                if let Some(handler) = self.message_handler.replace(None) {
-                    target.disconnect(handler);
-                }
+            for (message, handler) in self.message_handlers.take() {
+                message.disconnect(handler);
+            }
+            if let Some((group, handler)) = self.group_handler.take() {
+                group.disconnect(handler);
             }
 
             utils::unparent_children(&*self.obj());
@@ -209,6 +207,9 @@ impl Row {
     }
 
     fn reply(&self) {
+        if !self.can_reply_to_message() {
+            return;
+        }
         if let Some(message) = self.representative_message() {
             self.activate_action("chat-history.reply", Some(&message.id().to_variant()))
                 .unwrap();
@@ -398,10 +399,8 @@ impl Row {
             return;
         }
 
-        if let Some(target) = imp.message_handler_target.take() {
-            if let Some(handler) = imp.message_handler.replace(None) {
-                target.disconnect(handler);
-            }
+        if let Some((group, handler)) = imp.group_handler.take() {
+            group.disconnect(handler);
         }
 
         // A media group stands in for its oldest message where a single one is
@@ -415,94 +414,31 @@ impl Row {
                     .map(|group| group.oldest_message())
             });
 
-        if let Some(message) = &repr {
-            let handler = message.connect_is_pinned_notify(clone!(#[weak(rename_to = obj)] self, move |_| {
-                obj.update_actions();
-            }));
-            imp.message_handler.replace(Some(handler));
-            imp.message_handler_target.replace(Some(message.clone()));
-
-            let show_avatar = if message.is_outgoing() {
-                false
-            } else if message.chat_().is_own_chat() {
-                message.forward_info().is_some()
-            } else {
-                match message.chat_().chat_type() {
-                    model::ChatType::BasicGroup(_) => true,
-                    model::ChatType::Supergroup(supergroup) => !supergroup.is_channel(),
-                    _ => false,
-                }
-            };
-
-            if show_avatar {
-                let avatar = {
-                    let mut avatar_borrow = imp.avatar.borrow_mut();
-                    if let Some(avatar) = avatar_borrow.clone() {
-                        avatar
-                    } else {
-                        let avatar = ui::Avatar::new();
-                        avatar.set_size(AVATAR_SIZE);
-                        avatar.set_valign(gtk::Align::End);
-
-                        let click = gtk::GestureClick::new();
-                        click.connect_released(clone!(
-                            #[weak(rename_to = obj)]
-                            self,
-                            move |_, _, _, _| {
-                                obj.open_sender_profile();
-                            }
-                        ));
-                        avatar.add_controller(click);
-
-                        // Insert at the beginning
-                        avatar.insert_after(self, gtk::Widget::NONE);
-
-                        *avatar_borrow = Some(avatar.clone());
-                        avatar
-                    }
-                };
-
-                if message.chat_().is_own_chat() {
-                    match message.forward_info().unwrap().origin() {
-                        model::MessageForwardOrigin::User(user) => {
-                            avatar.set_custom_text(None);
-                            avatar.set_item(Some(user.upcast()));
-                        }
-                        model::MessageForwardOrigin::Chat { chat, .. }
-                        | model::MessageForwardOrigin::Channel { chat, .. } => {
-                            avatar.set_custom_text(None);
-                            avatar.set_item(Some(chat.upcast()));
-                        }
-                        model::MessageForwardOrigin::HiddenUser { sender_name }
-                        | model::MessageForwardOrigin::MessageImport { sender_name } => {
-                            avatar.set_item(None);
-                            avatar.set_custom_text(Some(&sender_name));
-                        }
-                    }
-                } else {
-                    let avatar_item = match message.sender() {
-                        model::MessageSender::User(user) => user.upcast(),
-                        model::MessageSender::Chat(chat) => chat.upcast(),
-                    };
-                    avatar.set_custom_text(None);
-                    avatar.set_item(Some(avatar_item));
-                }
-
-                avatar.set_cursor_from_name(
-                    user_profile_for_message(message).map(|_| "pointer"),
-                );
-            } else {
-                if let Some(avatar) = imp.avatar.borrow().as_ref() {
-                    avatar.unparent();
-                }
-                imp.avatar.replace(None);
-            }
+        if let Some(repr) = &repr {
+            self.update_sender(repr);
         }
 
+        imp.message.replace(Some(message.clone()));
+        self.bind_message_observers();
         self.update_content(message.clone());
         imp.inline_keyboard.set_item(&message);
-
-        imp.message.replace(Some(message));
+        if let Some(group) = message.downcast_ref::<model::MediaGroup>() {
+            let handler = group.connect_messages_changed(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |group| {
+                    obj.bind_message_observers();
+                    if group.is_empty() {
+                        return;
+                    }
+                    if let Some(message) = obj.representative_message() {
+                        obj.update_sender(&message);
+                    }
+                    obj.update_actions();
+                }
+            ));
+            imp.group_handler.replace(Some((group.clone(), handler)));
+        }
 
         // TODO: Update actions when needed (e.g. chat permissions change)
         self.update_actions();
@@ -510,9 +446,131 @@ impl Row {
         self.notify("message");
     }
 
+    fn bind_message_observers(&self) {
+        let imp = self.imp();
+        for (message, handler) in imp.message_handlers.take() {
+            message.disconnect(handler);
+        }
+        let message = self.message();
+        let members = message
+            .downcast_ref::<model::MediaGroup>()
+            .map(|group| group.messages())
+            .unwrap_or_else(|| {
+                message
+                    .downcast_ref::<model::Message>()
+                    .cloned()
+                    .into_iter()
+                    .collect()
+            });
+        for member in members {
+            let handler = member.connect_notify_local(
+                None,
+                clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, pspec| {
+                        obj.update_actions();
+                        if matches!(pspec.name(), "sender" | "forward-info" | "is-outgoing") {
+                            if let Some(repr) = obj.representative_message() {
+                                obj.update_sender(&repr);
+                            }
+                        }
+                        if pspec.name() == "content" || pspec.name() == "is-outgoing" {
+                            obj.update_content(obj.message());
+                        }
+                    }
+                ),
+            );
+            imp.message_handlers.borrow_mut().push((member, handler));
+        }
+    }
+
+    fn update_sender(&self, message: &model::Message) {
+        let imp = self.imp();
+        let show_avatar = if message.is_outgoing() {
+            false
+        } else if message.chat_().is_own_chat() {
+            message.forward_info().is_some()
+        } else {
+            match message.chat_().chat_type() {
+                model::ChatType::BasicGroup(_) => true,
+                model::ChatType::Supergroup(supergroup) => !supergroup.is_channel(),
+                _ => false,
+            }
+        };
+
+        if show_avatar {
+            let avatar = {
+                let mut avatar_borrow = imp.avatar.borrow_mut();
+                if let Some(avatar) = avatar_borrow.clone() {
+                    avatar
+                } else {
+                    let avatar = ui::Avatar::new();
+                    avatar.set_size(AVATAR_SIZE);
+                    avatar.set_valign(gtk::Align::End);
+
+                    let click = gtk::GestureClick::new();
+                    click.connect_released(clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        move |_, _, _, _| {
+                            obj.open_sender_profile();
+                        }
+                    ));
+                    avatar.add_controller(click);
+
+                    // Insert at the beginning
+                    avatar.insert_after(self, gtk::Widget::NONE);
+
+                    *avatar_borrow = Some(avatar.clone());
+                    avatar
+                }
+            };
+
+            if message.chat_().is_own_chat() {
+                match message.forward_info().unwrap().origin() {
+                    model::MessageForwardOrigin::User(user) => {
+                        avatar.set_custom_text(None);
+                        avatar.set_item(Some(user.upcast()));
+                    }
+                    model::MessageForwardOrigin::Chat { chat, .. }
+                    | model::MessageForwardOrigin::Channel { chat, .. } => {
+                        avatar.set_custom_text(None);
+                        avatar.set_item(Some(chat.upcast()));
+                    }
+                    model::MessageForwardOrigin::HiddenUser { sender_name }
+                    | model::MessageForwardOrigin::MessageImport { sender_name } => {
+                        avatar.set_item(None);
+                        avatar.set_custom_text(Some(&sender_name));
+                    }
+                }
+            } else {
+                let avatar_item = match message.sender() {
+                    model::MessageSender::User(user) => user.upcast(),
+                    model::MessageSender::Chat(chat) => chat.upcast(),
+                };
+                avatar.set_custom_text(None);
+                avatar.set_item(Some(avatar_item));
+            }
+
+            avatar.set_cursor_from_name(user_profile_for_message(message).map(|_| "pointer"));
+        } else {
+            if let Some(avatar) = imp.avatar.borrow().as_ref() {
+                avatar.unparent();
+            }
+            imp.avatar.replace(None);
+        }
+    }
+
     fn can_reply_to_message(&self) -> bool {
+        let object = self.message();
+        if let Some(group) = object.downcast_ref::<model::MediaGroup>() {
+            if group.is_empty() || !group.messages().iter().all(model::Message::can_reply) {
+                return false;
+            }
+        }
         if let Some(message) = self.representative_message() {
-            can_send_messages_in_chat(&message.chat_())
+            message.can_reply() && can_send_messages_in_chat(&message.chat_())
         } else {
             false
         }
@@ -601,9 +659,20 @@ impl Row {
                     self.update_specific_content::<_, ui::MessageVideo>(message_);
                 }
                 MessageAnimatedEmoji(data)
-                    if data.animated_emoji.sticker.clone().map(
-                        |s| matches!(s.format, tdlib::enums::StickerFormat::Webp | tdlib::enums::StickerFormat::Tgs | tdlib::enums::StickerFormat::Webm)
-                    ).unwrap_or_default() => {
+                    if data
+                        .animated_emoji
+                        .sticker
+                        .clone()
+                        .map(|s| {
+                            matches!(
+                                s.format,
+                                tdlib::enums::StickerFormat::Webp
+                                    | tdlib::enums::StickerFormat::Tgs
+                                    | tdlib::enums::StickerFormat::Webm
+                            )
+                        })
+                        .unwrap_or_default() =>
+                {
                     self.update_specific_content::<_, ui::MessageSticker>(message_);
                 }
                 MessageLocation(_) => {

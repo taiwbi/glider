@@ -1,4 +1,4 @@
-use std::cell::OnceCell;
+use std::cell::Cell;
 use std::cell::RefCell;
 use std::sync::OnceLock;
 
@@ -14,7 +14,7 @@ mod imp {
 
     #[derive(Debug, Default)]
     pub(crate) struct MediaGroup {
-        pub(super) album_id: OnceCell<i64>,
+        pub(super) album_id: Cell<i64>,
         pub(super) messages: RefCell<Vec<model::Message>>,
     }
 
@@ -40,14 +40,14 @@ impl MediaGroup {
     pub(crate) fn new(message: model::Message) -> Self {
         let obj: Self = glib::Object::new();
 
-        obj.imp().album_id.set(message.media_album_id()).unwrap();
+        obj.imp().album_id.set(message.media_album_id());
         obj.imp().messages.borrow_mut().push(message);
 
         obj
     }
 
     pub(crate) fn album_id(&self) -> i64 {
-        *self.imp().album_id.get().unwrap()
+        self.imp().album_id.get()
     }
 
     /// The album's messages, ordered oldest first.
@@ -80,11 +80,17 @@ impl MediaGroup {
         {
             let mut messages = self.imp().messages.borrow_mut();
 
-            match messages.binary_search_by(|m| m.id().cmp(&message.id())) {
-                // Already part of the album.
-                Ok(_) => return,
-                Err(index) => messages.insert(index, message),
+            if messages
+                .iter()
+                .any(|m| m == &message || m.id() == message.id())
+            {
+                return;
             }
+            let index = messages
+                .iter()
+                .position(|m| m.id() > message.id())
+                .unwrap_or(messages.len());
+            messages.insert(index, message);
         }
 
         self.emit_by_name::<()>("messages-changed", &[]);
@@ -96,12 +102,11 @@ impl MediaGroup {
         let removed = {
             let mut messages = self.imp().messages.borrow_mut();
 
-            match messages.binary_search_by(|m| m.id().cmp(&message_id)) {
-                Ok(index) => {
-                    messages.remove(index);
-                    true
-                }
-                Err(_) => false,
+            if let Some(index) = messages.iter().position(|m| m.id() == message_id) {
+                messages.remove(index);
+                true
+            } else {
+                false
             }
         };
 
@@ -110,6 +115,15 @@ impl MediaGroup {
         }
 
         removed
+    }
+
+    pub(crate) fn reconcile_messages(&self, album_id: i64, messages: Vec<model::Message>) {
+        self.imp().album_id.set(album_id);
+        if *self.imp().messages.borrow() == messages {
+            return;
+        }
+        self.imp().messages.replace(messages);
+        self.emit_by_name::<()>("messages-changed", &[]);
     }
 
     pub(crate) fn is_empty(&self) -> bool {

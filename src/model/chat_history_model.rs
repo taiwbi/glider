@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::collections::VecDeque;
 use std::sync::OnceLock;
 
@@ -27,6 +27,7 @@ mod imp {
     #[derive(Debug, Default)]
     pub(crate) struct ChatHistoryModel {
         pub(super) chat: glib::WeakRef<model::Chat>,
+        pub(super) chat_handlers: RefCell<Vec<glib::SignalHandlerId>>,
         pub(super) scope: RefCell<model::ChatHistoryScope>,
         pub(super) is_loading: Cell<bool>,
         pub(super) is_at_end: Cell<bool>,
@@ -42,6 +43,14 @@ mod imp {
     }
 
     impl ObjectImpl for ChatHistoryModel {
+        fn dispose(&self) {
+            if let Some(chat) = self.chat.upgrade() {
+                for handler in self.chat_handlers.take() {
+                    chat.disconnect(handler);
+                }
+            }
+        }
+
         fn properties() -> &'static [glib::ParamSpec] {
             static PROPERTIES: OnceLock<Vec<glib::ParamSpec>> = OnceLock::new();
             PROPERTIES.get_or_init(|| {
@@ -97,7 +106,7 @@ impl ChatHistoryModel {
         obj.imp().scope.replace(scope);
         obj.imp().is_at_end.set(true);
 
-        chat.connect_new_message(clone!(
+        let handler = chat.connect_new_message(clone!(
             #[weak]
             obj,
             move |_, message| {
@@ -107,9 +116,24 @@ impl ChatHistoryModel {
                 }
             }
         ));
-        chat.connect_deleted_message(clone!(#[weak] obj, move |_, message| {
-            obj.remove(message);
-        }));
+        obj.imp().chat_handlers.borrow_mut().push(handler);
+        let handler = chat.connect_deleted_message(clone!(
+            #[weak]
+            obj,
+            move |_, message| {
+                obj.remove(message);
+            }
+        ));
+        obj.imp().chat_handlers.borrow_mut().push(handler);
+
+        let handler = chat.connect_message_send_updated(clone!(
+            #[weak]
+            obj,
+            move |_, message, _| {
+                obj.reconcile_sent_message(&message);
+            }
+        ));
+        obj.imp().chat_handlers.borrow_mut().push(handler);
 
         obj
     }
@@ -243,6 +267,7 @@ impl ChatHistoryModel {
         &self,
         message_id: i64,
     ) -> Result<(), ChatHistoryError> {
+        let message_id = self.chat().resolve_message_id(message_id);
         let imp = self.imp();
 
         if imp.is_loading.get() {
@@ -504,65 +529,128 @@ impl ChatHistoryModel {
     }
 
     fn remove(&self, message: model::Message) {
-        let imp = self.imp();
-
-        // Put this in a block, so that we only need to borrow the list once and the runtime
-        // borrow checker does not panic in Self::items_changed when it borrows the list again.
-        let (index, media_group) = {
-            let list = imp.list.borrow();
-
-            // The elements in this list are ordered. While the day dividers are ordered
-            // only by their date time, the messages are additionally sorted by their id. We
-            // can exploit this by applying a binary search.
-            let index = match list.binary_search_by(|m| match m.type_() {
-                model::ChatHistoryItemType::Message(other_message) => {
-                    message.id().cmp(&other_message.id())
-                }
-                model::ChatHistoryItemType::MediaGroup(media_group) => {
-                    if message.id() < media_group.oldest_message().id() {
-                        Ordering::Less
-                    } else if message.id() > media_group.newest_message().id() {
-                        Ordering::Greater
-                    } else {
-                        Ordering::Equal
-                    }
-                }
-                model::ChatHistoryItemType::DayDivider(date_time) => {
-                    let ordering = glib::DateTime::from_unix_utc(message.date() as i64)
-                        .unwrap()
-                        .cmp(date_time);
-                    if let Ordering::Equal = ordering {
-                        // We found the day divider of the message. Therefore, the message
-                        // must be among the following elements.
-                        Ordering::Greater
-                    } else {
-                        ordering
-                    }
-                }
-            }) {
-                Ok(index) => index,
-                // The message may not be part of the loaded history, e.g. when the model
-                // was centered around an old message.
-                Err(_) => return,
-            };
-
-            (
-                index,
-                list.get(index).and_then(|item| item.media_group().cloned()),
-            )
+        let found = self
+            .imp()
+            .list
+            .borrow()
+            .iter()
+            .position(|item| item.contains_message(message.id()));
+        let Some(index) = found else {
+            return;
         };
-
-        if let Some(media_group) = media_group {
-            // The group's widget updates itself; the item only goes away when
-            // its last message is deleted.
-            if !media_group.remove_message(message.id()) || !media_group.is_empty() {
+        let group = self.imp().list.borrow()[index].media_group().cloned();
+        if let Some(group) = group {
+            if !group.remove_message(message.id()) || !group.is_empty() {
                 return;
             }
         }
-
-        imp.list.borrow_mut().remove(index);
-
+        self.imp().list.borrow_mut().remove(index);
         self.items_changed(index as u32, 1, 0);
+    }
+
+    fn reconcile_sent_message(&self, message: &model::Message) {
+        let old: Vec<_> = self.imp().list.borrow().iter().cloned().collect();
+        let loaded = old.iter().any(|item| item.contains_message(message.id()));
+        if !loaded {
+            if self.is_at_end() && self.contains(message) {
+                self.push_front(message.clone());
+            }
+            return;
+        }
+        let mut seen = HashSet::new();
+        let mut messages = Vec::new();
+        for item in &old {
+            let members = if let Some(group) = item.media_group() {
+                group.messages().into_iter().rev().collect()
+            } else {
+                item.message().cloned().into_iter().collect::<Vec<_>>()
+            };
+            for member in members {
+                let member = self.chat().message(member.id()).unwrap_or(member);
+                if self.contains(&member) && seen.insert(member.id()) {
+                    messages.push(member);
+                }
+            }
+        }
+        messages.sort_by_key(|message| std::cmp::Reverse(message.date()));
+        let mut items = Vec::new();
+        let mut albums = HashSet::new();
+        let mut used_groups: Vec<model::ChatHistoryItem> = Vec::new();
+        for member in &messages {
+            let album_id = member.media_album_id();
+            if album_id == 0 {
+                let item = old
+                    .iter()
+                    .find(|item| item.message() == Some(member))
+                    .cloned()
+                    .unwrap_or_else(|| model::ChatHistoryItem::for_message(member.clone()));
+                items.push(item);
+            } else if albums.insert(album_id) {
+                let members: Vec<_> = messages
+                    .iter()
+                    .rev()
+                    .filter(|m| m.media_album_id() == album_id)
+                    .cloned()
+                    .collect();
+                let existing = old.iter().find(|item| {
+                    !used_groups.contains(item)
+                        && item.media_group().is_some_and(|group| {
+                            group.album_id() == album_id
+                                || group.messages().iter().any(|m| members.contains(m))
+                        })
+                });
+                let item = if let Some(item) = existing {
+                    item.media_group()
+                        .unwrap()
+                        .reconcile_messages(album_id, members);
+                    item.clone()
+                } else {
+                    let group = model::MediaGroup::new(members[0].clone());
+                    group.reconcile_messages(album_id, members);
+                    model::ChatHistoryItem::for_media_group(group)
+                };
+                used_groups.push(item.clone());
+                items.push(item);
+            }
+        }
+        let mut desired = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            desired.push(item.clone());
+            let date = item.message_timestamp().unwrap();
+            if items
+                .get(index + 1)
+                .and_then(|item| item.message_timestamp())
+                .is_none_or(|next| next.ymd() != date.ymd())
+            {
+                let divider = old.iter().find(|item| matches!(item.type_(), model::ChatHistoryItemType::DayDivider(day) if day.ymd() == date.ymd()))
+                    .cloned().unwrap_or_else(|| model::ChatHistoryItem::for_day_divider(date));
+                desired.push(divider);
+            }
+        }
+        let prefix = old.iter().zip(&desired).take_while(|(a, b)| a == b).count();
+        let suffix = old[prefix..]
+            .iter()
+            .rev()
+            .zip(desired[prefix..].iter().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let removed = old.len() - prefix - suffix;
+        let added = desired.len() - prefix - suffix;
+        if removed == 0 && added == 0 {
+            return;
+        }
+        {
+            let mut list = self.imp().list.borrow_mut();
+            list.drain(prefix..old.len() - suffix);
+            for (offset, item) in desired[prefix..desired.len() - suffix].iter().enumerate() {
+                list.insert(prefix + offset, item.clone());
+            }
+        }
+        self.upcast_ref::<gio::ListModel>().items_changed(
+            prefix as u32,
+            removed as u32,
+            added as u32,
+        );
     }
 
     pub(crate) fn chat(&self) -> model::Chat {
@@ -655,21 +743,135 @@ mod tests {
     }
 
     #[test]
-    fn confirming_first_message_removes_its_divider_before_reinsertion() {
-        let model: ChatHistoryModel = glib::Object::new();
+    fn confirming_first_message_preserves_its_item_and_divider() {
+        let chat = model::chat::tests::chat();
+        let model = ChatHistoryModel::new(&chat, model::ChatHistoryScope::Chat);
         let changes = observe_changes(&model);
-        let pending = message(1, 1_700_000_000);
+        let pending = chat.cache_message(model::chat::tests::pending(100));
         model.push_front(pending.clone());
-        assert_eq!(model.n_items(), 2);
+        let item = model.item(0).unwrap();
+        let divider = model.item(1).unwrap();
+        changes.borrow_mut().clear();
 
+        chat.handle_update(tdlib::enums::Update::MessageSendSucceeded(
+            tdlib::types::UpdateMessageSendSucceeded {
+                old_message_id: 100,
+                message: model::chat::tests::td_message(2),
+            },
+        ));
+        assert_eq!(model.n_items(), 2);
+        assert_eq!(model.item(0), Some(item));
+        assert_eq!(model.item(1), Some(divider));
+        assert!(changes.borrow().is_empty());
+        assert_eq!(model.imp().list.borrow()[0].message(), Some(&pending));
         model.remove(pending);
         assert_eq!(model.n_items(), 0);
+    }
 
-        let confirmed = message(2, 1_700_000_000);
-        model.push_front(confirmed.clone());
+    #[test]
+    fn confirming_multiple_pending_album_members_does_not_rebuild_the_group() {
+        let chat = model::chat::tests::chat();
+        let model = ChatHistoryModel::new(&chat, model::ChatHistoryScope::Chat);
+        let changes = observe_changes(&model);
+        let mut first = model::chat::tests::pending(100);
+        first.media_album_id = 9;
+        let first = chat.cache_message(first);
+        model.push_front(first.clone());
+        let mut second = model::chat::tests::pending(101);
+        second.media_album_id = 9;
+        let second = chat.cache_message(second);
+        model.push_front(second.clone());
+        let item = model.item(0).unwrap();
+        let group = model.imp().list.borrow()[0].media_group().unwrap().clone();
+        let group_changes = Rc::new(Cell::new(0));
+        group.connect_messages_changed(clone!(
+            #[strong]
+            group_changes,
+            move |_| group_changes.set(group_changes.get() + 1)
+        ));
+        changes.borrow_mut().clear();
+        for (old_id, new_id) in [(101, 3), (100, 2)] {
+            let mut snapshot = model::chat::tests::td_message(new_id);
+            snapshot.media_album_id = 9;
+            chat.handle_update(tdlib::enums::Update::MessageSendSucceeded(
+                tdlib::types::UpdateMessageSendSucceeded {
+                    old_message_id: old_id,
+                    message: snapshot,
+                },
+            ));
+        }
+        assert_eq!(model.item(0), Some(item));
+        assert_eq!(group.messages(), [first.clone(), second.clone()]);
+        assert_eq!(group_changes.get(), 0);
+        assert!(changes.borrow().is_empty());
+        model.remove(first);
+        assert_eq!(group.messages(), [second.clone()]);
+        model.remove(second);
+        assert_eq!(model.n_items(), 0);
+    }
+
+    #[test]
+    fn completion_replaces_duplicate_final_reference_with_the_original() {
+        let chat = model::chat::tests::chat();
+        let model = ChatHistoryModel::new(&chat, model::ChatHistoryScope::Chat);
+        let pending = chat.cache_message(model::chat::tests::pending(100));
+        model.push_front(pending.clone());
+        let fetched = chat.cache_message(model::chat::tests::td_message(2));
+        model.push_front(fetched);
+        chat.handle_update(tdlib::enums::Update::MessageSendSucceeded(
+            tdlib::types::UpdateMessageSendSucceeded {
+                old_message_id: 100,
+                message: model::chat::tests::td_message(2),
+            },
+        ));
         assert_eq!(model.n_items(), 2);
-        assert_eq!(model.imp().list.borrow()[0].message(), Some(&confirmed));
-        assert_eq!(*changes.borrow(), vec![(0, 0, 2), (0, 2, 0), (0, 0, 2)]);
+        assert_eq!(model.imp().list.borrow()[0].message(), Some(&pending));
+    }
+
+    #[test]
+    fn completion_repairs_a_changed_day_without_replacing_the_message_item() {
+        let chat = model::chat::tests::chat();
+        let model = ChatHistoryModel::new(&chat, model::ChatHistoryScope::Chat);
+        let changes = observe_changes(&model);
+        let pending = chat.cache_message(model::chat::tests::pending(100));
+        model.push_front(pending);
+        let item = model.item(0).unwrap();
+        let mut snapshot = model::chat::tests::td_message(2);
+        snapshot.date += 86_400;
+        chat.handle_update(tdlib::enums::Update::MessageSendSucceeded(
+            tdlib::types::UpdateMessageSendSucceeded {
+                old_message_id: 100,
+                message: snapshot.clone(),
+            },
+        ));
+        assert_eq!(model.item(0), Some(item));
+        let divider = model.imp().list.borrow()[1].type_().clone();
+        assert!(
+            matches!(divider, model::ChatHistoryItemType::DayDivider(day) if day.to_unix() == snapshot.date as i64)
+        );
+        assert_eq!(changes.borrow().last(), Some(&(1, 1, 1)));
+    }
+
+    #[test]
+    fn completion_moves_between_topic_scopes_without_a_new_message_signal() {
+        let chat = model::chat::tests::chat();
+        let old = ChatHistoryModel::new(&chat, model::ChatHistoryScope::DirectMessages(12));
+        let new = ChatHistoryModel::new(&chat, model::ChatHistoryScope::DirectMessages(13));
+        let mut pending = model::chat::tests::pending(100);
+        pending.topic_id = Some(model::direct_messages_message_topic(12));
+        let pending = chat.cache_message(pending);
+        old.push_front(pending.clone());
+        let mut snapshot = model::chat::tests::td_message(2);
+        snapshot.topic_id = Some(model::direct_messages_message_topic(13));
+        chat.handle_update(tdlib::enums::Update::MessageSendSucceeded(
+            tdlib::types::UpdateMessageSendSucceeded {
+                old_message_id: 100,
+                message: snapshot,
+            },
+        ));
+        assert_eq!(old.n_items(), 0);
+        assert_eq!(new.n_items(), 2);
+        assert_eq!(new.imp().list.borrow()[0].message(), Some(&pending));
     }
 
     #[test]

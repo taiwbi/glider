@@ -51,6 +51,7 @@ mod imp {
         pub(super) unread_badge: TemplateChild<gtk::Box>,
         pub(super) is_direct_messages_chat: Cell<bool>,
         pub(super) chat_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) chat_send_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) chat_pinned_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) model: RefCell<Option<model::ChatHistoryModel>>,
         pub(super) message_menu: OnceCell<gtk::PopoverMenu>,
@@ -400,6 +401,9 @@ mod imp {
                 binding.unwatch();
             }
             if let Some(chat) = self.obj().chat() {
+                if let Some(handler) = self.chat_send_handler.take() {
+                    chat.disconnect(handler);
+                }
                 perform_chat_action(&chat, tdlib::functions::close_chat);
             }
         }
@@ -869,6 +873,9 @@ impl ChatHistory {
 
         if let Some(chat) = old_chat {
             chat.disconnect(imp.chat_handler.replace(None).unwrap());
+            if let Some(handler) = imp.chat_send_handler.take() {
+                chat.disconnect(handler);
+            }
             if let Some(handler) = imp.chat_pinned_handler.replace(None) {
                 chat.disconnect(handler);
             }
@@ -977,10 +984,37 @@ impl ChatHistory {
                 }
             ));
             imp.chat_handler.replace(Some(handler));
+            let handler = chat.connect_message_send_updated(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, message, old_id| {
+                    let imp = obj.imp();
+                    let was_viewed = imp.viewed_message_ids.borrow_mut().remove(&old_id);
+                    if was_viewed {
+                        if obj.scope().contains(&message) {
+                            imp.viewed_message_ids.borrow_mut().insert(message.id());
+                        }
+                        imp.viewed_message_ids_changed.set(true);
+                    }
+                    if *imp.target_highlight_message_id.borrow() == Some(old_id) {
+                        imp.target_highlight_message_id.replace(Some(message.id()));
+                    }
+                    if imp.pending_scroll_message_id.get() == Some(old_id) {
+                        imp.pending_scroll_message_id.set(Some(message.id()));
+                    }
+                    imp.chat_action_bar
+                        .reconcile_sent_message(old_id, message.id());
+                }
+            ));
+            imp.chat_send_handler.replace(Some(handler));
 
-            let pinned_handler = chat.connect_pinned_message_id_notify(clone!(#[weak(rename_to = obj)] self, move |chat| {
-                obj.update_pinned_bar(chat);
-            }));
+            let pinned_handler = chat.connect_pinned_message_id_notify(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |chat| {
+                    obj.update_pinned_bar(chat);
+                }
+            ));
             imp.chat_pinned_handler.replace(Some(pinned_handler));
 
             self.update_pinned_bar(chat);
@@ -1183,6 +1217,10 @@ impl ChatHistory {
     }
 
     async fn scroll_to_message_inner(&self, target_message_id: i64) {
+        let target_message_id = self
+            .chat()
+            .map(|chat| chat.resolve_message_id(target_message_id))
+            .unwrap_or(target_message_id);
         let imp = self.imp();
 
         let model = match imp.model.borrow().clone() {
@@ -1396,6 +1434,10 @@ impl ChatHistory {
     /// Position in the list view model, which may differ from the history model
     /// (channels wrap it in a GtkFlattenListModel for sponsored messages).
     fn find_position_by_message_id(&self, target_message_id: i64) -> Option<u32> {
+        let target_message_id = self
+            .chat()
+            .map(|chat| chat.resolve_message_id(target_message_id))
+            .unwrap_or(target_message_id);
         let model = self.imp().list_view.model()?;
 
         (0..model.n_items()).find(|&i| {
@@ -1480,6 +1522,10 @@ impl ChatHistory {
     }
 
     fn find_row_by_message_id(&self, target_message_id: i64) -> Option<ui::ChatHistoryRow> {
+        let target_message_id = self
+            .chat()
+            .map(|chat| chat.resolve_message_id(target_message_id))
+            .unwrap_or(target_message_id);
         let mut next_child = self.imp().list_view.first_child();
         while let Some(child) = next_child {
             next_child = child.next_sibling();

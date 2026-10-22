@@ -81,6 +81,8 @@ mod imp {
     #[properties(wrapper_type = super::Chat)]
     pub(crate) struct Chat {
         pub(super) messages: RefCell<HashMap<i64, model::Message>>,
+        pub(super) retired_message_ids: RefCell<HashMap<i64, model::Message>>,
+        pub(super) last_message_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) direct_messages_topics: OnceCell<gio::ListStore>,
         #[property(get, set, construct_only)]
         pub(super) session: glib::WeakRef<model::ClientStateSession>,
@@ -132,11 +134,22 @@ mod imp {
                     Signal::builder("new-message")
                         .param_types([model::Message::static_type()])
                         .build(),
+                    Signal::builder("message-send-updated")
+                        .param_types([model::Message::static_type(), i64::static_type()])
+                        .build(),
                     Signal::builder("deleted-message")
                         .param_types([model::Message::static_type()])
                         .build(),
                 ]
             })
+        }
+
+        fn dispose(&self) {
+            if let Some(message) = self.last_message.take() {
+                if let Some(handler) = self.last_message_handler.take() {
+                    message.disconnect(handler);
+                }
+            }
         }
 
         fn properties() -> &'static [glib::ParamSpec] {
@@ -185,10 +198,10 @@ impl Chat {
         imp.last_read_outbox_message_id
             .set(td_chat.last_read_outbox_message_id);
         imp.is_marked_as_unread.set(td_chat.is_marked_as_unread);
-        imp.last_message.replace(
+        obj.set_last_message(
             td_chat
                 .last_message
-                .map(|message| model::Message::new(&obj, message)),
+                .map(|message| obj.cache_message(message)),
         );
         imp.unread_mention_count.set(td_chat.unread_mention_count);
         imp.unread_count.set(td_chat.unread_count);
@@ -241,7 +254,7 @@ impl Chat {
             }
             ChatIsMarkedAsUnread(update) => self.set_marked_as_unread(update.is_marked_as_unread),
             ChatLastMessage(update) => {
-                self.set_last_message(update.last_message.map(|m| model::Message::new(self, m)));
+                self.set_last_message(update.last_message.map(|m| self.cache_message(m)));
             }
             ChatNotificationSettings(update) => {
                 self.set_notification_settings(model::BoxedChatNotificationSettings(
@@ -301,6 +314,9 @@ impl Chat {
                         .collect();
 
                     drop(messages);
+                    imp.retired_message_ids
+                        .borrow_mut()
+                        .retain(|_, cached| !deleted_messages.contains(cached));
                     for message in deleted_messages {
                         self.emit_by_name::<()>("deleted-message", &[&message]);
                     }
@@ -322,12 +338,10 @@ impl Chat {
                 }
             }
             MessageSendSucceeded(data) => {
-                let old_message = imp.messages.borrow_mut().remove(&data.old_message_id);
-                let message = self.cache_message(data.message);
-                if let Some(old_message) = old_message {
-                    self.emit_by_name::<()>("deleted-message", &[&old_message]);
-                }
-                self.emit_by_name::<()>("new-message", &[&message]);
+                self.update_sent_message(data.old_message_id, data.message);
+            }
+            MessageSendFailed(data) => {
+                self.update_sent_message(data.old_message_id, data.message);
             }
             NewMessage(data) => {
                 let message = self.cache_message(data.message);
@@ -395,6 +409,22 @@ impl Chat {
         if self.last_message() == last_message {
             return;
         }
+        if let Some(old) = self.imp().last_message.take() {
+            if let Some(handler) = self.imp().last_message_handler.take() {
+                old.disconnect(handler);
+            }
+        }
+        if let Some(message) = &last_message {
+            let handler = message.connect_notify_local(
+                None,
+                glib::clone!(
+                    #[weak(rename_to = chat)]
+                    self,
+                    move |_, _| chat.notify_last_message()
+                ),
+            );
+            self.imp().last_message_handler.replace(Some(handler));
+        }
         self.imp().last_message.replace(last_message);
         self.notify_last_message();
     }
@@ -460,6 +490,82 @@ impl Chat {
         })
     }
 
+    pub(crate) fn connect_message_send_updated<F: Fn(&Self, model::Message, i64) + 'static>(
+        &self,
+        f: F,
+    ) -> glib::SignalHandlerId {
+        self.connect_local("message-send-updated", true, move |values| {
+            f(
+                values[0].get().unwrap(),
+                values[1].get().unwrap(),
+                values[2].get().unwrap(),
+            );
+            None
+        })
+    }
+
+    fn update_sent_message(&self, old_id: i64, data: tdlib::types::Message) {
+        let original = self.message(old_id).or_else(|| {
+            self.imp()
+                .retired_message_ids
+                .borrow()
+                .get(&old_id)
+                .cloned()
+        });
+        let Some(message) = original else {
+            let existing = self.message(data.id).is_some();
+            let message = self.cache_message(data);
+            if old_id != message.id() {
+                self.imp()
+                    .retired_message_ids
+                    .borrow_mut()
+                    .insert(old_id, message.clone());
+            }
+            self.reconcile_message_references(&message, old_id);
+            if existing {
+                message.refresh_properties();
+            }
+            if existing {
+                self.emit_by_name::<()>("message-send-updated", &[&message, &old_id]);
+            } else {
+                self.emit_by_name::<()>("new-message", &[&message]);
+            }
+            return;
+        };
+        let guard = message.freeze_notify();
+        let id = data.id;
+        {
+            let mut messages = self.imp().messages.borrow_mut();
+            messages.remove(&old_id);
+            messages.insert(id, message.clone());
+        }
+        if old_id != id {
+            self.imp()
+                .retired_message_ids
+                .borrow_mut()
+                .insert(old_id, message.clone());
+        }
+        message.update_from_td(data);
+        message.refresh_properties();
+        self.reconcile_message_references(&message, old_id);
+        drop(guard);
+        self.emit_by_name::<()>("message-send-updated", &[&message, &old_id]);
+    }
+
+    fn reconcile_message_references(&self, message: &model::Message, old_id: i64) {
+        if self
+            .last_message()
+            .is_some_and(|last| last.id() == old_id || last.id() == message.id())
+        {
+            self.set_last_message(Some(message.clone()));
+        }
+        if let Some(topics) = self.imp().direct_messages_topics.get() {
+            for topic in topics.iter::<model::DirectMessagesChatTopic>().flatten() {
+                topic.reconcile_message(message, old_id);
+            }
+        }
+    }
+
     pub(crate) fn connect_deleted_message<F: Fn(&Self, model::Message) + 'static>(
         &self,
         f: F,
@@ -477,12 +583,22 @@ impl Chat {
         self.imp().messages.borrow().get(&id).cloned()
     }
 
+    pub(crate) fn resolve_message_id(&self, id: MessageId) -> MessageId {
+        self.imp()
+            .retired_message_ids
+            .borrow()
+            .get(&id)
+            .map(model::Message::id)
+            .unwrap_or(id)
+    }
+
     /// Returns the `Message` of the specified id, if present in the cache. Otherwise it
     /// fetches it from the server and then it returns the result.
     pub(crate) async fn fetch_message(
         &self,
         id: MessageId,
     ) -> Result<model::Message, tdlib::types::Error> {
+        let id = self.resolve_message_id(id);
         if let Some(message) = self.message(id) {
             return Ok(message);
         }
@@ -498,7 +614,24 @@ impl Chat {
     }
 
     pub(crate) fn cache_message(&self, message: tdlib::types::Message) -> model::Message {
+        if let Some(retired) = self
+            .imp()
+            .retired_message_ids
+            .borrow()
+            .get(&message.id)
+            .cloned()
+        {
+            return retired;
+        }
         if let Some(existing) = self.message(message.id) {
+            // A request made while sending can finish after the terminal update.
+            if matches!(
+                message.sending_state,
+                Some(tdlib::enums::MessageSendingState::Pending(_))
+            ) && !matches!(existing.sending_state(), Some(state) if matches!(state.0, tdlib::enums::MessageSendingState::Pending(_)))
+            {
+                return existing;
+            }
             existing.update_from_td(message);
             return existing;
         }
@@ -677,18 +810,11 @@ impl Chat {
 
         let tdlib::enums::FoundChatMessages::FoundChatMessages(data) = result?;
 
-        let mut messages = self.imp().messages.borrow_mut();
-        let loaded_messages: Vec<model::Message> = data
+        Ok(data
             .messages
             .into_iter()
-            .map(|m| model::Message::new(self, m))
-            .collect();
-
-        for message in &loaded_messages {
-            messages.insert(message.id(), message.clone());
-        }
-
-        Ok(loaded_messages)
+            .map(|message| self.cache_message(message))
+            .collect())
     }
 
     pub(crate) async fn search_audio_messages(
@@ -734,17 +860,256 @@ impl Chat {
 
         let tdlib::enums::FoundChatMessages::FoundChatMessages(data) = result?;
 
-        let mut messages = self.imp().messages.borrow_mut();
-        let loaded_messages: Vec<model::Message> = data
+        Ok(data
             .messages
             .into_iter()
-            .map(|m| model::Message::new(self, m))
-            .collect();
+            .map(|message| self.cache_message(message))
+            .collect())
+    }
+}
 
-        for message in &loaded_messages {
-            messages.insert(message.id(), message.clone());
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::rc::Rc;
+
+    use super::*;
+
+    pub(crate) fn chat() -> Chat {
+        let user: model::User = glib::Object::new();
+        glib::Object::builder()
+            .property("id", 7i64)
+            .property("chat-type", ChatType::Private(user))
+            .build()
+    }
+
+    pub(crate) fn td_message(id: i64) -> tdlib::types::Message {
+        tdlib::types::Message {
+            id,
+            sender_id: tdlib::enums::MessageSender::Chat(tdlib::types::MessageSenderChat {
+                chat_id: 7,
+            }),
+            chat_id: 7,
+            sending_state: None,
+            scheduling_state: None,
+            is_outgoing: true,
+            is_pinned: false,
+            is_from_offline: false,
+            can_be_saved: false,
+            has_timestamped_media: false,
+            is_channel_post: false,
+            is_paid_star_suggested_post: false,
+            is_paid_ton_suggested_post: false,
+            contains_unread_mention: false,
+            date: 1_700_000_000,
+            edit_date: 0,
+            forward_info: None,
+            import_info: None,
+            interaction_info: None,
+            unread_reactions: vec![],
+            fact_check: None,
+            suggested_post_info: None,
+            reply_to: None,
+            topic_id: None,
+            self_destruct_type: None,
+            self_destruct_in: 0.0,
+            auto_delete_in: 0.0,
+            via_bot_user_id: 0,
+            sender_business_bot_user_id: 0,
+            sender_boost_count: 0,
+            paid_message_star_count: 0,
+            author_signature: String::new(),
+            media_album_id: 0,
+            effect_id: 0,
+            restriction_info: None,
+            summary_language_code: String::new(),
+            content: tdlib::enums::MessageContent::MessageText(tdlib::types::MessageText {
+                text: tdlib::types::FormattedText {
+                    text: "hello".into(),
+                    entities: vec![],
+                },
+                link_preview: None,
+                link_preview_options: None,
+            }),
+            reply_markup: None,
         }
+    }
 
-        Ok(loaded_messages)
+    pub(crate) fn pending(id: i64) -> tdlib::types::Message {
+        let mut message = td_message(id);
+        message.sending_state = Some(tdlib::enums::MessageSendingState::Pending(
+            tdlib::types::MessageSendingStatePending { sending_id: 0 },
+        ));
+        message
+    }
+
+    #[test]
+    fn sending_success_rekeys_the_original_without_delete_or_insert() {
+        let chat = chat();
+        let original = chat.cache_message(pending(100));
+        assert!(!original.can_reply());
+        assert!(original.is_sending());
+        chat.set_last_message(Some(original.clone()));
+        let interaction = original.interaction_info();
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        chat.connect_new_message(glib::clone!(
+            #[strong]
+            changes,
+            move |_, _| changes.borrow_mut().push("new")
+        ));
+        chat.connect_deleted_message(glib::clone!(
+            #[strong]
+            changes,
+            move |_, _| changes.borrow_mut().push("deleted")
+        ));
+        chat.connect_message_send_updated(glib::clone!(
+            #[strong]
+            changes,
+            move |_, _, _| changes.borrow_mut().push("updated")
+        ));
+        original.connect_id_notify(glib::clone!(
+            #[weak]
+            chat,
+            move |message| {
+                assert_eq!(chat.message(message.id()).as_ref(), Some(message));
+                assert!(message.sending_state().is_none());
+                assert!(chat.message(100).is_none());
+            }
+        ));
+
+        chat.handle_update(tdlib::enums::Update::MessageSendSucceeded(
+            tdlib::types::UpdateMessageSendSucceeded {
+                old_message_id: 100,
+                message: td_message(2),
+            },
+        ));
+        assert_eq!(chat.message(2), Some(original.clone()));
+        assert_eq!(chat.last_message(), Some(original.clone()));
+        assert_eq!(original.interaction_info(), interaction);
+        assert_eq!(*changes.borrow(), ["updated"]);
+        assert_eq!(chat.cache_message(pending(100)), original);
+        assert_eq!(original.id(), 2);
+        assert_eq!(chat.resolve_message_id(100), 2);
+        assert!(original.sending_state().is_none());
+        assert!(original.can_reply());
+        assert!(!original.is_sending());
+        chat.update_sent_message(100, td_message(2));
+        assert_eq!(*changes.borrow(), ["updated", "updated"]);
+    }
+
+    #[test]
+    fn failure_updates_the_same_object_and_rejects_late_pending_snapshots() {
+        let chat = chat();
+        let original = chat.cache_message(pending(100));
+        let mut failed = td_message(101);
+        failed.sending_state = Some(tdlib::enums::MessageSendingState::Failed(
+            tdlib::types::MessageSendingStateFailed {
+                error: tdlib::types::Error {
+                    code: 400,
+                    message: "send failed".into(),
+                },
+                can_retry: true,
+                need_another_sender: false,
+                need_another_reply_quote: false,
+                need_drop_reply: false,
+                required_paid_message_star_count: 0,
+                retry_after: 0.0,
+            },
+        ));
+        chat.handle_update(tdlib::enums::Update::MessageSendFailed(
+            tdlib::types::UpdateMessageSendFailed {
+                old_message_id: 100,
+                message: failed.clone(),
+                error: tdlib::types::Error {
+                    code: 400,
+                    message: "send failed".into(),
+                },
+            },
+        ));
+        assert_eq!(chat.message(101), Some(original.clone()));
+        assert!(chat.message(100).is_none());
+        assert!(!original.can_reply());
+        assert!(!original.is_sending());
+        assert_eq!(
+            original.sending_state().map(|state| state.0),
+            failed.sending_state
+        );
+        chat.cache_message(pending(100));
+        chat.cache_message(pending(101));
+        assert_eq!(
+            original.sending_state().map(|state| state.0),
+            failed.sending_state
+        );
+    }
+
+    #[test]
+    fn unchanged_failure_id_and_real_deletion_keep_their_semantics() {
+        let chat = chat();
+        let original = chat.cache_message(pending(100));
+        let mut failed = td_message(100);
+        failed.sending_state = Some(tdlib::enums::MessageSendingState::Failed(
+            tdlib::types::MessageSendingStateFailed {
+                error: tdlib::types::Error {
+                    code: 400,
+                    message: "send failed".into(),
+                },
+                can_retry: false,
+                need_another_sender: false,
+                need_another_reply_quote: false,
+                need_drop_reply: false,
+                required_paid_message_star_count: 0,
+                retry_after: 0.0,
+            },
+        ));
+        chat.update_sent_message(100, failed);
+        assert_eq!(chat.message(100), Some(original.clone()));
+        chat.cache_message(pending(100));
+        assert!(matches!(
+            original.sending_state().unwrap().0,
+            tdlib::enums::MessageSendingState::Failed(_)
+        ));
+        let deleted = Rc::new(Cell::new(0));
+        chat.connect_deleted_message(glib::clone!(
+            #[strong]
+            deleted,
+            move |_, _| deleted.set(deleted.get() + 1)
+        ));
+        chat.handle_update(tdlib::enums::Update::DeleteMessages(
+            tdlib::types::UpdateDeleteMessages {
+                chat_id: 7,
+                message_ids: vec![100],
+                is_permanent: true,
+                from_cache: false,
+            },
+        ));
+        assert!(chat.message(100).is_none());
+        assert_eq!(deleted.get(), 1);
+    }
+
+    #[test]
+    fn original_wins_when_final_id_was_fetched_first() {
+        let chat = chat();
+        let original = chat.cache_message(pending(100));
+        let fetched = chat.cache_message(td_message(2));
+        chat.set_last_message(Some(fetched.clone()));
+        assert_ne!(original, fetched);
+        chat.update_sent_message(100, td_message(2));
+        assert_eq!(chat.message(2), Some(original.clone()));
+        assert_eq!(chat.last_message(), Some(original));
+    }
+
+    #[test]
+    fn missing_original_announces_only_a_newly_cached_message() {
+        let chat = chat();
+        let count = Rc::new(Cell::new(0));
+        chat.connect_new_message(glib::clone!(
+            #[strong]
+            count,
+            move |_, _| count.set(count.get() + 1)
+        ));
+        chat.update_sent_message(100, td_message(2));
+        let message = chat.message(2).unwrap();
+        chat.update_sent_message(100, td_message(2));
+        assert_eq!(chat.message(2), Some(message));
+        assert_eq!(count.get(), 1);
     }
 }

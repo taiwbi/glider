@@ -24,6 +24,7 @@ mod imp {
         /// Messages in chronological order, populated as neighbors are fetched.
         pub(super) messages: RefCell<Vec<model::Message>>,
         pub(super) current: Cell<usize>,
+        pub(super) chat_handler: RefCell<Option<(model::Chat, glib::SignalHandlerId)>>,
         /// Bumped on every navigation/close so stale async loads are dropped.
         pub(super) generation: Cell<u64>,
         #[template_child]
@@ -58,7 +59,12 @@ mod imp {
         }
     }
 
-    impl ObjectImpl for MediaViewer {}
+    impl ObjectImpl for MediaViewer {
+        fn dispose(&self) {
+            self.obj().disconnect_chat();
+            self.obj().stop_video();
+        }
+    }
     impl WidgetImpl for MediaViewer {}
     impl BinImpl for MediaViewer {}
 
@@ -117,6 +123,24 @@ impl MediaViewer {
     /// Shows the message and loads neighboring media for navigation.
     pub(crate) fn show_message(&self, message: &model::Message) {
         let imp = self.imp();
+        self.disconnect_chat();
+        let chat = message.chat_();
+        let handler = chat.connect_message_send_updated(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_, message, old_id| {
+                let mut messages = obj.imp().messages.borrow_mut();
+                for cached in messages.iter_mut() {
+                    if cached.id() == old_id || cached.id() == message.id() {
+                        *cached = message.clone();
+                    }
+                }
+                let current = messages.get(obj.imp().current.get()).cloned();
+                drop(messages);
+                obj.imp().spoiler.set_message(current.as_ref());
+            }
+        ));
+        imp.chat_handler.replace(Some((chat, handler)));
 
         imp.messages.replace(vec![message.clone()]);
         imp.current.set(0);
@@ -128,7 +152,14 @@ impl MediaViewer {
         self.fetch_neighbors(message);
     }
 
+    fn disconnect_chat(&self) {
+        if let Some((chat, handler)) = self.imp().chat_handler.take() {
+            chat.disconnect(handler);
+        }
+    }
+
     pub(crate) fn close(&self) {
+        self.disconnect_chat();
         let imp = self.imp();
 
         imp.generation.set(imp.generation.get().wrapping_add(1));

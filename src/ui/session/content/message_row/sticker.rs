@@ -1,3 +1,5 @@
+use std::cell::OnceCell;
+use std::cell::RefCell;
 use std::sync::OnceLock;
 
 use adw::prelude::*;
@@ -21,6 +23,8 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/content/message_row/sticker.ui")]
     pub(crate) struct MessageSticker {
         pub(super) message: glib::WeakRef<model::Message>,
+        pub(super) signals: OnceCell<glib::SignalGroup>,
+        pub(super) reply: RefCell<Option<ui::MessageReply>>,
         #[template_child]
         pub(super) overlay: TemplateChild<gtk::Overlay>,
         #[template_child]
@@ -67,6 +71,35 @@ mod imp {
             }
         }
 
+        fn constructed(&self) {
+            self.parent_constructed();
+            let signals = glib::SignalGroup::new::<model::Message>();
+            let obj = self.obj();
+            signals.connect_notify_local(
+                None,
+                glib::clone!(
+                    #[weak]
+                    obj,
+                    move |message, pspec| {
+                        let message = message.downcast_ref::<model::Message>().unwrap();
+                        match pspec.name() {
+                            "content" => obj.update_content(message),
+                            "reply-to" | "is-outgoing" => obj.update_reply(message),
+                            _ => {}
+                        }
+                    }
+                ),
+            );
+            self.signals.set(signals).unwrap();
+        }
+
+        fn dispose(&self) {
+            self.signals.get().unwrap().set_target(glib::Object::NONE);
+            if let Some(reply) = self.reply.take() {
+                reply.unparent();
+            }
+        }
+
         fn property(&self, _id: usize, pspec: &glib::ParamSpec) -> glib::Value {
             match pspec.name() {
                 "message" => self.message.upgrade().to_value(),
@@ -109,6 +142,19 @@ impl ui::MessageBaseExt for MessageSticker {
 
         imp.indicators.set_message(message.upcast_ref());
 
+        imp.signals.get().unwrap().set_target(Some(message));
+        self.update_reply(message);
+        self.update_content(message);
+        self.notify("message");
+    }
+}
+
+impl MessageSticker {
+    fn update_reply(&self, message: &model::Message) {
+        let imp = self.imp();
+        if let Some(reply) = imp.reply.take() {
+            reply.unparent();
+        }
         if matches!(
             message.reply_to(),
             Some(model::BoxedMessageReplyTo(
@@ -119,15 +165,18 @@ impl ui::MessageBaseExt for MessageSticker {
             reply.set_valign(gtk::Align::Start);
             reply.set_max_char_width(MAX_REPLY_CHAR_WIDTH);
 
-            // FIXME: Do not show message reply when message is being deleted
             // Sticker and the reply should be at the opposite sides of the box
             if message.is_outgoing() {
                 reply.insert_before(self, Some(&imp.overlay.get()));
             } else {
                 reply.insert_after(self, Some(&imp.overlay.get()));
             }
+            imp.reply.replace(Some(reply));
         }
+    }
 
+    fn update_content(&self, message: &model::Message) {
+        let imp = self.imp();
         let (sticker, looped, is_emoji) = match message.content().0 {
             tdlib::enums::MessageContent::MessageSticker(data) => {
                 let sticker = data.sticker;
@@ -163,7 +212,5 @@ impl ui::MessageBaseExt for MessageSticker {
 
         imp.sticker
             .update_sticker(sticker, looped, message.chat_().session_());
-
-        self.notify("message");
     }
 }

@@ -28,6 +28,12 @@ mod imp {
         pub(super) thumbnail_detailed: Cell<bool>,
         pub(super) generation: Cell<u64>,
         pub(super) source: RefCell<String>,
+        pub(super) mini_source: RefCell<Option<String>>,
+        pub(super) mini_initialized: Cell<bool>,
+        pub(super) thumbnail_id: Cell<i32>,
+        pub(super) source_file_id: Cell<i32>,
+        pub(super) source_local_path: RefCell<String>,
+        pub(super) full_displayed: Cell<bool>,
         pub(super) thumbnail: RefCell<Option<gdk::Paintable>>,
     }
 
@@ -121,10 +127,31 @@ impl Default for MediaPreview {
 }
 
 impl MediaPreview {
-    pub(crate) fn reset(&self) {
+    pub(crate) fn set_source_file(&self, file: &tdlib::types::File) {
         let imp = self.imp();
+        let same_path =
+            !file.local.path.is_empty() && *imp.source_local_path.borrow() == file.local.path;
+        if imp.source_file_id.get() != file.id && !same_path {
+            self.reset();
+        }
+        imp.source_file_id.set(file.id);
+        imp.source_local_path.replace(file.local.path.clone());
+    }
+
+    pub(crate) fn reset(&self) {
+        self.imp().source_file_id.set(0);
+        self.imp().source_local_path.borrow_mut().clear();
+        self.reset_preview();
+    }
+
+    fn reset_preview(&self) {
+        let imp = self.imp();
+        imp.full_displayed.set(false);
         imp.generation.set(imp.generation.get().wrapping_add(1));
         imp.source.replace(String::new());
+        imp.mini_source.take();
+        imp.mini_initialized.set(false);
+        imp.thumbnail_id.set(0);
         imp.picture.set_paintable(gdk::Paintable::NONE);
         imp.thumbnail.take();
         imp.detailed.set(false);
@@ -145,14 +172,26 @@ impl MediaPreview {
     }
 
     pub(crate) fn show_minithumbnail(&self, thumbnail: Option<tdlib::types::Minithumbnail>) {
-        self.reset();
+        let source = thumbnail.as_ref().map(|mini| mini.data.clone());
+        if self.imp().mini_initialized.get() && *self.imp().mini_source.borrow() == source {
+            return;
+        }
+        let keep_displayed = self.imp().source_file_id.get() != 0 && self.imp().detailed.get();
+        if !keep_displayed {
+            self.reset_preview();
+        }
+        self.imp().mini_initialized.set(true);
+        self.imp().mini_source.replace(source);
         let texture = thumbnail.and_then(|m| {
             gdk::Texture::from_bytes(&glib::Bytes::from_owned(glib::base64_decode(&m.data))).ok()
         });
         self.imp()
             .thumbnail
             .replace(texture.clone().map(|t| t.upcast()));
-        self.imp().picture.set_paintable(texture.as_ref());
+        self.imp().thumbnail_detailed.set(false);
+        if !keep_displayed {
+            self.imp().picture.set_paintable(texture.as_ref());
+        }
     }
 
     pub(crate) fn show_thumbnail(
@@ -163,6 +202,12 @@ impl MediaPreview {
     ) {
         self.show_minithumbnail(mini);
         let Some(thumbnail) = thumbnail else { return };
+        if self.imp().thumbnail_id.replace(thumbnail.file.id) == thumbnail.file.id {
+            return;
+        }
+        if self.imp().full_displayed.get() {
+            return;
+        }
         // MPEG4 thumbnails require a playback pipeline; keep the embedded still.
         if !matches!(
             thumbnail.format,
@@ -195,6 +240,9 @@ impl MediaPreview {
     }
 
     pub(crate) fn load_file(&self, path: String, thumbnail: bool) {
+        if thumbnail && self.imp().full_displayed.get() {
+            return;
+        }
         if *self.imp().source.borrow() == path {
             return;
         }
@@ -216,6 +264,7 @@ impl MediaPreview {
                             obj.imp().thumbnail.replace(Some(texture.clone().upcast()));
                             obj.imp().thumbnail_detailed.set(true);
                         }
+                        obj.imp().full_displayed.set(!thumbnail);
                         obj.imp().picture.set_paintable(Some(&texture));
                         obj.imp().detailed.set(true);
                         obj.update_blur();
@@ -238,6 +287,7 @@ impl MediaPreview {
     }
 
     pub(crate) fn restore_thumbnail(&self) {
+        self.imp().full_displayed.set(false);
         self.imp()
             .generation
             .set(self.imp().generation.get().wrapping_add(1));
@@ -263,6 +313,7 @@ impl MediaPreview {
     }
 
     pub(crate) fn set_paintable(&self, paintable: Option<&impl IsA<gdk::Paintable>>) {
+        self.imp().full_displayed.set(paintable.is_some());
         self.imp()
             .generation
             .set(self.imp().generation.get().wrapping_add(1));

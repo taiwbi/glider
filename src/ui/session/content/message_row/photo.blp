@@ -8,8 +8,12 @@ template $PaplMessagePhoto : $PaplMessageBase {
 
     prefix: Overlay {
       $PaplSpoilerBin spoiler {
+        styles ["photo-spoiler"]
+        overflow: hidden;
         GestureClick click { button: 1; }
-        child: $PaplMessageMediaPicture picture {};
+        child: $PaplMessageMediaPicture picture {
+          styles ["spoiler-picture"]
+        };
       }
 
       [overlay]

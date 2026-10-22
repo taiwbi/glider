@@ -510,6 +510,7 @@ impl ClientStateSession {
             MessageInteractionInfo(ref data) => self.chat(data.chat_id).handle_update(update),
             MessageEdited(ref data) => self.chat(data.chat_id).handle_update(update),
             MessageMentionRead(ref data) => self.chat(data.chat_id).handle_update(update),
+            MessageSendFailed(ref data) => self.chat(data.message.chat_id).handle_update(update),
             MessageSendSucceeded(ref data) => self.chat(data.message.chat_id).handle_update(update),
             NewMessage(ref data) => self.chat(data.message.chat_id).handle_update(update),
             DirectMessagesChatTopic(ref data) => self

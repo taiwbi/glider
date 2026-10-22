@@ -199,6 +199,9 @@ impl MessagePhoto {
         if let tdlib::enums::MessageContent::MessagePhoto(data) = message.content().0 {
             let imp = self.imp();
             let photo_size = utils::select_photo_size(data.photo.sizes, self.scale_factor());
+            if let Some(size) = &photo_size {
+                imp.picture.preview().set_source_file(&size.photo);
+            }
             imp.picture
                 .preview()
                 .show_minithumbnail(data.photo.minithumbnail);

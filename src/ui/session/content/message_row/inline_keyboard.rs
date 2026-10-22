@@ -141,11 +141,18 @@ impl InlineKeyboard {
                 .push((group.clone().upcast(), handler));
         }
         for message in self.messages() {
-            let handler = message.connect_reply_markup_notify(clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |_| obj.refresh()
-            ));
+            let handler = message.connect_notify_local(
+                None,
+                clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, pspec| {
+                        if matches!(pspec.name(), "id" | "reply-markup") {
+                            obj.refresh();
+                        }
+                    }
+                ),
+            );
             self.imp()
                 .handlers
                 .borrow_mut()

@@ -28,6 +28,7 @@ mod imp {
         pub(super) is_marked_as_unread: Cell<bool>,
         #[property(get)]
         pub(super) last_message: RefCell<Option<model::Message>>,
+        pub(super) last_message_handler: RefCell<Option<glib::SignalHandlerId>>,
         #[property(get)]
         pub(super) draft_message: RefCell<Option<model::BoxedDraftMessage>>,
     }
@@ -39,6 +40,14 @@ mod imp {
     }
 
     impl ObjectImpl for DirectMessagesChatTopic {
+        fn dispose(&self) {
+            if let Some(message) = self.last_message.take() {
+                if let Some(handler) = self.last_message_handler.take() {
+                    message.disconnect(handler);
+                }
+            }
+        }
+
         fn properties() -> &'static [glib::ParamSpec] {
             Self::derived_properties()
         }
@@ -92,16 +101,45 @@ impl DirectMessagesChatTopic {
 
         let last_message = topic
             .last_message
-            .map(|message| model::Message::new(&chat, message));
+            .map(|message| chat.cache_message(message));
         if imp.last_message.borrow().as_ref() != last_message.as_ref() {
-            imp.last_message.replace(last_message);
-            self.notify_last_message();
+            self.set_last_message(last_message);
         }
 
         let draft_message = topic.draft_message.map(model::BoxedDraftMessage);
         if imp.draft_message.borrow().as_ref() != draft_message.as_ref() {
             imp.draft_message.replace(draft_message);
             self.notify_draft_message();
+        }
+    }
+
+    fn set_last_message(&self, message: Option<model::Message>) {
+        if let Some(old) = self.imp().last_message.take() {
+            if let Some(handler) = self.imp().last_message_handler.take() {
+                old.disconnect(handler);
+            }
+        }
+        if let Some(message) = &message {
+            let handler = message.connect_notify_local(
+                None,
+                glib::clone!(
+                    #[weak(rename_to = topic)]
+                    self,
+                    move |_, _| topic.notify_last_message()
+                ),
+            );
+            self.imp().last_message_handler.replace(Some(handler));
+        }
+        self.imp().last_message.replace(message);
+        self.notify_last_message();
+    }
+
+    pub(crate) fn reconcile_message(&self, message: &model::Message, old_id: i64) {
+        if self
+            .last_message()
+            .is_some_and(|last| last.id() == old_id || last.id() == message.id())
+        {
+            self.set_last_message(Some(message.clone()));
         }
     }
 

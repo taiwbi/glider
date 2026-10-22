@@ -29,6 +29,7 @@ mod imp {
         pub(super) media_group: glib::WeakRef<model::MediaGroup>,
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) content_handlers: RefCell<Vec<(model::Message, glib::SignalHandlerId)>>,
+        pub(super) children: RefCell<Vec<(model::Message, gtk::Widget)>>,
         #[template_child]
         pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
         #[template_child]
@@ -78,6 +79,7 @@ mod imp {
 
         fn dispose(&self) {
             self.obj().disconnect_content_handlers();
+            self.children.borrow_mut().clear();
             if let Some(group) = self.media_group.upgrade() {
                 if let Some(handler) = self.handler_id.take() {
                     group.disconnect(handler);
@@ -142,6 +144,16 @@ impl MessageMediaGroup {
     fn rebuild(&self, media_group: &model::MediaGroup) {
         let imp = self.imp();
         let messages = media_group.messages();
+        if messages.is_empty() {
+            self.disconnect_content_handlers();
+            imp.children.borrow_mut().clear();
+            imp.content_bin.set_child(gtk::Widget::NONE);
+            return;
+        }
+        imp.message_bubble
+            .update_from_message(&media_group.oldest_message(), false);
+        imp.message_bubble
+            .set_comments_item(media_group.upcast_ref());
         self.disconnect_content_handlers();
         for message in &messages {
             let handler = message.connect_content_notify(clone!(
@@ -149,7 +161,7 @@ impl MessageMediaGroup {
                 self,
                 move |_| {
                     if let Some(group) = obj.imp().media_group.upgrade() {
-                        obj.update_caption(&group);
+                        obj.rebuild(&group);
                     }
                 }
             ));
@@ -167,32 +179,70 @@ impl MessageMediaGroup {
             )
         });
 
-        if is_visual {
+        let mut old_children = imp.children.take();
+        let container: gtk::Widget = if is_visual {
             imp.message_bubble.add_css_class("media");
             imp.message_bubble.remove_css_class("document");
-
-            let mosaic = AlbumMosaic::new();
-            for message in &messages {
-                let cell = AlbumCell::new();
-                cell.set_message(message);
-                mosaic.add_cell(&cell);
+            if let Some(mosaic) = imp.content_bin.child().and_downcast::<AlbumMosaic>() {
+                mosaic.upcast()
+            } else {
+                old_children.clear();
+                let mosaic = AlbumMosaic::new();
+                imp.content_bin.set_child(Some(&mosaic));
+                mosaic.upcast()
             }
-            imp.content_bin.set_child(Some(&mosaic));
         } else {
             imp.message_bubble.remove_css_class("media");
             imp.message_bubble.add_css_class("document");
-
-            let list = gtk::Box::builder()
-                .orientation(gtk::Orientation::Vertical)
-                .build();
-            list.add_css_class("album-files");
-            for message in &messages {
-                let row = AlbumFileRow::new();
-                row.set_message(message);
-                list.append(&row);
+            if let Some(list) = imp.content_bin.child().and_downcast::<gtk::Box>() {
+                list.upcast()
+            } else {
+                old_children.clear();
+                let list = gtk::Box::builder()
+                    .orientation(gtk::Orientation::Vertical)
+                    .build();
+                list.add_css_class("album-files");
+                imp.content_bin.set_child(Some(&list));
+                list.upcast()
             }
-            imp.content_bin.set_child(Some(&list));
+        };
+        let mut children = Vec::new();
+        let mut previous: Option<gtk::Widget> = None;
+        for message in messages {
+            let child = if let Some(index) = old_children
+                .iter()
+                .position(|(member, _)| member == &message)
+            {
+                old_children.remove(index).1
+            } else if is_visual {
+                let cell = AlbumCell::new();
+                cell.set_message(&message);
+                cell.upcast()
+            } else {
+                let row = AlbumFileRow::new();
+                row.set_message(&message);
+                row.upcast()
+            };
+            if let Some(list) = container.downcast_ref::<gtk::Box>() {
+                if child.parent().is_none() {
+                    list.append(&child);
+                }
+                list.reorder_child_after(&child, previous.as_ref());
+            } else {
+                child.insert_after(&container, previous.as_ref());
+            }
+            previous = Some(child.clone());
+            children.push((message, child));
         }
+        for (_, child) in old_children {
+            if let Some(list) = container.downcast_ref::<gtk::Box>() {
+                list.remove(&child);
+            } else {
+                child.unparent();
+            }
+        }
+        container.queue_resize();
+        imp.children.replace(children);
 
         self.update_caption(media_group);
     }

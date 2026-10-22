@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hash;
@@ -32,6 +34,8 @@ mod imp {
     #[derive(Debug, Default, CompositeTemplate)]
     #[template(resource = "/app/drey/paper-plane/ui/session/content/message_row/bubble.ui")]
     pub(crate) struct MessageBubble {
+        pub(super) metadata_signals: OnceCell<glib::SignalGroup>,
+        pub(super) force_hide_sender: Cell<bool>,
         pub(super) sender_user: RefCell<Option<model::User>>,
         pub(super) sender_color_class: RefCell<Option<String>>,
         pub(super) sender_binding: RefCell<Option<gtk::ExpressionWatch>>,
@@ -127,14 +131,41 @@ mod imp {
                     }
                 }
             ));
+            let signals = glib::SignalGroup::new::<model::Message>();
+            for property in ["sender", "is-outgoing", "forward-info", "reply-to"] {
+                signals.connect_notify_local(
+                    Some(property),
+                    glib::clone!(
+                        #[weak]
+                        obj,
+                        move |message, _| {
+                            let message = message.downcast_ref::<model::Message>().unwrap();
+                            obj.update_from_message(message, obj.imp().force_hide_sender.get());
+                        }
+                    ),
+                );
+            }
+            self.metadata_signals.set(signals).unwrap();
+            self.reactions_bar.connect_visible_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |_| obj.update_indicators_position()
+            ));
             let click = gtk::GestureClick::new();
-            click.connect_released(glib::clone!(#[weak] obj, move |_, _, _, _| {
-                obj.open_sender_profile();
-            }));
+            click.connect_released(glib::clone!(
+                #[weak]
+                obj,
+                move |_, _, _, _| {
+                    obj.open_sender_profile();
+                }
+            ));
             self.sender_label.add_controller(click);
         }
 
         fn dispose(&self) {
+            if let Some(signals) = self.metadata_signals.get() {
+                signals.set_target(glib::Object::NONE);
+            }
             utils::unparent_children(&*self.obj());
         }
     }
@@ -181,18 +212,15 @@ impl MessageBubble {
 
     pub(crate) fn update_from_message(&self, message: &model::Message, force_hide_sender: bool) {
         let imp = self.imp();
+        imp.force_hide_sender.set(force_hide_sender);
+        imp.metadata_signals
+            .get()
+            .unwrap()
+            .set_target(Some(message));
 
         self.set_comments_item(message.upcast_ref());
         imp.indicators.set_message(message.upcast_ref());
         imp.reactions_bar.set_message(Some(message));
-
-        // Re-run layout whenever reactions become visible/hidden (async TDLib load)
-        imp.reactions_bar.connect_notify_local(
-            Some("visible"),
-            glib::clone!(#[weak(rename_to = bubble)] self, move |_, _| {
-                bubble.update_indicators_position();
-            }),
-        );
 
         self.update_indicators_position();
 
@@ -334,6 +362,10 @@ impl MessageBubble {
         sponsored_message: &model::SponsoredMessage,
     ) {
         let imp = self.imp();
+        imp.metadata_signals
+            .get()
+            .unwrap()
+            .set_target(glib::Object::NONE);
 
         self.set_comments_item(sponsored_message.upcast_ref());
         imp.sender_user.replace(None);

@@ -247,6 +247,6 @@ impl Default for BoxedUserType {
     }
 }
 
-#[derive(Clone, Debug, glib::Boxed)]
+#[derive(Clone, Debug, PartialEq, glib::Boxed)]
 #[boxed_type(name = "BoxedMessageSendingState", nullable)]
 pub(crate) struct BoxedMessageSendingState(pub(crate) MessageSendingState);

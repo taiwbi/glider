@@ -512,6 +512,15 @@ impl ChatActionBar {
     }
 
     fn set_state(&self, state: ChatActionBarState) {
+        if let ChatActionBarState::Replying(id) = state {
+            if self
+                .chat()
+                .and_then(|chat| chat.message(chat.resolve_message_id(id)))
+                .is_some_and(|message| !message.can_reply())
+            {
+                return;
+            }
+        }
         let imp = self.imp();
         if imp.state.get() == state {
             return;
@@ -543,6 +552,27 @@ impl ChatActionBar {
             self.load_message_to_edit(message_id);
         }
         self.update_send_enabled();
+    }
+
+    pub(crate) fn reconcile_sent_message(&self, old_id: i64, new_id: i64) {
+        let remap = |state| match state {
+            ChatActionBarState::Replying(id) if id == old_id => {
+                ChatActionBarState::Replying(new_id)
+            }
+            ChatActionBarState::Editing(id) if id == old_id => ChatActionBarState::Editing(new_id),
+            state => state,
+        };
+        let imp = self.imp();
+        imp.state.set(remap(imp.state.get()));
+        if let Some((state, _)) = imp.saved_composition.borrow_mut().as_mut() {
+            *state = remap(*state);
+        }
+        if let Some(picker) = imp.media_picker.borrow().as_ref() {
+            if picker.reply_to_message_id() == old_id {
+                picker.set_reply_to_message_id(new_id);
+            }
+        }
+        self.update_top_bar();
     }
 
     fn update_top_bar(&self) {
@@ -1147,6 +1177,14 @@ impl ChatActionBar {
     }
 
     pub(crate) fn reply_to_message_id(&self, id: MessageId) {
+        let Some(message) = self
+            .chat()
+            .and_then(|chat| chat.message(chat.resolve_message_id(id)))
+            .filter(model::Message::can_reply)
+        else {
+            return;
+        };
+        let id = message.id();
         self.set_state(ChatActionBarState::Replying(id));
         utils::ancestor::<_, ui::ChatHistory>(self).focus_entry();
     }

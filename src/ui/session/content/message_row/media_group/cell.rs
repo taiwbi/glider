@@ -128,6 +128,9 @@ impl AlbumCell {
 
     pub(crate) fn set_message(&self, message: &model::Message) {
         let imp = self.imp();
+        if imp.message.upgrade().as_ref() == Some(message) {
+            return;
+        }
 
         if let Some(old_message) = imp.message.upgrade() {
             if let Some(handler_id) = imp.handler_id.take() {
@@ -163,6 +166,9 @@ impl AlbumCell {
             MessagePhoto(data) => {
                 imp.badge.set_visible(false);
                 let photo_size = utils::select_photo_size(data.photo.sizes, self.scale_factor());
+                if let Some(size) = &photo_size {
+                    imp.picture.set_source_file(&size.photo);
+                }
                 imp.picture.show_minithumbnail(data.photo.minithumbnail);
                 let Some(photo_size) = photo_size else {
                     self.set_aspect_ratio(1.0);
@@ -182,6 +188,7 @@ impl AlbumCell {
                     .set_label(&format_duration(data.video.duration as i64));
 
                 self.set_aspect_ratio(data.video.width as f64 / data.video.height as f64);
+                imp.picture.set_source_file(&data.video.video);
                 imp.picture.show_thumbnail(
                     data.video.thumbnail,
                     data.video.minithumbnail,
@@ -195,6 +202,7 @@ impl AlbumCell {
                 imp.badge.set_label("GIF");
 
                 self.set_aspect_ratio(data.animation.width as f64 / data.animation.height as f64);
+                imp.picture.set_source_file(&data.animation.animation);
                 imp.picture.show_thumbnail(
                     data.animation.thumbnail,
                     data.animation.minithumbnail,

@@ -1,5 +1,4 @@
 use std::cell::Cell;
-use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,7 +37,8 @@ mod imp {
     pub(crate) struct SendMediaWindow {
         pub(super) chat: glib::WeakRef<model::Chat>,
         pub(super) paths: RefCell<Vec<String>>,
-        pub(super) reply_to: OnceCell<i64>,
+        pub(super) reply_to: Cell<i64>,
+        pub(super) chat_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) topic: RefCell<Option<tdlib::enums::MessageTopic>>,
         pub(super) sending: Cell<bool>,
         pub(super) emoji_chooser: RefCell<Option<gtk::EmojiChooser>>,
@@ -154,6 +154,9 @@ mod imp {
         }
 
         fn dispose(&self) {
+            if let (Some(chat), Some(handler)) = (self.chat.upgrade(), self.chat_handler.take()) {
+                chat.disconnect(handler);
+            }
             if let Some(emoji_chooser) = self.emoji_chooser.take() {
                 emoji_chooser.unparent();
             }
@@ -206,7 +209,17 @@ impl SendMediaWindow {
 
         imp.caption_entry.set_chat(Some(chat.clone()));
         imp.chat.set(Some(chat));
-        imp.reply_to.set(reply_to).unwrap();
+        imp.reply_to.set(reply_to);
+        let handler = chat.connect_message_send_updated(clone!(
+            #[weak]
+            obj,
+            move |_, message, old_id| {
+                if obj.imp().reply_to.get() == old_id {
+                    obj.imp().reply_to.set(message.id());
+                }
+            }
+        ));
+        imp.chat_handler.replace(Some(handler));
         imp.topic.replace(topic);
         obj.add_media_paths(paths);
         obj.update_controls();
@@ -471,7 +484,7 @@ impl SendMediaWindow {
         let chat_id = chat.id();
         let client_id = chat.session_().client_().id();
         let topic = imp.topic.borrow().clone();
-        let message_id = *imp.reply_to.get().unwrap();
+        let message_id = imp.reply_to.get();
         let reply_to = (message_id != 0).then(|| {
             InputMessageReplyTo::Message(InputMessageReplyToMessage {
                 message_id,

@@ -14,6 +14,7 @@ use crate::config;
 use crate::model;
 use crate::model::FileTransferState;
 use crate::ui;
+use crate::utils;
 
 mod imp {
     use super::*;
@@ -26,6 +27,8 @@ mod imp {
         #[property(get, set = Self::set_hide_when_ready, explicit_notify)]
         pub(super) hide_when_ready: Cell<bool>,
         pub(super) handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) message: glib::WeakRef<model::Message>,
+        pub(super) message_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) settings: OnceCell<gio::Settings>,
         pub(super) settings_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) download_policy:
@@ -86,6 +89,7 @@ mod imp {
         fn set_transfer(&self, transfer: Option<model::FileTransfer>) {
             if transfer.is_none() {
                 self.download_policy.set(None);
+                self.set_message(None);
             }
             if *self.transfer.borrow() == transfer {
                 return;
@@ -115,6 +119,37 @@ mod imp {
             obj.update();
         }
 
+        pub(super) fn set_message(&self, message: Option<&model::Message>) {
+            if self.message.upgrade().as_ref() == message {
+                return;
+            }
+            if let Some(old) = self.message.upgrade() {
+                if let Some(handler) = self.message_handler.take() {
+                    old.disconnect(handler);
+                }
+            }
+            self.message.set(message);
+            if let Some(message) = message {
+                let obj = self.obj();
+                let handler = message.connect_notify_local(
+                    None,
+                    clone!(
+                        #[weak]
+                        obj,
+                        move |_, pspec| {
+                            if matches!(
+                                pspec.name(),
+                                "sending-state" | "is-cancelling-send" | "is-outgoing"
+                            ) {
+                                obj.update();
+                            }
+                        }
+                    ),
+                );
+                self.message_handler.replace(Some(handler));
+            }
+        }
+
         fn set_hide_when_ready(&self, hide: bool) {
             if self.hide_when_ready.replace(hide) != hide {
                 self.obj().notify_hide_when_ready();
@@ -140,6 +175,7 @@ impl FileTransferButton {
     pub(crate) fn set_file(&self, message: &model::Message, file: &tdlib::types::File) {
         let imp = self.imp();
         let chat = message.chat_();
+        imp.set_message(Some(message));
         imp.download_policy.set(
             model::AutoDownloadKind::for_content(&message.content().0)
                 .map(|kind| (model::AutoDownloadScope::for_chat(&chat), kind)),
@@ -163,11 +199,18 @@ impl FileTransferButton {
             imp.settings_handler.replace(Some(handler));
         }
         self.set_transfer(Some(chat.session_().file_transfer(file)));
-        self.maybe_download_automatically();
+        self.update();
     }
 
     fn maybe_download_automatically(&self) {
         let imp = self.imp();
+        if imp
+            .message
+            .upgrade()
+            .is_some_and(|message| message.sending_state().is_some())
+        {
+            return;
+        }
         let Some((scope, kind)) = imp.download_policy.get() else {
             return;
         };
@@ -183,6 +226,26 @@ impl FileTransferButton {
 
     /// Returns true when this click was consumed by a transfer action.
     pub(crate) fn handle_transfer(&self) -> bool {
+        if let Some(message) = self.sending_message() {
+            let weak = self.downgrade();
+            utils::spawn(async move {
+                if let Err(error) = message.cancel_send().await {
+                    log::warn!("Could not cancel sending: {error:?}");
+                    if let Some(obj) = weak
+                        .upgrade()
+                        .filter(|obj| obj.imp().message.upgrade().as_ref() == Some(&message))
+                    {
+                        if obj.ancestor(adw::ToastOverlay::static_type()).is_some() {
+                            utils::show_toast(
+                                &obj,
+                                gettext("Could not cancel sending. Please try again."),
+                            );
+                        }
+                    }
+                }
+            });
+            return true;
+        }
         let Some(transfer) = self.transfer() else {
             return true;
         };
@@ -198,7 +261,17 @@ impl FileTransferButton {
         true
     }
 
+    fn sending_message(&self) -> Option<model::Message> {
+        self.imp()
+            .message
+            .upgrade()
+            .filter(model::Message::is_sending)
+    }
+
     pub(crate) fn ready_path(&self) -> Option<String> {
+        if self.sending_message().is_some() {
+            return None;
+        }
         self.transfer()
             .filter(|t| t.is_ready())
             .map(|t| t.local_path())
@@ -206,7 +279,7 @@ impl FileTransferButton {
 
     pub(crate) fn preview_path(&self) -> Option<String> {
         let transfer = self.transfer()?;
-        if transfer.state() == FileTransferState::Uploading
+        if (self.sending_message().is_some() || transfer.state() == FileTransferState::Uploading)
             && !transfer.local_path().is_empty()
             && std::path::Path::new(&transfer.local_path()).exists()
         {
@@ -219,9 +292,10 @@ impl FileTransferButton {
     pub(crate) fn set_ready_action(&self, icon: &str, label: &str) {
         self.imp().ready_icon.replace(icon.into());
         self.imp().ready_label.replace(label.into());
-        if self
-            .transfer()
-            .is_some_and(|t| t.state() == FileTransferState::Downloaded)
+        if self.sending_message().is_none()
+            && self
+                .transfer()
+                .is_some_and(|t| t.state() == FileTransferState::Downloaded)
         {
             self.imp().indicator.set_icon_name(icon);
             self.update_property(&[gtk::accessible::Property::Label(label)]);
@@ -234,15 +308,27 @@ impl FileTransferButton {
             self.set_sensitive(false);
             return;
         };
-        let state = transfer.state();
+        let sending = self.sending_message();
+        let state = match sending.as_ref() {
+            Some(message) if message.is_cancelling_send() => Cancelling,
+            Some(_) => Uploading,
+            None => transfer.state(),
+        };
         let imp = self.imp();
         imp.indicator.set_status(state, transfer.progress());
         self.set_visible(!(self.hide_when_ready() && state == Downloaded));
-        self.set_sensitive(!matches!(state, Uploading | Cancelling | Unavailable));
+        if sending.is_some() {
+            imp.indicator.set_icon_name("process-stop-symbolic");
+        }
+        self.set_sensitive(
+            !matches!(state, Cancelling | Unavailable) && (state != Uploading || sending.is_some()),
+        );
         let label = match state {
             Idle => gettext("Download"),
             Downloading => gettext("Cancel Download"),
+            Cancelling if sending.is_some() => gettext("Cancelling…"),
             Cancelling => gettext("Cancelling Download"),
+            Uploading if sending.is_some() => gettext("Cancel Sending"),
             Uploading => gettext("Uploading"),
             Failed => gettext("Retry Download"),
             Unavailable => gettext("File Unavailable"),
@@ -256,7 +342,8 @@ impl FileTransferButton {
         } else {
             transfer.size_label()
         };
-        self.set_tooltip_text(Some(&description));
+        let tooltip = if sending.is_some() { format!("{label}\n{description}") } else { description.clone() };
+        self.set_tooltip_text(Some(&tooltip));
         self.update_property(&[
             gtk::accessible::Property::Label(&label),
             gtk::accessible::Property::Description(&description),
