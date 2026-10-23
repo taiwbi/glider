@@ -1,6 +1,8 @@
 mod avatar;
 mod chat_folder;
 mod chat_list;
+mod forum_topic_row;
+mod forum_topics;
 mod mini_thumbnail;
 mod row;
 mod search;
@@ -8,7 +10,9 @@ mod selection;
 
 use std::cell::Cell;
 use std::cell::OnceCell;
+use std::cell::RefCell;
 
+use adw::prelude::NavigationPageExt;
 use glib::clone;
 use glib::closure;
 use glib::Properties;
@@ -23,6 +27,8 @@ pub(crate) use self::chat_folder::Icon as ChatFolderIcon;
 pub(crate) use self::chat_folder::Row as ChatFolderRow;
 pub(crate) use self::chat_folder::Selection as ChatFolderSelection;
 pub(crate) use self::chat_list::ChatList;
+pub(crate) use self::forum_topic_row::ForumTopicRow;
+pub(crate) use self::forum_topics::ForumTopics;
 pub(crate) use self::mini_thumbnail::MiniThumbnail;
 pub(crate) use self::row::Row;
 pub(crate) use self::search::ItemRow as SearchItemRow;
@@ -50,6 +56,11 @@ mod imp {
         #[property(get, set = Self::set_session, explicit_notify)]
         pub(super) session: glib::WeakRef<model::ClientStateSession>,
         pub(super) row_menu: OnceCell<gtk::PopoverMenu>,
+        pub(super) forum_title_binding: RefCell<Option<glib::Binding>>,
+        #[template_child]
+        pub(super) forum_page: TemplateChild<adw::NavigationPage>,
+        #[template_child]
+        pub(super) forum_topics: TemplateChild<ForumTopics>,
         #[template_child]
         pub(super) navigation_view: TemplateChild<adw::NavigationView>,
         #[template_child]
@@ -103,13 +114,25 @@ mod imp {
             }
 
             if let Some(session) = session {
-                session.archive_chat_list().connect_items_changed(
-                    clone!(#[weak] obj, #[weak] session, move |chat_list, _, _, _| {
-                        if chat_list.n_items() == 0 {
+                session.archive_chat_list().connect_items_changed(clone!(
+                    #[weak]
+                    obj,
+                    #[weak(rename_to = _session)]
+                    session,
+                    move |chat_list, _, _, _| {
+                        if chat_list.n_items() == 0
+                            && obj
+                                .imp()
+                                .navigation_view
+                                .visible_page()
+                                .and_then(|page| page.tag())
+                                .as_deref()
+                                == Some("archived-chats")
+                        {
                             obj.imp().navigation_view.pop_to_tag("chats");
                         }
-                    }),
-                );
+                    }
+                ));
             }
 
             self.session.set(session);
@@ -118,7 +141,7 @@ mod imp {
 
         #[template_callback]
         fn close_search(&self) {
-            self.navigation_view.pop_to_tag("chats");
+            self.navigation_view.pop();
         }
     }
 
@@ -139,6 +162,30 @@ mod imp {
             self.parent_constructed();
 
             let obj = &*self.obj();
+
+            self.forum_topics.connect_topic_activated(clone!(
+                #[weak]
+                obj,
+                move |_, topic| {
+                    utils::ancestor::<_, ui::Session>(&obj).select_forum_topic(&topic);
+                }
+            ));
+            self.navigation_view.connect_visible_page_notify(clone!(
+                #[weak]
+                obj,
+                move |view| {
+                    if view.visible_page().and_then(|page| page.tag()).as_deref()
+                        != Some("forum-topics")
+                    {
+                        if let Some(session) = obj
+                            .ancestor(ui::Session::static_type())
+                            .and_downcast::<ui::Session>()
+                        {
+                            session.cancel_pending_forum();
+                        }
+                    }
+                }
+            ));
 
             let session_expr = Self::Type::this_expression("session");
 
@@ -177,6 +224,9 @@ mod imp {
         }
 
         fn dispose(&self) {
+            if let Some(binding) = self.forum_title_binding.take() {
+                binding.unbind();
+            }
             utils::unparent_children(&*self.obj());
         }
     }
@@ -207,6 +257,62 @@ glib::wrapper! {
 }
 
 impl Sidebar {
+    pub(crate) fn show_forum(&self, chat: &model::Chat) {
+        let imp = self.imp();
+        if let Some(binding) = imp.forum_title_binding.take() {
+            binding.unbind();
+        }
+        imp.forum_title_binding.replace(Some(
+            chat.bind_property("title", &*imp.forum_page, "title")
+                .sync_create()
+                .build(),
+        ));
+        imp.forum_topics.set_chat(chat);
+        self.close_search_page();
+        if !imp.navigation_view.pop_to_tag("forum-topics") {
+            if imp
+                .navigation_view
+                .visible_page()
+                .and_then(|page| page.tag())
+                .as_deref()
+                != Some("forum-topics")
+            {
+                imp.navigation_view.push_by_tag("forum-topics");
+            }
+        }
+    }
+
+    pub(crate) fn select_forum_topic(&self, topic: &model::ForumTopic) {
+        self.imp().forum_topics.select(Some(topic));
+    }
+
+    pub(crate) fn close_search_page(&self) {
+        if self
+            .imp()
+            .navigation_view
+            .visible_page()
+            .and_then(|page| page.tag())
+            .as_deref()
+            == Some("search")
+        {
+            self.imp().navigation_view.pop();
+        }
+    }
+
+    pub(crate) fn close_forum(&self) {
+        self.close_search_page();
+        if self
+            .imp()
+            .navigation_view
+            .visible_page()
+            .and_then(|page| page.tag())
+            .as_deref()
+            == Some("forum-topics")
+        {
+            self.imp().navigation_view.pop();
+        }
+    }
+
     pub(crate) fn row_menu(&self) -> &gtk::PopoverMenu {
         self.imp().row_menu.get_or_init(|| {
             let menu =

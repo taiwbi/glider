@@ -84,6 +84,7 @@ mod imp {
         pub(super) retired_message_ids: RefCell<HashMap<i64, model::Message>>,
         pub(super) last_message_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) direct_messages_topics: OnceCell<gio::ListStore>,
+        pub(super) forum_topics: OnceCell<model::ForumTopicList>,
         #[property(get, set, construct_only)]
         pub(super) session: glib::WeakRef<model::ClientStateSession>,
         #[property(get, set, construct_only)]
@@ -179,6 +180,23 @@ glib::wrapper! {
 }
 
 impl Chat {
+    pub(crate) fn is_forum(&self) -> bool {
+        self.chat_type()
+            .supergroup()
+            .is_some_and(|group| group.is_forum())
+    }
+
+    pub(crate) fn forum_topics(&self) -> model::ForumTopicList {
+        self.imp()
+            .forum_topics
+            .get_or_init(|| model::ForumTopicList::new(self))
+            .clone()
+    }
+
+    pub(crate) fn loaded_forum_topics(&self) -> Option<model::ForumTopicList> {
+        self.imp().forum_topics.get().cloned()
+    }
+
     pub(crate) fn new(session: &model::ClientStateSession, td_chat: tdlib::types::Chat) -> Self {
         let obj: Self = glib::Object::builder()
             .property("session", session)
@@ -220,15 +238,21 @@ impl Chat {
             .unwrap();
 
         let client_id = session.client_().id();
-        glib::spawn_future_local(glib::clone!(#[weak] obj, async move {
-            let chat_id = obj.id();
-            if let Ok(message) = tdlib::functions::get_chat_pinned_message(chat_id, client_id).await {
-                let msg_id = match message {
-                    tdlib::enums::Message::Message(m) => m.id,
-                };
-                obj.set_pinned_message_id(msg_id);
+        glib::spawn_future_local(glib::clone!(
+            #[weak]
+            obj,
+            async move {
+                let chat_id = obj.id();
+                if let Ok(message) =
+                    tdlib::functions::get_chat_pinned_message(chat_id, client_id).await
+                {
+                    let msg_id = match message {
+                        tdlib::enums::Message::Message(m) => m.id,
+                    };
+                    obj.set_pinned_message_id(msg_id);
+                }
             }
-        }));
+        ));
 
         obj
     }
@@ -238,6 +262,10 @@ impl Chat {
         use tdlib::enums::Update::*;
 
         let imp = self.imp();
+
+        let forum_update = self
+            .loaded_forum_topics()
+            .map(|topics| (topics, update.clone()));
 
         match update {
             ChatAction(update) => {
@@ -264,7 +292,8 @@ impl Chat {
             ChatPermissions(update) => {
                 self.set_permissions(model::BoxedChatPermissions(update.permissions))
             }
-            MessageIsPinned(update) => {
+            MessageIsPinned(_) => {
+                self.notify_pinned_message_id();
                 let client_id = self.session_().client_().id();
                 glib::spawn_future_local(glib::clone!(
                     #[weak(rename_to = obj)]
@@ -351,6 +380,9 @@ impl Chat {
                 self.set_unread_mention_count(update.unread_mention_count)
             }
             _ => {}
+        }
+        if let Some((topics, update)) = forum_update {
+            topics.handle_update(&update);
         }
     }
 
@@ -783,7 +815,7 @@ impl Chat {
         &self,
         filter: tdlib::enums::SearchMessagesFilter,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
-        self.search_messages_filtered_from(filter, 0, 0).await
+        self.search_messages_filtered_from(filter, 0, 0, None).await
     }
 
     /// Like [`Self::search_messages_filtered`], but anchored around
@@ -793,11 +825,12 @@ impl Chat {
         filter: tdlib::enums::SearchMessagesFilter,
         from_message_id: MessageId,
         offset: i32,
+        topic: Option<tdlib::enums::MessageTopic>,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
         let client_id = self.session_().client_().id();
         let result = tdlib::functions::search_chat_messages(
             self.id(),
-            None,
+            topic,
             "".to_owned(),
             None,
             from_message_id,
@@ -831,23 +864,58 @@ impl Chat {
             .await
     }
 
+    pub(crate) async fn search_audio_in_topic(
+        &self,
+        topic: Option<tdlib::enums::MessageTopic>,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        if topic.is_none() {
+            return self.search_audio_messages().await;
+        }
+        self.search_messages_filtered_from(tdlib::enums::SearchMessagesFilter::Audio, 0, 0, topic)
+            .await
+    }
+
+    pub(crate) async fn search_voice_notes_in_topic(
+        &self,
+        topic: Option<tdlib::enums::MessageTopic>,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        if topic.is_none() {
+            return self.search_voice_note_messages().await;
+        }
+        self.search_messages_filtered_from(
+            tdlib::enums::SearchMessagesFilter::VoiceNote,
+            0,
+            0,
+            topic,
+        )
+        .await
+    }
+
     /// Searches for neighboring media messages for viewer navigation.
     pub(crate) async fn search_media_messages_around(
         &self,
         filter: tdlib::enums::SearchMessagesFilter,
         from_message_id: MessageId,
+        topic: Option<tdlib::enums::MessageTopic>,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
-        self.search_messages_filtered_from(filter, from_message_id, -25)
+        self.search_messages_filtered_from(filter, from_message_id, -25, topic)
             .await
     }
 
     pub(crate) async fn get_pinned_messages(
         &self,
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
+        self.get_pinned_messages_in_topic(None).await
+    }
+
+    pub(crate) async fn get_pinned_messages_in_topic(
+        &self,
+        topic: Option<tdlib::enums::MessageTopic>,
+    ) -> Result<Vec<model::Message>, tdlib::types::Error> {
         let client_id = self.session_().client_().id();
         let result = tdlib::functions::search_chat_messages(
             self.id(),
-            None,
+            topic,
             "".to_owned(),
             None,
             0,

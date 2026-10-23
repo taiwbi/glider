@@ -291,6 +291,8 @@ impl MessageVoiceNote {
         let chat = message.chat_();
         let player = ui::MediaPlayer::default();
         player.play_tracks(vec![track], 0);
+        let topic = message.forum_message_topic();
+        let message_id = message.id();
 
         // Expand the queue with the rest of the chat's voice notes so playback
         // automatically continues to the next one on end, skipping over any
@@ -299,7 +301,8 @@ impl MessageVoiceNote {
             #[weak]
             player,
             async move {
-                if let Ok(mut messages) = chat.search_voice_note_messages().await {
+                if let Ok(mut messages) = chat.search_voice_notes_in_topic(topic).await {
+                    if !player.is_current(chat.id(), message_id) { return; }
                     messages.reverse();
                     let tracks: Vec<ui::Track> = messages
                         .iter()

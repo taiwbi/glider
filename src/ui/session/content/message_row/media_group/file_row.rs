@@ -321,12 +321,15 @@ impl AlbumFileRow {
             }
         }
         player.play_tracks(vec![track], 0);
+        let topic = message.forum_message_topic();
+        let message_id = message.id();
 
         utils::spawn(clone!(
             #[weak]
             player,
             async move {
-                if let Ok(mut messages) = chat.search_audio_messages().await {
+                if let Ok(mut messages) = chat.search_audio_in_topic(topic).await {
+                    if !player.is_current(chat.id(), message_id) { return; }
                     messages.reverse();
                     let tracks: Vec<ui::Track> =
                         messages.iter().filter_map(ui::Track::for_audio).collect();

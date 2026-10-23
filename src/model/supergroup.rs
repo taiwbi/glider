@@ -20,6 +20,8 @@ mod imp {
         #[property(get, set, construct_only)]
         pub(super) is_channel: OnceCell<bool>,
         #[property(get)]
+        pub(super) is_forum: Cell<bool>,
+        #[property(get)]
         pub(super) join_to_send_messages: Cell<bool>,
         #[property(get)]
         pub(super) join_by_request: Cell<bool>,
@@ -64,6 +66,7 @@ impl From<tdlib::types::Supergroup> for Supergroup {
             .build();
 
         let imp = obj.imp();
+        imp.is_forum.set(td_supergroup.is_forum);
 
         imp.username.replace(
             td_supergroup
@@ -108,6 +111,9 @@ impl Supergroup {
     }
 
     pub(crate) fn update(&self, td_supergroup: tdlib::types::Supergroup) {
+        if self.imp().is_forum.replace(td_supergroup.is_forum) != td_supergroup.is_forum {
+            self.notify_is_forum();
+        }
         self.set_username(
             td_supergroup
                 .usernames

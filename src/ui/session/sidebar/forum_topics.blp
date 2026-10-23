@@ -1,0 +1,30 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplForumTopics : Adw.Bin {
+  Box {
+    orientation: vertical;
+
+    Stack stack {
+      vexpand: true;
+
+      Adw.StatusPage status {
+        icon-name: "all-chats-symbolic";
+        title: _("Loading topics…");
+      }
+
+      ScrolledWindow scrolled_window {
+        hscrollbar-policy: never;
+
+        ListView list_view {
+          single-click-activate: true;
+          styles ["navigation-sidebar"]
+          model: SingleSelection selection {
+            autoselect: false;
+            can-unselect: true;
+          };
+        }
+      }
+    }
+  }
+}

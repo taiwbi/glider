@@ -216,7 +216,7 @@ impl Window {
 
                         let file_id = avatar_file.id;
                         utils::spawn(
-                            clone!(#[weak(rename_to = obj)] self, #[weak] session, #[weak] app, async move {
+                            clone!(#[weak(rename_to = _obj)] self, #[weak] session, #[weak] app, async move {
                                 match session.download_file(file_id).await {
                                     Ok(file) => {
                                         let texture = gdk::Texture::from_filename(file.local.path)

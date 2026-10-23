@@ -57,6 +57,7 @@ mod imp {
         pub(super) chat_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) basic_group_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) supergroup_signal_group: OnceCell<glib::SignalGroup>,
+        pub(super) forum_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) bindings: RefCell<Vec<gtk::ExpressionWatch>>,
         pub(super) user_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) keyboard_generation: Cell<u64>,
@@ -150,7 +151,11 @@ mod imp {
                         .await
                     {
                         Ok(_) => {
-                            if matches!(widget.scope(), model::ChatHistoryScope::Thread(_)) {
+                            if matches!(
+                                widget.scope(),
+                                model::ChatHistoryScope::Thread(_)
+                                    | model::ChatHistoryScope::Forum(_)
+                            ) {
                                 widget.update_stack_page();
                             } else {
                                 let session = utils::ancestor::<_, ui::Session>(&widget);
@@ -294,6 +299,10 @@ mod imp {
 
         fn dispose(&self) {
             self.obj().clear_bot_keyboard();
+            self.forum_signal_group
+                .get()
+                .unwrap()
+                .set_target(None::<&model::ForumTopic>);
             self.top_bar_revealer.unparent();
             self.action_bar_stack.unparent();
             self.keyboard_revealer.unparent();
@@ -405,18 +414,37 @@ impl ChatActionBar {
     fn create_signal_groups(&self) {
         let imp = self.imp();
 
+        let forum_signal_group = glib::SignalGroup::new::<model::ForumTopic>();
+        forum_signal_group.connect_notify_local(
+            Some("is-closed"),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| obj.update_stack_page()
+            ),
+        );
+        imp.forum_signal_group.set(forum_signal_group).unwrap();
+
         let chat_signal_group = glib::SignalGroup::new::<model::Chat>();
         chat_signal_group.connect_notify_local(
             Some("notification-settings"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_stack_page();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_stack_page();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("block-list"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_stack_page();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_stack_page();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("permissions"),
@@ -478,9 +506,13 @@ impl ChatActionBar {
         let supergroup_signal_group = glib::SignalGroup::new::<model::Supergroup>();
         supergroup_signal_group.connect_notify_local(
             None,
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_stack_page();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_stack_page();
+                }
+            ),
         );
         imp.supergroup_signal_group
             .set(supergroup_signal_group)
@@ -713,9 +745,13 @@ impl ChatActionBar {
                     }
                 }
             ));
-            picker.connect_hide(clone!(#[weak(rename_to = obj)] self, move |_| {
-                obj.imp().message_entry.grab_focus();
-            }));
+            picker.connect_hide(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_| {
+                    obj.imp().message_entry.grab_focus();
+                }
+            ));
             *media_picker = Some(picker);
         }
 
@@ -828,7 +864,7 @@ impl ChatActionBar {
         let result = tdlib::functions::send_message(
             chat.id(),
             scope.topic(),
-            reply_to,
+            reply_to.clone(),
             None,
             tdlib::enums::InputMessageContent::InputMessageText(tdlib::types::InputMessageText {
                 text,
@@ -847,11 +883,37 @@ impl ChatActionBar {
                     && self.imp().message_entry.formatted_text().as_ref() == Some(&composition)
                 {
                     self.reset();
-                    if matches!(scope, model::ChatHistoryScope::Thread(_)) {
+                    if matches!(
+                        scope,
+                        model::ChatHistoryScope::Thread(_) | model::ChatHistoryScope::Forum(_)
+                    ) {
                         self.save_draft();
                     }
                 } else if self.chat().as_ref() == Some(&chat) && self.scope() == scope {
                     self.save_draft();
+                } else if let model::ChatHistoryScope::Forum(topic) = &scope {
+                    if let Some(generation) = topic.clear_matching_draft(&composition.0, &reply_to)
+                    {
+                        let topic = topic.clone();
+                        utils::spawn(async move {
+                            if topic.draft_generation() != generation {
+                                return;
+                            }
+                            match tdlib::functions::set_chat_draft_message(
+                                chat.id(),
+                                Some(topic.topic()),
+                                None,
+                                client_id,
+                            )
+                            .await
+                            {
+                                Ok(_) => topic.draft_saved(generation),
+                                Err(error) => {
+                                    log::warn!("Failed to clear sent topic draft: {error:?}")
+                                }
+                            }
+                        });
+                    }
                 }
             }
             Err(e) => {
@@ -935,6 +997,9 @@ impl ChatActionBar {
                     suggested_post_info: None,
                 });
         let generation = match &scope {
+            model::ChatHistoryScope::Forum(topic) if chat.is_some() => {
+                topic.set_draft(draft.clone().map(model::BoxedDraftMessage))
+            }
             model::ChatHistoryScope::Thread(thread) if chat.is_some() => {
                 thread.set_draft(draft.clone().map(model::BoxedDraftMessage));
                 thread.draft_generation()
@@ -960,6 +1025,11 @@ impl ChatActionBar {
                     return;
                 }
             }
+            if let model::ChatHistoryScope::Forum(topic) = &scope {
+                if topic.draft_generation() != generation {
+                    return;
+                }
+            }
             match tdlib::functions::set_chat_draft_message(
                 chat.id(),
                 scope.topic(),
@@ -969,6 +1039,9 @@ impl ChatActionBar {
             .await
             {
                 Ok(_) => {
+                    if let model::ChatHistoryScope::Forum(topic) = &scope {
+                        topic.draft_saved(generation);
+                    }
                     if let model::ChatHistoryScope::Thread(thread) = &scope {
                         thread.draft_saved(generation);
                     }
@@ -1026,9 +1099,13 @@ impl ChatActionBar {
             if result.is_ok() {
                 glib::timeout_add_seconds_local_once(
                     5,
-                    clone!(#[weak(rename_to = obj)] self, move || {
-                        obj.imp().chat_action_in_cooldown.set(false);
-                    }),
+                    clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        move || {
+                            obj.imp().chat_action_in_cooldown.set(false);
+                        }
+                    ),
                 );
             } else {
                 imp.chat_action_in_cooldown.set(false);
@@ -1097,6 +1174,15 @@ impl ChatActionBar {
                 gettext("Message")
             }));
         if changed {
+            let topic = match self.scope() {
+                model::ChatHistoryScope::Forum(topic) => Some(topic),
+                _ => None,
+            };
+            self.imp()
+                .forum_signal_group
+                .get()
+                .unwrap()
+                .set_target(topic.as_ref());
             self.clear_bot_keyboard();
             self.load_bot_keyboard();
             self.update_stack_page();
@@ -1110,6 +1196,7 @@ impl ChatActionBar {
     fn draft(&self) -> Option<model::BoxedDraftMessage> {
         let chat = self.chat()?;
         match self.scope() {
+            model::ChatHistoryScope::Forum(topic) => topic.draft_message(),
             model::ChatHistoryScope::Thread(thread) => thread.draft(),
             model::ChatHistoryScope::DirectMessages(id) => chat
                 .direct_messages_topic(id)
@@ -1197,6 +1284,30 @@ impl ChatActionBar {
     fn update_stack_page(&self) {
         if let Some(chat) = self.chat() {
             let imp = self.imp();
+
+            if let model::ChatHistoryScope::Forum(topic) = self.scope() {
+                if let model::ChatType::Supergroup(group) = chat.chat_type() {
+                    if matches!(group.status().0, tdlib::enums::ChatMemberStatus::Left) {
+                        imp.join_button.set_label(&if group.join_by_request() {
+                            gettext("Request to Join")
+                        } else {
+                            gettext("Join")
+                        });
+                        imp.action_bar_stack.set_visible_child_name("join");
+                    } else if !topic.can_send() {
+                        imp.restriction_label.set_label(&if topic.is_closed() {
+                            gettext("This topic is closed.")
+                        } else {
+                            gettext("You cannot send messages in this topic.")
+                        });
+                        imp.action_bar_stack.set_visible_child_name("restricted");
+                    } else {
+                        imp.action_bar_stack.set_visible_child_name("entry");
+                    }
+                    self.update_send_enabled();
+                    return;
+                }
+            }
 
             if matches!(self.scope(), model::ChatHistoryScope::Thread(_)) {
                 if let model::ChatType::Supergroup(group) = chat.chat_type() {

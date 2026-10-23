@@ -170,3 +170,8 @@ src/ui/session/switcher.rs
 src/ui/window.blp
 src/ui/window.rs
 src/utils.rs
+
+src/ui/session/sidebar/forum_topics.rs
+src/ui/session/sidebar/forum_topics.blp
+src/ui/session/sidebar/forum_topic_row.rs
+src/ui/session/sidebar/forum_topic_row.blp

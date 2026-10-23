@@ -59,6 +59,8 @@ pub(crate) use self::session::ContactsWindow;
 pub(crate) use self::session::Content;
 pub(crate) use self::session::EventRow;
 pub(crate) use self::session::ForwardWindow;
+pub(crate) use self::session::ForumTopicRow;
+pub(crate) use self::session::ForumTopics;
 pub(crate) use self::session::PinnedMessagesWindow;
 pub(crate) use self::session::AlbumCell;
 pub(crate) use self::session::AlbumFileRow;
@@ -193,6 +195,8 @@ pub(crate) fn init() {
     Session::static_type();
     SessionRow::static_type();
     SessionSwitcher::static_type();
+    ForumTopicRow::static_type();
+    ForumTopics::static_type();
     Sidebar::static_type();
     SidebarAvatar::static_type();
     SidebarChatFolderBar::static_type();

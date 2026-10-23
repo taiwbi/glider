@@ -32,6 +32,7 @@ pub(crate) use self::message_row::AlbumCell;
 pub(crate) use self::message_row::AlbumFileRow;
 pub(crate) use self::message_row::AlbumMosaic;
 pub(crate) use self::message_row::AudioPlayer;
+pub(crate) use self::message_row::InlineKeyboard;
 pub(crate) use self::message_row::MediaPicture;
 pub(crate) use self::message_row::MessageAllReactionsMenu;
 pub(crate) use self::message_row::MessageAudio;
@@ -42,7 +43,6 @@ pub(crate) use self::message_row::MessageBubble;
 pub(crate) use self::message_row::MessageComments;
 pub(crate) use self::message_row::MessageDocument;
 pub(crate) use self::message_row::MessageIndicators;
-pub(crate) use self::message_row::InlineKeyboard;
 pub(crate) use self::message_row::MessageLabel;
 pub(crate) use self::message_row::MessageLocation;
 pub(crate) use self::message_row::MessageMediaGroup;
@@ -78,6 +78,8 @@ mod imp {
         pub(super) unselected_chat_view: TemplateChild<adw::ToolbarView>,
         #[template_child]
         pub(super) chat_history: TemplateChild<ChatHistory>,
+        #[template_child]
+        pub(super) forum_status: TemplateChild<adw::StatusPage>,
     }
 
     #[glib::object_subclass]
@@ -131,6 +133,30 @@ mod imp {
 
             self.chat_history.set_root_page(true);
             let obj = self.obj();
+            self.nav_view.connect_visible_page_notify(clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    if let Some(session) = obj
+                        .ancestor(crate::ui::Session::static_type())
+                        .and_downcast::<crate::ui::Session>()
+                    {
+                        session.cancel_pending_forum();
+                    }
+                    glib::idle_add_local_once(clone!(
+                        #[weak]
+                        obj,
+                        move || {
+                            if let Some(session) = obj
+                                .ancestor(crate::ui::Session::static_type())
+                                .and_downcast::<crate::ui::Session>()
+                            {
+                                session.sync_visible_conversation();
+                            }
+                        }
+                    ));
+                }
+            ));
             self.nav_view.visible_page().unwrap().connect_shown(clone!(
                 #[weak]
                 obj,
@@ -196,7 +222,69 @@ impl Content {
 
         imp.chat.set(chat);
 
+        imp.chat_history.set_forum_topic(None);
+        if let Some(chat) = chat {
+            if chat.is_forum() {
+                self.show_forum_status(&gettextrs::gettext("Loading topics…"), "");
+            } else {
+                imp.chat_history.set_chat(Some(chat));
+            }
+        }
+
         self.notify("chat");
+    }
+
+    pub(crate) fn show_forum_status(&self, title: &str, description: &str) {
+        self.imp().forum_status.set_title(title);
+        self.imp().forum_status.set_description(Some(description));
+        self.imp()
+            .stack
+            .set_visible_child(&*self.imp().forum_status);
+    }
+
+    pub(crate) fn show_forum_topic(&self, topic: &model::ForumTopic, message_id: Option<i64>) {
+        let imp = self.imp();
+        let pages = imp.nav_view.navigation_stack();
+        for position in (0..pages.n_items()).rev() {
+            let Some(page) = pages.item(position).and_downcast::<adw::NavigationPage>() else {
+                continue;
+            };
+            if let Some(history) = page.child().and_downcast::<ChatHistory>() {
+                if history
+                    .forum_topic()
+                    .is_some_and(|old| old.chat_() == topic.chat_())
+                {
+                    imp.nav_view.pop_to_page(&page);
+                    if let Some(id) = message_id {
+                        history.set_pending_scroll_to_message(id);
+                    }
+                    history.set_forum_topic(Some(topic));
+                    page.set_title(&topic.name());
+                    return;
+                }
+            }
+        }
+        imp.nav_view.pop_to_tag("root");
+        self.set_chat(Some(&topic.chat_()));
+        if let Some(id) = message_id {
+            imp.chat_history.set_pending_scroll_to_message(id);
+        }
+        imp.chat_history.set_forum_topic(Some(topic));
+        imp.stack.set_visible_child(&*imp.chat_history);
+    }
+
+    pub(crate) fn show_selected_chat(&self) {
+        self.imp().nav_view.pop_to_tag("root");
+    }
+
+    pub(crate) fn push_forum_topic(&self, topic: &model::ForumTopic, message_id: Option<i64>) {
+        let history = ChatHistory::new();
+        if let Some(id) = message_id {
+            history.set_pending_scroll_to_message(id);
+        }
+        let page = Self::chat_page(&history, &topic.name());
+        self.imp().nav_view.push(&page);
+        history.set_forum_topic(Some(topic));
     }
 
     /// Returns the currently visible `ChatHistory`, whether it's the root one
@@ -206,7 +294,10 @@ impl Content {
         let page = imp.nav_view.visible_page()?;
 
         if page.tag().as_deref() == Some("root") {
-            imp.chat_history.chat().is_some().then(|| imp.chat_history.get())
+            (imp.chat_history.chat().is_some()
+                && imp.stack.visible_child().as_ref()
+                    == Some(imp.chat_history.upcast_ref::<gtk::Widget>()))
+            .then(|| imp.chat_history.get())
         } else {
             page.child().and_downcast::<ChatHistory>()
         }
@@ -214,6 +305,14 @@ impl Content {
 
     /// Pushes a new `ChatHistory` page for `chat` (e.g. from reply/quote, user profile, or another chat).
     pub(crate) fn push_chat(&self, chat: &model::Chat, pending_message_id: Option<i64>) {
+        if chat.is_forum() {
+            crate::utils::ancestor::<_, crate::ui::Session>(self).open_forum(
+                chat,
+                pending_message_id,
+                true,
+            );
+            return;
+        }
         let chat_history = ChatHistory::new();
         chat_history.set_direct_messages_topic_id(None);
 
@@ -281,7 +380,11 @@ impl Content {
 
     fn chat_page(history: &ChatHistory, title: &str) -> adw::NavigationPage {
         let page = adw::NavigationPage::new(history, title);
-        page.connect_shown(clone!(#[weak] history, move |_| history.focus_entry()));
+        page.connect_shown(clone!(
+            #[weak]
+            history,
+            move |_| history.focus_entry()
+        ));
         page
     }
 }

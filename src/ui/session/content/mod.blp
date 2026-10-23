@@ -29,8 +29,11 @@ template $Content : Adw.Bin {
           };
         }
 
-        $PaplChatHistory chat_history {
-          chat: bind template.chat;
+        $PaplChatHistory chat_history {}
+
+        Adw.StatusPage forum_status {
+          icon-name: "all-chats-symbolic";
+          title: _("Loading topics…");
         }
       };
     }

@@ -1,0 +1,87 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplForumTopicRow : Adw.Bin {
+  Box {
+    spacing: 12;
+    margin-start: 12;
+    margin-end: 12;
+    margin-top: 10;
+    margin-bottom: 10;
+
+    Stack icon_stack {
+      width-request: 40;
+      height-request: 40;
+      valign: center;
+
+      Label fallback_icon {
+        label: "#";
+        styles ["title-1", "forum-topic-icon"]
+      }
+
+      $PaplSticker emoji_icon {
+        longer-side-size: 32;
+        halign: center;
+        valign: center;
+      }
+    }
+
+    Box {
+      orientation: vertical;
+      spacing: 3;
+      hexpand: true;
+      valign: center;
+
+      Box {
+        spacing: 6;
+
+        Label title_label {
+          xalign: 0;
+          ellipsize: end;
+          hexpand: true;
+          styles ["heading"]
+        }
+
+        Image closed_icon {
+          icon-name: "changes-prevent-symbolic";
+          tooltip-text: _("Topic closed");
+          styles ["dim-label"]
+        }
+
+        Image pin_icon {
+          icon-name: "view-pin-symbolic";
+          tooltip-text: _("Pinned topic");
+          styles ["dim-label"]
+        }
+
+        Label timestamp_label {
+          styles ["dim-label", "caption", "numeric"]
+        }
+      }
+
+      Box {
+        spacing: 6;
+
+        Label preview_label {
+          xalign: 0;
+          ellipsize: end;
+          single-line-mode: true;
+          hexpand: true;
+          styles ["small-body", "dim-label"]
+        }
+
+        Image status_icon {}
+
+        Label mention_label {
+          label: "@";
+          styles ["unread-mention-count"]
+        }
+
+        Label unread_label {
+          width-chars: 1;
+          styles ["unread-count", "unread-count-unmuted"]
+        }
+      }
+    }
+  }
+}

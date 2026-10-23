@@ -377,13 +377,14 @@ impl MediaViewer {
 
         let chat = message.chat_();
         let message_id = message.id();
+        let topic = message.forum_message_topic();
         let generation = self.imp().generation.get();
 
         utils::spawn(clone!(
             #[weak(rename_to = obj)]
             self,
             async move {
-                match chat.search_media_messages_around(filter, message_id).await {
+                match chat.search_media_messages_around(filter, message_id, topic).await {
                     Ok(mut messages) => {
                         let imp = obj.imp();
 

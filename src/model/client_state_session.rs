@@ -513,6 +513,14 @@ impl ClientStateSession {
             MessageSendFailed(ref data) => self.chat(data.message.chat_id).handle_update(update),
             MessageSendSucceeded(ref data) => self.chat(data.message.chat_id).handle_update(update),
             NewMessage(ref data) => self.chat(data.message.chat_id).handle_update(update),
+            ForumTopicInfo(ref data) => {
+                let chat = self.chat(data.info.chat_id);
+                chat.forum_topics().handle_update(&update);
+            }
+            ForumTopic(ref data) => {
+                let chat = self.chat(data.chat_id);
+                chat.forum_topics().handle_update(&update);
+            }
             DirectMessagesChatTopic(ref data) => self
                 .chat(data.topic.chat_id)
                 .upsert_direct_messages_topic(data.topic.clone()),

@@ -669,6 +669,7 @@ impl ChatHistoryModel {
     ) -> Result<Vec<model::Message>, tdlib::types::Error> {
         let scope = self.imp().scope.borrow().clone();
         match scope {
+            model::ChatHistoryScope::Forum(topic) => topic.history(from_id, offset, limit).await,
             model::ChatHistoryScope::Chat => {
                 self.chat().get_chat_history(from_id, offset, limit).await
             }
@@ -683,6 +684,9 @@ impl ChatHistoryModel {
 
     fn last_message_id(&self) -> Option<i64> {
         match &*self.imp().scope.borrow() {
+            model::ChatHistoryScope::Forum(topic) => {
+                topic.last_message().map(|message| message.id())
+            }
             model::ChatHistoryScope::Thread(thread) => Some(thread.last_message_id()),
             model::ChatHistoryScope::DirectMessages(id) => self
                 .chat()
@@ -863,6 +867,30 @@ mod tests {
         old.push_front(pending.clone());
         let mut snapshot = model::chat::tests::td_message(2);
         snapshot.topic_id = Some(model::direct_messages_message_topic(13));
+        chat.handle_update(tdlib::enums::Update::MessageSendSucceeded(
+            tdlib::types::UpdateMessageSendSucceeded {
+                old_message_id: 100,
+                message: snapshot,
+            },
+        ));
+        assert_eq!(old.n_items(), 0);
+        assert_eq!(new.n_items(), 2);
+        assert_eq!(new.imp().list.borrow()[0].message(), Some(&pending));
+    }
+
+    #[test]
+    fn forum_send_completion_preserves_identity_and_moves_to_the_confirmed_topic() {
+        let chat = model::chat::tests::chat();
+        let general = model::forum_topic::tests::topic(&chat, 1);
+        let other = model::forum_topic::tests::topic(&chat, 12);
+        let old = ChatHistoryModel::new(&chat, model::ChatHistoryScope::Forum(general.clone()));
+        let new = ChatHistoryModel::new(&chat, model::ChatHistoryScope::Forum(other.clone()));
+        let mut pending = model::chat::tests::pending(100);
+        pending.topic_id = Some(general.topic());
+        let pending = chat.cache_message(pending);
+        old.push_front(pending.clone());
+        let mut snapshot = model::chat::tests::td_message(2);
+        snapshot.topic_id = Some(other.topic());
         chat.handle_update(tdlib::enums::Update::MessageSendSucceeded(
             tdlib::types::UpdateMessageSendSucceeded {
                 old_message_id: 100,

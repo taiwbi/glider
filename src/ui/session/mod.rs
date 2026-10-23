@@ -7,6 +7,8 @@ mod row;
 mod sidebar;
 mod switcher;
 
+use std::cell::Cell;
+use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -21,23 +23,23 @@ pub(crate) use self::add_to_folder_dialog::AddToFolderDialog;
 pub(crate) use self::add_to_folder_dialog::Row as AddToFolderRow;
 pub(crate) use self::contacts_window::ContactsWindow;
 pub(crate) use self::contacts_window::Row as ContactRow;
+pub(crate) use self::content::AlbumCell;
+pub(crate) use self::content::AlbumFileRow;
+pub(crate) use self::content::AlbumMosaic;
+pub(crate) use self::content::AudioPlayer;
 pub(crate) use self::content::Background;
 pub(crate) use self::content::ChatActionBar;
 pub(crate) use self::content::ChatHistory;
 pub(crate) use self::content::ChatHistoryRow;
 pub(crate) use self::content::ChatInfoWindow;
-pub(crate) use self::content::DirectMessagesInboxWindow;
 pub(crate) use self::content::Content;
+pub(crate) use self::content::DirectMessagesInboxWindow;
 pub(crate) use self::content::EventRow;
 pub(crate) use self::content::ForwardWindow;
-pub(crate) use self::content::PinnedMessagesWindow;
-pub(crate) use self::content::AlbumCell;
-pub(crate) use self::content::AlbumFileRow;
-pub(crate) use self::content::AlbumMosaic;
-pub(crate) use self::content::AudioPlayer;
+pub(crate) use self::content::InlineKeyboard;
 pub(crate) use self::content::MediaPicture;
+pub(crate) use self::content::MessageAllReactionsMenu;
 pub(crate) use self::content::MessageAudio;
-pub(crate) use self::content::MessageMediaGroup;
 pub(crate) use self::content::MessageBase;
 pub(crate) use self::content::MessageBaseExt;
 pub(crate) use self::content::MessageBaseImpl;
@@ -45,14 +47,13 @@ pub(crate) use self::content::MessageBubble;
 pub(crate) use self::content::MessageComments;
 pub(crate) use self::content::MessageDocument;
 pub(crate) use self::content::MessageIndicators;
-pub(crate) use self::content::InlineKeyboard;
 pub(crate) use self::content::MessageLabel;
 pub(crate) use self::content::MessageLocation;
+pub(crate) use self::content::MessageMediaGroup;
 pub(crate) use self::content::MessagePhoto;
 pub(crate) use self::content::MessageReactionPill;
 pub(crate) use self::content::MessageReactions;
 pub(crate) use self::content::MessageReactionsMenu;
-pub(crate) use self::content::MessageAllReactionsMenu;
 pub(crate) use self::content::MessageReply;
 pub(crate) use self::content::MessageRow;
 pub(crate) use self::content::MessageSticker;
@@ -60,11 +61,12 @@ pub(crate) use self::content::MessageText;
 pub(crate) use self::content::MessageVenue;
 pub(crate) use self::content::MessageVideo;
 pub(crate) use self::content::MessageVoiceNote;
+pub(crate) use self::content::PinnedMessagesWindow;
 pub(crate) use self::content::SendMediaWindow;
 pub(crate) use self::content::VoiceNoteWaveform;
 pub(crate) use self::preferences_window::PreferencesWindow;
-pub(crate) use self::profile_preferences_page::ProfilePreferencesPage;
 pub(crate) use self::profile_preferences_page::ProfilePhotoViewer;
+pub(crate) use self::profile_preferences_page::ProfilePreferencesPage;
 pub(crate) use self::row::Row;
 pub(crate) use self::sidebar::Avatar as SidebarAvatar;
 pub(crate) use self::sidebar::ChatFolderBar as SidebarChatFolderBar;
@@ -72,6 +74,8 @@ pub(crate) use self::sidebar::ChatFolderIcon as SidebarChatFolderIcon;
 pub(crate) use self::sidebar::ChatFolderRow as SidebarChatFolderRow;
 pub(crate) use self::sidebar::ChatFolderSelection as SidebarChatFolderSelection;
 pub(crate) use self::sidebar::ChatList as SidebarChatList;
+pub(crate) use self::sidebar::ForumTopicRow;
+pub(crate) use self::sidebar::ForumTopics;
 pub(crate) use self::sidebar::MiniThumbnail as SidebarMiniThumbnail;
 pub(crate) use self::sidebar::Row as SidebarRow;
 pub(crate) use self::sidebar::Search as SidebarSearch;
@@ -95,6 +99,13 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/mod.ui")]
     pub(crate) struct Session {
         pub(super) model: glib::WeakRef<model::ClientStateSession>,
+        pub(super) navigation_generation: Cell<u64>,
+        pub(super) forum_list: RefCell<Option<model::ForumTopicList>>,
+        pub(super) forum_list_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) forum_load_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) forum_first_pending: Cell<bool>,
+        pub(super) forum_pending_push: Cell<bool>,
+        pub(super) forum_pending_generation: Cell<u64>,
         #[template_child]
         pub(super) split_view: TemplateChild<adw::NavigationSplitView>,
         #[template_child]
@@ -121,9 +132,13 @@ mod imp {
                 let parent = widget.root().and_then(|r| r.downcast().ok());
                 let contacts = ui::ContactsWindow::new(parent.as_ref(), widget.clone());
 
-                contacts.connect_contact_activated(clone!(#[weak] widget, move |_, user_id| {
-                    widget.push_chat_by_id(user_id, None);
-                }));
+                contacts.connect_contact_activated(clone!(
+                    #[weak]
+                    widget,
+                    move |_, user_id| {
+                        widget.push_chat_by_id(user_id, None);
+                    }
+                ));
 
                 contacts.present();
             });
@@ -166,7 +181,11 @@ mod imp {
                 },
             );
 
-            klass.add_binding_action(gdk::Key::Escape, gdk::ModifierType::empty(), "session.go-back");
+            klass.add_binding_action(
+                gdk::Key::Escape,
+                gdk::ModifierType::empty(),
+                "session.go-back",
+            );
             klass.install_action("session.go-back", None, move |widget, _, _| {
                 widget.go_back();
             });
@@ -178,6 +197,27 @@ mod imp {
     }
 
     impl ObjectImpl for Session {
+        fn constructed(&self) {
+            self.parent_constructed();
+            let obj = self.obj();
+            self.sidebar.connect_selected_chat_notify(clone!(
+                #[weak]
+                obj,
+                move |_| obj.cancel_pending_forum()
+            ));
+        }
+
+        fn dispose(&self) {
+            if let Some(list) = self.forum_list.take() {
+                if let Some(handler) = self.forum_list_handler.take() {
+                    list.topics().disconnect(handler);
+                }
+                if let Some(handler) = self.forum_load_handler.take() {
+                    list.disconnect(handler);
+                }
+            }
+        }
+
         fn properties() -> &'static [glib::ParamSpec] {
             static PROPERTIES: OnceLock<Vec<glib::ParamSpec>> = OnceLock::new();
             PROPERTIES.get_or_init(|| {
@@ -221,6 +261,207 @@ impl From<&model::ClientStateSession> for Session {
 }
 
 impl Session {
+    pub(crate) fn activate_chat(&self, chat: &model::Chat) {
+        self.imp().sidebar.close_search_page();
+        self.imp().sidebar.set_selected_chat(Some(chat));
+        self.imp().content.show_selected_chat();
+        if chat.is_forum() {
+            self.open_forum(chat, None, false);
+        } else {
+            self.imp()
+                .navigation_generation
+                .set(self.imp().navigation_generation.get().wrapping_add(1));
+            self.imp().sidebar.close_forum();
+            self.imp().content.show_selected_chat();
+            self.imp().split_view.set_show_content(true);
+        }
+    }
+
+    pub(crate) fn open_forum(&self, chat: &model::Chat, message_id: Option<i64>, push: bool) {
+        let imp = self.imp();
+        imp.sidebar.show_forum(chat);
+        imp.navigation_generation
+            .set(imp.navigation_generation.get().wrapping_add(1));
+        let generation = imp.navigation_generation.get();
+        imp.forum_first_pending.set(message_id.is_none());
+        imp.forum_pending_push.set(push);
+        imp.forum_pending_generation.set(generation);
+        let list = chat.forum_topics();
+        self.watch_forum_list(&list);
+        let chat = chat.clone();
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let result = if let Some(message_id) = message_id {
+                    match chat.fetch_message(message_id).await {
+                        Ok(message) => {
+                            match message.topic_id().and_then(|topic| topic.forum_topic_id()) {
+                                Some(id) => list.fetch(id).await.map(Some),
+                                None => Err(tdlib::types::Error {
+                                    code: 404,
+                                    message: gettextrs::gettext(
+                                        "This message is not in a forum topic.",
+                                    ),
+                                }),
+                            }
+                        }
+                        Err(error) => Err(error),
+                    }
+                } else {
+                    list.load(true).await;
+                    if list.error().is_empty() {
+                        Ok(list.topics().item(0).and_downcast::<model::ForumTopic>())
+                    } else {
+                        Err(tdlib::types::Error {
+                            code: 500,
+                            message: list.error(),
+                        })
+                    }
+                };
+                if obj.imp().navigation_generation.get() != generation {
+                    return;
+                }
+                match result {
+                    Ok(Some(topic)) => {
+                        obj.show_loaded_forum_topic(&topic, message_id, push);
+                    }
+                    Ok(None) => {
+                        if !push {
+                            obj.imp()
+                                .content
+                                .show_forum_status(&gettextrs::gettext("No Topics"), "");
+                        }
+                    }
+                    Err(error) => {
+                        if !push {
+                            obj.imp().content.show_forum_status(
+                                &gettextrs::gettext("Could not load topics"),
+                                &error.message,
+                            );
+                        }
+                        utils::show_toast(&obj, error.message);
+                    }
+                }
+            }
+        ));
+    }
+
+    fn watch_forum_list(&self, list: &model::ForumTopicList) {
+        let imp = self.imp();
+        if imp.forum_list.borrow().as_ref() == Some(list) {
+            return;
+        }
+        if let Some(old) = imp.forum_list.replace(Some(list.clone())) {
+            if let Some(handler) = imp.forum_list_handler.take() {
+                old.topics().disconnect(handler);
+            }
+            if let Some(handler) = imp.forum_load_handler.take() {
+                old.disconnect(handler);
+            }
+        }
+        let handler = list.connect_loading_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |list| {
+                let imp = obj.imp();
+                if !list.loading()
+                    && list.error().is_empty()
+                    && imp.forum_first_pending.get()
+                    && imp.navigation_generation.get() == imp.forum_pending_generation.get()
+                {
+                    if let Some(topic) = list.topics().item(0).and_downcast::<model::ForumTopic>() {
+                        obj.show_loaded_forum_topic(&topic, None, imp.forum_pending_push.get());
+                    }
+                }
+            }
+        ));
+        imp.forum_load_handler.replace(Some(handler));
+        let handler = list.topics().connect_items_changed(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[weak]
+            list,
+            move |_, _, _, _| {
+                if let Some(topic) = obj
+                    .imp()
+                    .content
+                    .top_chat_history()
+                    .and_then(|history| history.forum_topic())
+                {
+                    if topic.chat().as_ref() == list.chat().as_ref()
+                        && list.get(topic.id()).is_none()
+                    {
+                        if let Some(next) =
+                            list.topics().item(0).and_downcast::<model::ForumTopic>()
+                        {
+                            obj.select_forum_topic(&next);
+                        } else if let Some(history) = obj.imp().content.top_chat_history() {
+                            history.set_forum_topic(None);
+                            if history.root_page() {
+                                obj.imp()
+                                    .content
+                                    .show_forum_status(&gettextrs::gettext("No Topics"), "");
+                            } else {
+                                obj.imp().content.pop_chat();
+                                utils::show_toast(
+                                    &obj,
+                                    gettextrs::gettext("This topic is no longer available."),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        ));
+        imp.forum_list_handler.replace(Some(handler));
+    }
+
+    pub(crate) fn sync_visible_conversation(&self) {
+        if let Some(topic) = self
+            .imp()
+            .content
+            .top_chat_history()
+            .and_then(|history| history.forum_topic())
+        {
+            self.imp().sidebar.show_forum(&topic.chat_());
+            self.imp().sidebar.select_forum_topic(&topic);
+            self.watch_forum_list(&topic.chat_().forum_topics());
+        } else if !self.imp().forum_first_pending.get() {
+            self.imp().sidebar.close_forum();
+        }
+    }
+
+    pub(crate) fn select_forum_topic(&self, topic: &model::ForumTopic) {
+        self.show_loaded_forum_topic(topic, None, false);
+    }
+
+    fn show_loaded_forum_topic(
+        &self,
+        topic: &model::ForumTopic,
+        message_id: Option<i64>,
+        push: bool,
+    ) {
+        self.imp().forum_first_pending.set(false);
+        self.imp()
+            .navigation_generation
+            .set(self.imp().navigation_generation.get().wrapping_add(1));
+        self.imp().sidebar.select_forum_topic(topic);
+        if push {
+            self.imp().content.push_forum_topic(topic, message_id);
+        } else {
+            self.imp().content.show_forum_topic(topic, message_id);
+        }
+        self.imp().split_view.set_show_content(true);
+    }
+
+    pub(crate) fn cancel_pending_forum(&self) {
+        self.imp().forum_first_pending.set(false);
+        self.imp()
+            .navigation_generation
+            .set(self.imp().navigation_generation.get().wrapping_add(1));
+    }
+
     pub(crate) fn model(&self) -> Option<model::ClientStateSession> {
         self.imp().model.upgrade()
     }
@@ -231,13 +472,26 @@ impl Session {
 
     pub(crate) fn select_chat(&self, id: ChatId) {
         match self.model().unwrap().try_chat(id) {
-            Some(chat) => self.imp().sidebar.set_selected_chat(Some(&chat)),
-            None => utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                match tdlib::functions::create_private_chat(id, true, obj.model().unwrap().client_().id()).await {
-                    Ok(tdlib::enums::Chat::Chat(data)) => obj.imp().sidebar.set_selected_chat(obj.model().unwrap().try_chat(data.id).as_ref()),
-                    Err(e) => log::warn!("Failed to create private chat: {:?}", e),
+            Some(chat) => self.activate_chat(&chat),
+            None => utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    match tdlib::functions::create_private_chat(
+                        id,
+                        true,
+                        obj.model().unwrap().client_().id(),
+                    )
+                    .await
+                    {
+                        Ok(tdlib::enums::Chat::Chat(data)) => obj
+                            .imp()
+                            .sidebar
+                            .set_selected_chat(obj.model().unwrap().try_chat(data.id).as_ref()),
+                        Err(e) => log::warn!("Failed to create private chat: {:?}", e),
+                    }
                 }
-            })),
+            )),
         }
     }
 
@@ -249,22 +503,63 @@ impl Session {
 
         match session.try_chat(chat_id) {
             Some(chat) => self.show_message_in_chat(&chat, message_id),
-            None => utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                // Fetching the chat makes it known locally if we have access to it
-                match tdlib::functions::get_chat(chat_id, obj.model().unwrap().client_().id()).await {
-                    Ok(tdlib::enums::Chat::Chat(data)) => {
-                        match wait_for_chat(&obj.model().unwrap(), data.id).await {
-                            Some(chat) => obj.show_message_in_chat(&chat, message_id),
-                            None => log::warn!("Chat {} is not available", chat_id),
+            None => utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    // Fetching the chat makes it known locally if we have access to it
+                    match tdlib::functions::get_chat(chat_id, obj.model().unwrap().client_().id())
+                        .await
+                    {
+                        Ok(tdlib::enums::Chat::Chat(data)) => {
+                            match wait_for_chat(&obj.model().unwrap(), data.id).await {
+                                Some(chat) => obj.show_message_in_chat(&chat, message_id),
+                                None => log::warn!("Chat {} is not available", chat_id),
+                            }
                         }
+                        Err(e) => log::warn!("Failed to get chat {}: {:?}", chat_id, e),
                     }
-                    Err(e) => log::warn!("Failed to get chat {}: {:?}", chat_id, e),
                 }
-            })),
+            )),
         }
     }
 
     fn show_message_in_chat(&self, chat: &model::Chat, message_id: i64) {
+        if chat.is_forum() {
+            self.cancel_pending_forum();
+            if let Some(history) = self
+                .imp()
+                .content
+                .top_chat_history()
+                .filter(|history| history.chat().as_ref() == Some(chat))
+            {
+                let chat = chat.clone();
+                let generation = self.imp().navigation_generation.get();
+                utils::spawn(clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    async move {
+                        match chat.fetch_message(message_id).await {
+                            Ok(message) if obj.imp().navigation_generation.get() == generation => {
+                                if history.scope().contains(&message) {
+                                    history.scroll_to_message(message_id);
+                                } else {
+                                    obj.open_forum(&chat, Some(message_id), true);
+                                }
+                            }
+                            Err(error) if obj.imp().navigation_generation.get() == generation => {
+                                utils::show_toast(&obj, error.message)
+                            }
+                            _ => {}
+                        }
+                    }
+                ));
+            } else {
+                self.open_forum(chat, Some(message_id), true);
+            }
+            self.imp().split_view.set_show_content(true);
+            return;
+        }
         let imp = self.imp();
         if let Some(history) = imp
             .content
@@ -317,18 +612,29 @@ impl Session {
 
         match session.try_chat(id) {
             Some(chat) => self.imp().content.push_chat(&chat, pending_message_id),
-            None => utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                match tdlib::functions::create_private_chat(id, true, obj.model().unwrap().client_().id()).await {
-                    Ok(tdlib::enums::Chat::Chat(data)) => {
-                        if let Some(chat) = wait_for_chat(&obj.model().unwrap(), data.id).await {
-                            obj.imp().content.push_chat(&chat, pending_message_id);
-                        } else {
-                            log::warn!("Created chat {} is not available", data.id);
+            None => utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    match tdlib::functions::create_private_chat(
+                        id,
+                        true,
+                        obj.model().unwrap().client_().id(),
+                    )
+                    .await
+                    {
+                        Ok(tdlib::enums::Chat::Chat(data)) => {
+                            if let Some(chat) = wait_for_chat(&obj.model().unwrap(), data.id).await
+                            {
+                                obj.imp().content.push_chat(&chat, pending_message_id);
+                            } else {
+                                log::warn!("Created chat {} is not available", data.id);
+                            }
                         }
+                        Err(e) => log::warn!("Failed to create private chat: {:?}", e),
                     }
-                    Err(e) => log::warn!("Failed to create private chat: {:?}", e),
                 }
-            })),
+            )),
         }
 
         self.imp().split_view.set_show_content(true);
@@ -373,9 +679,37 @@ impl Session {
         let imp = self.imp();
 
         if imp.content.pop_chat() {
+            if let Some(topic) = imp
+                .content
+                .top_chat_history()
+                .and_then(|history| history.forum_topic())
+            {
+                imp.sidebar.show_forum(&topic.chat_());
+                imp.sidebar.select_forum_topic(&topic);
+            } else {
+                imp.sidebar.close_forum();
+            }
             return;
         }
 
+        imp.navigation_generation
+            .set(imp.navigation_generation.get().wrapping_add(1));
+        if imp.split_view.is_collapsed() {
+            if let Some(topic) = imp
+                .content
+                .top_chat_history()
+                .and_then(|history| history.forum_topic())
+            {
+                if imp.split_view.shows_content() {
+                    imp.sidebar.show_forum(&topic.chat_());
+                    imp.sidebar.select_forum_topic(&topic);
+                    imp.split_view.set_show_content(false);
+                    return;
+                }
+            }
+        }
+
+        imp.sidebar.close_forum();
         imp.sidebar.set_selected_chat(Option::<model::Chat>::None);
         imp.split_view.set_show_content(false);
     }

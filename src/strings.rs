@@ -508,6 +508,11 @@ pub(crate) fn message_content(message: &model::Message) -> String {
         MessageGameScore(data) => message_game_score(&data, &chat, &sender),
         MessageContactRegistered => message_contact_registered(&sender),
         MessageVenue(data) => gettext_f("Location, {venue}", &[("venue", &data.venue.title)]),
+        MessageForumTopicCreated(data) => gettext_f("Topic created: {name}", &[("name", &data.name)]),
+        MessageForumTopicEdited(data) if !data.name.is_empty() => gettext_f("Topic renamed to {name}", &[("name", &data.name)]),
+        MessageForumTopicEdited(_) => gettext("Topic icon changed"),
+        MessageForumTopicIsClosedToggled(data) => if data.is_closed { gettext("Topic closed") } else { gettext("Topic reopened") },
+        MessageForumTopicIsHiddenToggled(data) => if data.is_hidden { gettext("General topic hidden") } else { gettext("General topic shown") },
         _ => gettext("Unsupported Message"),
     }
 }

@@ -27,6 +27,11 @@ mod imp {
     pub(crate) struct ChatHistory {
         pub(super) chat: glib::WeakRef<model::Chat>,
         pub(super) direct_messages_topic_id: Cell<Option<i64>>,
+        pub(super) forum_topic: RefCell<Option<model::ForumTopic>>,
+        pub(super) forum_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub(super) pinned_generation: Cell<u64>,
+        pub(super) displayed_pinned_id: Cell<i64>,
+        pub(super) chat_details_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) thread: RefCell<Option<model::MessageThread>>,
         pub(super) thread_source: RefCell<Option<model::Message>>,
         pub(super) thread_generation: Cell<u64>,
@@ -49,6 +54,8 @@ mod imp {
         pub(super) thread_retry: TemplateChild<gtk::Button>,
         #[template_child]
         pub(super) unread_badge: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) unread_count_label: TemplateChild<gtk::Label>,
         pub(super) is_direct_messages_chat: Cell<bool>,
         pub(super) chat_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) chat_send_handler: RefCell<Option<glib::SignalHandlerId>>,
@@ -234,7 +241,8 @@ mod imp {
                 }
             ));
             self.thread_source_button.add_controller(source_click);
-            self.thread_source_button.set_cursor_from_name(Some("pointer"));
+            self.thread_source_button
+                .set_cursor_from_name(Some("pointer"));
 
             let adj = self.list_view.vadjustment().unwrap();
             adj.connect_value_changed(clone!(
@@ -281,6 +289,9 @@ mod imp {
                                 model,
                                 async move {
                                     let result = model.load_newer_messages(10).await;
+                                    if obj.imp().model.borrow().as_ref() != Some(&model) {
+                                        return;
+                                    }
                                     obj.imp().is_loading_messages.set(false);
                                     if let Err(model::ChatHistoryError::Tdlib(e)) = result {
                                         log::warn!("Couldn't load newer chat messages: {:?}", e);
@@ -308,6 +319,9 @@ mod imp {
                             model,
                             async move {
                                 let result = model.load_older_messages(2).await;
+                                if obj.imp().model.borrow().as_ref() != Some(&model) {
+                                    return;
+                                }
                                 obj.imp().is_loading_messages.set(false);
                                 if let Err(model::ChatHistoryError::Tdlib(e)) = result {
                                     log::warn!("Couldn't load more chat messages: {:?}", e);
@@ -359,8 +373,8 @@ mod imp {
                 #[weak]
                 obj,
                 move |_, _, _, _| {
-                    if let Some(chat) = obj.chat() {
-                        let pinned_message_id = chat.pinned_message_id();
+                    if obj.chat().is_some() {
+                        let pinned_message_id = obj.imp().displayed_pinned_id.get();
                         if pinned_message_id > 0 {
                             obj.activate_action(
                                 "chat-history.scroll-to-message",
@@ -373,34 +387,62 @@ mod imp {
             ));
             self.pinned_msg_button.add_controller(click_gesture);
 
-            self.unpin_message_button.connect_clicked(clone!(#[weak] obj, move |_| {
-                if let Some(chat) = obj.chat() {
-                    let pinned_message_id = chat.pinned_message_id();
-                    if pinned_message_id > 0 {
-                        utils::spawn(clone!(#[weak] chat, async move {
-                            let client_id = chat.session_().client_().id();
-                            if let Err(e) = tdlib::functions::unpin_chat_message(
-                                chat.id(),
-                                pinned_message_id,
-                                client_id,
-                            ).await {
-                                log::warn!("Failed to unpin message: {:?}", e);
-                            }
-                        }));
+            self.unpin_message_button.connect_clicked(clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    if let Some(chat) = obj.chat() {
+                        let pinned_message_id = obj.imp().displayed_pinned_id.get();
+                        if pinned_message_id > 0 {
+                            utils::spawn(clone!(
+                                #[weak]
+                                chat,
+                                async move {
+                                    let client_id = chat.session_().client_().id();
+                                    if let Err(e) = tdlib::functions::unpin_chat_message(
+                                        chat.id(),
+                                        pinned_message_id,
+                                        client_id,
+                                    )
+                                    .await
+                                    {
+                                        log::warn!("Failed to unpin message: {:?}", e);
+                                    }
+                                }
+                            ));
+                        }
                     }
                 }
-            }));
+            ));
 
-            self.show_all_pinned_button.connect_clicked(clone!(#[weak] obj, move |_| {
-                obj.open_pinned_messages_window();
-            }));
+            self.show_all_pinned_button.connect_clicked(clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.open_pinned_messages_window();
+                }
+            ));
         }
 
         fn dispose(&self) {
+            if let Some(topic) = self.forum_topic.take() {
+                if let Some(handler) = self.forum_handler.take() {
+                    topic.disconnect(handler);
+                }
+            }
             if let Some(binding) = self.title_binding.take() {
                 binding.unwatch();
             }
             if let Some(chat) = self.obj().chat() {
+                if let Some(handler) = self.chat_details_handler.take() {
+                    chat.disconnect(handler);
+                }
+                if let Some(handler) = self.chat_handler.take() {
+                    chat.disconnect(handler);
+                }
+                if let Some(handler) = self.chat_pinned_handler.take() {
+                    chat.disconnect(handler);
+                }
                 if let Some(handler) = self.chat_send_handler.take() {
                     chat.disconnect(handler);
                 }
@@ -483,7 +525,9 @@ impl ChatHistory {
     }
 
     pub(crate) fn scope(&self) -> model::ChatHistoryScope {
-        if let Some(thread) = self.imp().thread.borrow().clone() {
+        if let Some(topic) = self.forum_topic() {
+            model::ChatHistoryScope::Forum(topic)
+        } else if let Some(thread) = self.imp().thread.borrow().clone() {
             model::ChatHistoryScope::Thread(thread)
         } else if let Some(id) = self.direct_messages_topic_id() {
             model::ChatHistoryScope::DirectMessages(id)
@@ -569,7 +613,11 @@ impl ChatHistory {
                         log::warn!("Couldn't open comments: {e:?}");
                         obj.imp().thread_error.set(true);
                         obj.thread_status(
-                            &gettext("Could not load comments. Please try again."),
+                            &if obj.forum_topic().is_some() {
+                                gettext("Could not load messages. Please try again.")
+                            } else {
+                                gettext("Could not load comments. Please try again.")
+                            },
                             false,
                             true,
                         );
@@ -590,7 +638,7 @@ impl ChatHistory {
 
     fn update_comments_empty(&self) {
         let imp = self.imp();
-        if imp.thread.borrow().is_none() {
+        if imp.thread.borrow().is_none() && self.forum_topic().is_none() {
             return;
         }
         let empty = imp
@@ -603,7 +651,11 @@ impl ChatHistory {
             imp.thread_status.set_visible(false);
         } else if !imp.is_loading_messages.get() && !imp.thread_error.get() {
             self.thread_status(
-                &gettext("No comments yet. Be the first to comment!"),
+                &if self.forum_topic().is_some() {
+                    gettext("No messages in this topic yet.")
+                } else {
+                    gettext("No comments yet. Be the first to comment!")
+                },
                 false,
                 false,
             );
@@ -619,7 +671,7 @@ impl ChatHistory {
             .is_some_and(|model| model.n_items() > 0);
         if has_comments {
             self.update_comments_empty();
-        } else if self.imp().thread.borrow().is_some() {
+        } else if self.imp().thread.borrow().is_some() || self.forum_topic().is_some() {
             self.imp().thread_error.set(true);
             self.thread_status(
                 &gettext("Could not load comments. Please try again."),
@@ -733,20 +785,26 @@ impl ChatHistory {
     }
 
     fn request_sponsored_message(&self, chat: &model::Chat, list: &gio::ListStore) {
-        utils::spawn(clone!(#[weak] chat, #[weak] list, async move {
-            match model::SponsoredMessage::request(&chat).await {
-                Ok(sponsored_message) => {
-                    if let Some(sponsored_message) = sponsored_message {
-                        list.append(&sponsored_message);
+        utils::spawn(clone!(
+            #[weak]
+            chat,
+            #[weak]
+            list,
+            async move {
+                match model::SponsoredMessage::request(&chat).await {
+                    Ok(sponsored_message) => {
+                        if let Some(sponsored_message) = sponsored_message {
+                            list.append(&sponsored_message);
+                        }
                     }
-                }
-                Err(e) => {
-                    if e.code != 404 {
-                        log::warn!("Failed to request a SponsoredMessage: {:?}", e);
+                    Err(e) => {
+                        if e.code != 404 {
+                            log::warn!("Failed to request a SponsoredMessage: {:?}", e);
+                        }
                     }
                 }
             }
-        }));
+        ));
     }
 
     pub(crate) fn add_to_viewed_message_ids(&self, message_id: i64) {
@@ -768,14 +826,20 @@ impl ChatHistory {
             let builder = gtk::Builder::from_resource(
                 "/app/drey/paper-plane/ui/session/content/message_menu.ui",
             );
-            
+
             let menu = builder.object::<gtk::PopoverMenu>("menu").unwrap();
-            menu.connect_closed(clone!(#[weak(rename_to = obj)] self, move |_| {
-                if obj.imp().focus_after_menu.replace(false) {
-                    obj.imp().chat_action_bar.focus_entry();
+            menu.connect_closed(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_| {
+                    if obj.imp().focus_after_menu.replace(false) {
+                        obj.imp().chat_action_bar.focus_entry();
+                    }
                 }
-            }));
-            let all_reactions_menu = builder.object::<ui::MessageAllReactionsMenu>("all_reactions_menu").unwrap();
+            ));
+            let all_reactions_menu = builder
+                .object::<ui::MessageAllReactionsMenu>("all_reactions_menu")
+                .unwrap();
 
             if let Some(stack) = find_stack(menu.upcast_ref::<gtk::Widget>()) {
                 stack.add_named(&all_reactions_menu, Some("all_reactions"));
@@ -798,7 +862,12 @@ impl ChatHistory {
     }
 
     pub(crate) fn focus_entry(&self) {
-        if self.imp().message_menu.get().is_some_and(|menu| menu.is_visible()) {
+        if self
+            .imp()
+            .message_menu
+            .get()
+            .is_some_and(|menu| menu.is_visible())
+        {
             self.imp().focus_after_menu.set(true);
             return;
         }
@@ -811,6 +880,70 @@ impl ChatHistory {
 
     pub(crate) fn direct_messages_topic_id(&self) -> Option<i64> {
         self.imp().direct_messages_topic_id.get()
+    }
+
+    pub(crate) fn forum_topic(&self) -> Option<model::ForumTopic> {
+        self.imp().forum_topic.borrow().clone()
+    }
+
+    pub(crate) fn set_forum_topic(&self, topic: Option<&model::ForumTopic>) {
+        let imp = self.imp();
+        if self.forum_topic().as_ref() == topic && topic.is_some() {
+            if let Some(id) = imp.pending_scroll_message_id.take() {
+                self.scroll_to_message(id);
+            }
+            return;
+        }
+        self.set_chat(None);
+        if let Some(old) = imp.forum_topic.take() {
+            if let Some(handler) = imp.forum_handler.take() {
+                old.disconnect(handler);
+            }
+        }
+        imp.forum_topic.replace(topic.cloned());
+        if let Some(topic) = topic {
+            if let Some(binding) = imp.title_binding.take() {
+                binding.unwatch();
+            }
+            let handler = topic.connect_notify_local(
+                None,
+                clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, _| obj.update_forum_details()
+                ),
+            );
+            imp.forum_handler.replace(Some(handler));
+            self.set_chat(Some(&topic.chat_()));
+            self.update_forum_details();
+        } else {
+            imp.chat_action_bar.set_scope(self.scope());
+            if imp.title_binding.borrow().is_none() {
+                self.setup_expressions();
+            }
+            imp.window_title.set_subtitle("");
+            imp.unread_badge.set_visible(true);
+        }
+    }
+
+    fn update_forum_details(&self) {
+        if let Some(topic) = self.forum_topic() {
+            self.imp().window_title.set_title(&topic.name());
+            self.imp().window_title.set_subtitle(&topic.chat_().title());
+            self.imp()
+                .unread_count_label
+                .set_label(&topic.unread_count().to_string());
+            self.imp()
+                .unread_count_label
+                .set_visible(topic.unread_count() > 0);
+        } else if let Some(chat) = self.chat() {
+            self.imp()
+                .unread_count_label
+                .set_label(&chat.unread_count().to_string());
+            self.imp()
+                .unread_count_label
+                .set_visible(chat.unread_count() > 0);
+        }
     }
 
     pub(crate) fn set_direct_messages_topic_id(&self, topic_id: Option<i64>) {
@@ -828,7 +961,9 @@ impl ChatHistory {
     }
 
     pub(crate) fn set_direct_messages_chat(&self, is_direct_messages_chat: bool) {
-        self.imp().is_direct_messages_chat.set(is_direct_messages_chat);
+        self.imp()
+            .is_direct_messages_chat
+            .set(is_direct_messages_chat);
         self.imp()
             .chat_action_bar
             .set_direct_messages_chat(is_direct_messages_chat);
@@ -868,10 +1003,25 @@ impl ChatHistory {
 
         let imp = self.imp();
 
+        imp.pinned_generation
+            .set(imp.pinned_generation.get().wrapping_add(1));
+        imp.viewed_message_ids.borrow_mut().clear();
+        imp.viewed_message_ids_changed.set(false);
+        imp.is_loading_messages.set(false);
+        imp.model.take();
+        imp.thread_error.set(false);
+        imp.thread_status.set_visible(false);
+        imp.displayed_pinned_id.set(0);
+        imp.pinned_bar_revealer.set_reveal_child(false);
+        imp.list_view.set_model(None::<&gtk::NoSelection>);
+
         self.cancel_centering();
         imp.saved_scroll_position.set(None);
 
         if let Some(chat) = old_chat {
+            if let Some(handler) = imp.chat_details_handler.take() {
+                chat.disconnect(handler);
+            }
             chat.disconnect(imp.chat_handler.replace(None).unwrap());
             if let Some(handler) = imp.chat_send_handler.take() {
                 chat.disconnect(handler);
@@ -905,6 +1055,19 @@ impl ChatHistory {
             );
 
             let model = model::ChatHistoryModel::new(chat, self.scope());
+            let handler = chat.connect_notify_local(
+                None,
+                clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, pspec| {
+                        if matches!(pspec.name(), "title" | "unread-count") {
+                            obj.update_forum_details();
+                        }
+                    }
+                ),
+            );
+            imp.chat_details_handler.replace(Some(handler));
             model.connect_items_changed(clone!(
                 #[weak(rename_to = obj)]
                 self,
@@ -912,7 +1075,8 @@ impl ChatHistory {
             ));
 
             // Request sponsored message, if needed
-            let list_view_model: gio::ListModel = if let Some(thread) = imp.thread.borrow().as_ref() {
+            let list_view_model: gio::ListModel = if let Some(thread) = imp.thread.borrow().as_ref()
+            {
                 let roots = gio::ListStore::new::<model::ChatHistoryItem>();
                 let mut album: Option<model::MediaGroup> = None;
                 for message in thread.roots() {
@@ -1035,6 +1199,7 @@ impl ChatHistory {
             .set_direct_messages_chat(self.is_direct_messages_chat());
         self.update_direct_topic_details();
         self.notify("chat");
+        self.update_forum_details();
         if let Some(thread) = imp.thread.borrow().as_ref() {
             imp.window_title.set_title(&gettext("Comments"));
             imp.window_title
@@ -1083,21 +1248,29 @@ impl ChatHistory {
                     return;
                 }
 
-                utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                    model.reset_to_latest();
-                    obj.load_initial_history(&model).await;
-                }));
+                utils::spawn(clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    async move {
+                        model.reset_to_latest();
+                        obj.load_initial_history(&model).await;
+                    }
+                ));
                 return;
             }
         }
 
         imp.is_auto_scrolling.set(true);
 
-        glib::idle_add_local_once(clone!(#[weak(rename_to = obj)] self, move || {
-            let imp = obj.imp();
-            let adj = imp.list_view.vadjustment().unwrap();
-            adj.set_value(adj.upper() - adj.page_size());
-        }));
+        glib::idle_add_local_once(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move || {
+                let imp = obj.imp();
+                let adj = imp.list_view.vadjustment().unwrap();
+                adj.set_value(adj.upper() - adj.page_size());
+            }
+        ));
     }
 
     /// Loads history from the chat's last message until the viewport fills, then sticks to bottom.
@@ -1112,8 +1285,16 @@ impl ChatHistory {
         let adj = imp.list_view.vadjustment().unwrap();
         adj.set_value(0.0);
 
-        if imp.thread.borrow().is_some() {
-            self.thread_status(&gettext("Loading comments…"), true, false);
+        if imp.thread.borrow().is_some() || self.forum_topic().is_some() {
+            self.thread_status(
+                &if self.forum_topic().is_some() {
+                    gettext("Loading messages…")
+                } else {
+                    gettext("Loading comments…")
+                },
+                true,
+                false,
+            );
         }
         let mut failed = false;
         while adj.value() == 0.0 {
@@ -1141,7 +1322,7 @@ impl ChatHistory {
         self.set_sticky(true);
         self.scroll_down();
 
-        if imp.thread.borrow().is_some() {
+        if imp.thread.borrow().is_some() || self.forum_topic().is_some() {
             if failed {
                 self.comments_load_error();
             } else {
@@ -1166,6 +1347,9 @@ impl ChatHistory {
             let client_id = chat.session_().client_().id();
             let scope = self.scope();
             let source = match &scope {
+                model::ChatHistoryScope::Forum(_) => {
+                    Some(tdlib::enums::MessageSource::ForumTopicHistory)
+                }
                 model::ChatHistoryScope::Thread(_) => {
                     Some(tdlib::enums::MessageSource::MessageThreadHistory)
                 }
@@ -1188,7 +1372,7 @@ impl ChatHistory {
                     {
                         return;
                     }
-                    if let Err(e) = tdlib::functions::view_messages(
+                    match tdlib::functions::view_messages(
                         chat_id,
                         viewed_message_ids,
                         source,
@@ -1197,7 +1381,12 @@ impl ChatHistory {
                     )
                     .await
                     {
-                        log::warn!("Couldn't mark messages as read: {e:?}");
+                        Ok(_) => {
+                            if let model::ChatHistoryScope::Forum(topic) = scope {
+                                topic.chat_().forum_topics().refresh(topic.id());
+                            }
+                        }
+                        Err(error) => log::warn!("Couldn't mark messages as read: {error:?}"),
                     }
                 }
             ));
@@ -1246,10 +1435,15 @@ impl ChatHistory {
         }
 
         // Load history around the target instead of looping through everything in between
-        let was_loaded = self.find_position_by_message_id(target_message_id).is_some();
+        let was_loaded = self
+            .find_position_by_message_id(target_message_id)
+            .is_some();
         if !was_loaded {
             imp.is_loading_messages.set(true);
             let result = model.load_around_message(target_message_id).await;
+            if imp.model.borrow().as_ref() != Some(&model) {
+                return;
+            }
             imp.is_loading_messages.set(false);
 
             if let Err(e) = result {
@@ -1540,32 +1734,92 @@ impl ChatHistory {
         if self.imp().thread_source.borrow().is_some() {
             return;
         }
-        let pinned_message_id = chat.pinned_message_id();
-        if pinned_message_id > 0 {
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] chat, async move {
-                match chat.fetch_message(pinned_message_id).await {
-                    Ok(message) => {
-                        // Check if the chat is still the selected one when request finishes
-                        if Some(chat) == obj.chat() {
-                            let sender_name = strings::message_sender(&message.sender(), false);
-                            let content_text = strings::message_content(&message)
-                                .split_whitespace()
-                                .collect::<Vec<_>>()
-                                .join(" ");
-                            obj.imp().pinned_title_label.set_label(&format!("Pinned Message from {}", sender_name));
-                            obj.imp().pinned_preview_label.set_label(&content_text);
-                            obj.imp().pinned_bar_revealer.set_reveal_child(true);
-                            obj.imp().unpin_message_button.set_visible(message.can_be_pinned());
-                        }
+        let generation = self.imp().pinned_generation.get().wrapping_add(1);
+        self.imp().pinned_generation.set(generation);
+        if let Some(topic) = self.forum_topic() {
+            let chat = chat.clone();
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    let result = chat.get_pinned_messages_in_topic(Some(topic.topic())).await;
+                    if obj.imp().pinned_generation.get() != generation
+                        || obj.forum_topic().as_ref() != Some(&topic)
+                    {
+                        return;
                     }
-                    Err(e) => {
-                        log::warn!("Failed to fetch pinned message {}: {:?}", pinned_message_id, e);
-                        if Some(chat) == obj.chat() {
-                            obj.imp().pinned_bar_revealer.set_reveal_child(false);
+                    match result {
+                        Ok(messages) => {
+                            let message = messages.first();
+                            obj.imp()
+                                .displayed_pinned_id
+                                .set(message.map_or(0, |message| message.id()));
+                            obj.imp()
+                                .pinned_bar_revealer
+                                .set_reveal_child(message.is_some());
+                            if let Some(message) = message {
+                                obj.imp()
+                                    .pinned_title_label
+                                    .set_label(&gettext("Pinned Message"));
+                                obj.imp()
+                                    .pinned_preview_label
+                                    .set_label(&strings::message_content(message));
+                                obj.imp()
+                                    .unpin_message_button
+                                    .set_visible(message.can_be_pinned());
+                            }
+                        }
+                        Err(error) => log::warn!("Failed to load topic pins: {error:?}"),
+                    }
+                }
+            ));
+            return;
+        }
+        let pinned_message_id = chat.pinned_message_id();
+        self.imp().displayed_pinned_id.set(pinned_message_id);
+        if pinned_message_id > 0 {
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                #[weak]
+                chat,
+                async move {
+                    match chat.fetch_message(pinned_message_id).await {
+                        Ok(message) => {
+                            // Check if the chat is still the selected one when request finishes
+                            if Some(chat) == obj.chat()
+                                && obj.imp().pinned_generation.get() == generation
+                            {
+                                let sender_name = strings::message_sender(&message.sender(), false);
+                                let content_text = strings::message_content(&message)
+                                    .split_whitespace()
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                obj.imp()
+                                    .pinned_title_label
+                                    .set_label(&format!("Pinned Message from {}", sender_name));
+                                obj.imp().pinned_preview_label.set_label(&content_text);
+                                obj.imp().pinned_bar_revealer.set_reveal_child(true);
+                                obj.imp()
+                                    .unpin_message_button
+                                    .set_visible(message.can_be_pinned());
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!(
+                                "Failed to fetch pinned message {}: {:?}",
+                                pinned_message_id,
+                                e
+                            );
+                            if Some(chat) == obj.chat()
+                                && obj.imp().pinned_generation.get() == generation
+                            {
+                                obj.imp().pinned_bar_revealer.set_reveal_child(false);
+                            }
                         }
                     }
                 }
-            }));
+            ));
         } else {
             self.imp().pinned_bar_revealer.set_reveal_child(false);
         }

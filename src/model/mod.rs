@@ -24,6 +24,8 @@ mod country_info;
 mod country_list;
 mod direct_messages_chat_topic;
 mod file_transfer;
+mod forum_topic;
+mod forum_topic_list;
 mod media_group;
 mod message;
 mod message_forward_info;
@@ -88,6 +90,8 @@ pub(crate) use self::country_list::CountryList;
 pub(crate) use self::direct_messages_chat_topic::DirectMessagesChatTopic;
 pub(crate) use self::file_transfer::FileTransfer;
 pub(crate) use self::file_transfer::FileTransferState;
+pub(crate) use self::forum_topic::ForumTopic;
+pub(crate) use self::forum_topic_list::ForumTopicList;
 pub(crate) use self::media_group::MediaGroup;
 pub(crate) use self::message::Message;
 pub(crate) use self::message::MessageSender;
@@ -215,6 +219,13 @@ pub(crate) fn direct_messages_message_topic(topic_id: i64) -> tdlib::enums::Mess
     })
 }
 impl BoxedMessageTopic {
+    pub(crate) fn forum_topic_id(&self) -> Option<i32> {
+        match &self.0 {
+            tdlib::enums::MessageTopic::Forum(topic) => Some(topic.forum_topic_id),
+            _ => None,
+        }
+    }
+
     pub(crate) fn direct_messages_topic_id(&self) -> Option<i64> {
         match &self.0 {
             tdlib::enums::MessageTopic::DirectMessages(topic) => {

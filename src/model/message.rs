@@ -302,6 +302,12 @@ impl Message {
             == Some(topic_id)
     }
 
+    pub(crate) fn forum_message_topic(&self) -> Option<tdlib::enums::MessageTopic> {
+        self.topic_id()
+            .map(|topic| topic.0)
+            .filter(|topic| matches!(topic, tdlib::enums::MessageTopic::Forum(_)))
+    }
+
     pub(crate) fn update_from_td(&self, message: tdlib::types::Message) {
         let _guard = self.freeze_notify();
         let imp = self.imp();

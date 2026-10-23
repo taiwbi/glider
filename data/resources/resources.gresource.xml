@@ -49,6 +49,8 @@
     <file preprocess="xml-stripblanks">icons/scalable/places/folder-download-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/status/dialog-error-symbolic.svg</file>
 
+    <file preprocess="xml-stripblanks">icons/scalable/status/changes-prevent-symbolic.svg</file>
+
     <file compressed="true">images/pattern.svg</file>
 
     <file compressed="true" preprocess="xml-stripblanks" alias="gtk/help-overlay.ui">ui/shortcuts.ui</file>

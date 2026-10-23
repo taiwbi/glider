@@ -233,6 +233,37 @@
         </child>
 
         <child>
+          <object class="AdwNavigationPage" id="forum_page">
+            <property name="tag">forum-topics</property>
+            <property name="title" translatable="yes">Topics</property>
+            <property name="child">
+              <object class="AdwToolbarView">
+                <child type="top">
+                  <object class="AdwHeaderBar">
+                    <child type="start">
+                      <object class="GtkButton">
+                        <property name="action-name">sidebar.start-search</property>
+                        <property name="icon-name">system-search-symbolic</property>
+                        <property name="tooltip-text" translatable="yes">Search</property>
+                      </object>
+                    </child>
+                    <child type="end">
+                      <object class="GtkMenuButton">
+                        <property name="icon-name">open-menu-symbolic</property>
+                        <property name="menu-model">primary_menu</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <property name="content">
+                  <object class="PaplForumTopics" id="forum_topics"/>
+                </property>
+              </object>
+            </property>
+          </object>
+        </child>
+
+        <child>
           <object class="AdwNavigationPage">
             <property name="tag">search</property>
             <property name="title" translatable="yes">Search</property>

@@ -154,6 +154,10 @@ impl ChatHistoryRow {
                             | MessagePinMessage(_)
                             | MessageScreenshotTaken
                             | MessageGameScore(_)
+                            | MessageForumTopicCreated(_)
+                            | MessageForumTopicEdited(_)
+                            | MessageForumTopicIsClosedToggled(_)
+                            | MessageForumTopicIsHiddenToggled(_)
                             | MessageContactRegistered => {
                                 self.get_or_create_event_row()
                                     .set_label(&strings::message_content(message));

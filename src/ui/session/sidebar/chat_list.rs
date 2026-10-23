@@ -120,7 +120,9 @@ mod imp {
             let obj = &*self.obj();
             self.selection.set_selected_position(pos);
 
-            obj.set_selected_chat(self.selection.selected_chat());
+            if let Some(chat) = self.selection.selected_chat() {
+                utils::ancestor::<_, ui::Session>(obj).activate_chat(&chat);
+            }
             obj.activate_action("navigation.push", Some(&"content".to_variant()))
                 .unwrap();
         }

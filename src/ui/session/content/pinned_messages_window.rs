@@ -23,6 +23,7 @@ mod imp {
         pub(super) chat: OnceCell<model::Chat>,
         pub(super) chat_history: glib::WeakRef<ui::ChatHistory>,
         pub(super) list_store: RefCell<Option<gio::ListStore>>,
+        pub(super) topic: RefCell<Option<tdlib::enums::MessageTopic>>,
 
         #[template_child]
         pub(super) list_view: TemplateChild<gtk::ListView>,
@@ -79,6 +80,7 @@ impl PinnedMessagesWindow {
         obj.set_transient_for(Some(parent));
         obj.imp().chat.set(chat.clone()).unwrap();
         obj.imp().chat_history.set(Some(chat_history));
+        obj.imp().topic.replace(chat_history.forum_topic().map(|topic| topic.topic()));
         obj.setup();
         obj
     }
@@ -95,7 +97,7 @@ impl PinnedMessagesWindow {
             let model = list_view.model().unwrap();
             if let Some(item) = model.item(position).and_downcast::<model::Message>() {
                 if let Some(chat_history) = obj.imp().chat_history.upgrade() {
-                    chat_history.scroll_to_message(item.id());
+                    utils::ancestor::<_, ui::Session>(&chat_history).show_message(item.chat_().id(), item.id());
                 }
                 obj.close();
             }
@@ -172,8 +174,10 @@ impl PinnedMessagesWindow {
 
         imp.list_view.set_factory(Some(&factory));
 
+        let topic = imp.topic.borrow().clone();
         utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] chat, async move {
-            match chat.get_pinned_messages().await {
+            let result = if topic.is_some() { chat.get_pinned_messages_in_topic(topic).await } else { chat.get_pinned_messages().await };
+            match result {
                 Ok(messages) => {
                     let list_store = gio::ListStore::new::<model::Message>();
                     for msg in messages {

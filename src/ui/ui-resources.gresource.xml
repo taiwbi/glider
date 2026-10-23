@@ -78,6 +78,8 @@
     <file compressed="true" preprocess="xml-stripblanks">session/profile_preferences_page/photo_viewer.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/row.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/sidebar/avatar.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">session/sidebar/forum_topic_row.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">session/sidebar/forum_topics.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/sidebar/chat_folder/bar.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/sidebar/chat_folder/icon.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">session/sidebar/chat_folder/row.ui</file>
