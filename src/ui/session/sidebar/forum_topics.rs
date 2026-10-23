@@ -61,9 +61,9 @@ mod imp {
             let obj = self.obj();
             let factory = gtk::SignalListItemFactory::new();
             factory.connect_setup(|_, item| {
-                item.downcast_ref::<gtk::ListItem>()
-                    .unwrap()
-                    .set_child(Some(&ForumTopicRow::new()));
+                let item = item.downcast_ref::<gtk::ListItem>().unwrap();
+                item.set_selectable(false);
+                item.set_child(Some(&ForumTopicRow::new()));
             });
             factory.connect_bind(|_, item| {
                 let item = item.downcast_ref::<gtk::ListItem>().unwrap();
@@ -136,8 +136,12 @@ impl ForumTopics {
     }
 
     pub(crate) fn set_chat(&self, chat: &model::Chat) {
-        self.disconnect_model();
         let model = chat.forum_topics();
+        if self.imp().model.borrow().as_ref() == Some(&model) {
+            return;
+        }
+
+        self.disconnect_model();
         self.imp().selection.set_model(Some(&model.topics()));
         self.imp().selected.take();
         self.imp().model.replace(Some(model.clone()));
