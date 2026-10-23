@@ -10,8 +10,8 @@
   <a href="https://hosted.weblate.org/engage/paper-plane/">
     <img src="https://hosted.weblate.org/widgets/paper-plane/-/main/svg-badge.svg" alt="Translation status" />
   </a>
-  <a href="https://github.com/paper-plane-developers/paper-plane/actions/workflows/ci.yml">
-    <img src="https://github.com/paper-plane-developers/paper-plane/actions/workflows/ci.yml/badge.svg" alt="CI status"/>
+  <a href="https://github.com/taiwbi/glider/actions/workflows/ci.yml">
+    <img src="https://github.com/taiwbi/glider/actions/workflows/ci.yml/badge.svg" alt="CI status"/>
   </a>
   <a href="https://repology.org/project/paper-plane/versions">
     <img src="https://repology.org/badge/tiny-repos/paper-plane.svg" alt="Packaging status">
@@ -27,56 +27,66 @@
   <img width=600 src="data/resources/screenshots/screenshot1.png" alt="Screenshot"/>
 </p>
 
-Glider is an alternative Telegram client.
+Glider is an alternative Telegram client and a continuation of Paper Plane.
 It uses libadwaita for its user interface and strives to meet the design principles of the GNOME desktop.
 
-Glider is still under development and not yet feature-complete.
-However, the following things are already working:
+**Glider 0.2.0 is the first beta of this revival**, following Paper Plane's last beta in November 2023.
+It is intended for testing and feedback and is not yet feature-complete.
+Read the [0.2.0 beta release notes](docs/releases/0.2.0.md) for highlights and limitations.
 
-- The use of multiple accounts at the same time.
-- Viewing text messages, images, stickers and files.
-- Sending text messages and images.
-- Replying to messages.
-- Searching for groups and persons.
+Features include:
+
+- Multiple accounts, chat folders, archives and search.
+- Text, photos, videos, albums, files, emoji, stickers and GIFs.
+- Replies and quotes, forwarding, reactions and pinned messages.
+- Forum topics, channel comments and channel direct messages.
+- An in-app media viewer and shared music and voice-message playback.
+- Download progress, cancellation, retry and optional automatic downloads.
+- Profile editing, profile photo history, personal channels and profile music.
+- Supported bot keyboards and bundled Persian font fallback.
 
 ## Installation Instructions
 
-<a href="https://repology.org/project/paper-plane/versions">
-    <img src="https://repology.org/badge/vertical-allrepos/paper-plane.svg" alt="Packaging status" align="right">
-</a>
+### Glider 0.2.0 Beta
 
-Glider is an in-development project and it isn't considered stable software yet.
+Use the assets attached to the [Glider releases](https://github.com/taiwbi/glider/releases).
+Once the beta is published, download `glider-x86_64.flatpak` and `SHA256SUMS` into the same directory, then run:
 
-Also, the included API credentials in the Flathub release are still very new and untested. In some cases, your account may end up banned by Telegram (check the `Telegram API Credentials` section below).
-
-You can avoid that by using a custom built version of Glider with provided API credentials via meson options, like [this AUR package](https://aur.archlinux.org/packages/paper-plane-git) which you may prefer using if you use Arch Linux. These API credentials
-are much older and thus the risk of getting banned is reduced.
-
-### Flathub Beta
-
-But, if you still feel brave enough, you can install the latest release from `Flathub Beta`. To do this, you need to add the the Flathub Beta remote first
 ```shell
-$ flatpak remote-add --if-not-exists flathub-beta https://flathub.org/beta-repo/flathub-beta.flatpakrepo
-```
-Then you can install the application by issuing
-```shell
-$ flatpak install flathub-beta app.drey.PaperPlane
-```
-Glider can be kept up to date by issuing flatpak's update command like
-```shell
-$ flatpak update
+sha256sum --ignore-missing -c SHA256SUMS
+flatpak install --user ./glider-x86_64.flatpak
+flatpak run app.drey.PaperPlane
 ```
 
-### CI Build (Not Recommended)
+The application ID remains `app.drey.PaperPlane` to preserve existing installations and account data.
+Standalone bundles must be updated manually by installing the newer bundle.
+See [Telegram API Credentials](#telegram-api-credentials) before signing in.
 
-You can also grab the latest CI build with test API credentials from [here](https://nightly.link/paper-plane-developers/paper-plane/workflows/ci/main).
-Then you need to unzip the archive's content and install the application with the command `flatpak install paper-plane.flatpak`. Keep in mind that these test credentials are even more riskier than those from the Flathub release. Also, you need to manually keep it updated.
+### Historical Paper Plane packages
+
+Paper Plane previously distributed beta packages through Flathub Beta and third-party repositories.
+Those channels are separate from this Glider release; use the Glider release assets for 0.2.0.
+
+### Development builds
+
+Successful runs on [Glider CI](https://github.com/taiwbi/glider/actions/workflows/ci.yml) provide a `glider-x86_64` artifact.
+Unzip it and install `glider-x86_64.flatpak` with `flatpak install --user`.
+Main-branch builds use `app.drey.PaperPlane.Devel` and have separate account data; tagged builds use the release application ID.
 
 ## Telegram API Credentials
 
-Telegram requires custom clients to set some credentials for using their API. Glider doesn't provide official API credentials, so the packagers are expected to set their own credentials for distributing the app, obtainable at https://my.telegram.org/. However, Glider includes the Telegram's test credentials by default, which are very limited, but usable (especially for development). However, it's known that Telegram sometimes decides to ban accounts that use such credentials (especially newer accounts). For that reason, it's suggested to use your own API credentials, which can be set by using meson options (see the `Build Instructions` section below).
+Telegram requires custom clients to provide an API ID and hash. Packagers should obtain credentials at [my.telegram.org](https://my.telegram.org/) and set the `tg_api_id` and `tg_api_hash` Meson options. The bundled Flatpak manifests supply credentials; plain Meson builds default to Telegram's limited test credentials. Using unofficial clients or shared test credentials may lead to account restrictions. For personal builds, use your own credentials as shown below.
 
 ## Build Instructions
+
+Release source archives include the Cargo dependencies needed for offline builds.
+For a Git checkout, populate the ignored dependency directory before starting a sandboxed build:
+
+```shell
+build-aux/dist-vendor.sh "$PWD" "$PWD"
+```
+
+The Flatpak manifests use GNOME 50 and build the patched GTK dependency. See the [release checklist](docs/releasing.md) for packaging and verification steps.
 
 ### Gnome Builder
 
@@ -90,9 +100,12 @@ The following packages are required to build Glider:
 
 - meson
 - cargo
-- GTK >= 4.10 (with the patch included in the build-aux directory)
-- libadwaita >= 1.4
+- GLib/GIO >= 2.86
+- GTK >= 4.20 (the Flatpak manifests build GTK 4.22.4 with `build-aux/gtk-reversed-list.patch`)
+- libadwaita >= 1.9
 - libshumate >= 1.0.0
+- Fontconfig >= 2.12.5
+- Blueprint compiler (the Flatpak manifests use 0.20.4)
 - [TDLib 1.8.61](https://github.com/tdlib/td/commit/6d509061574d684117f74133056aa43df89022fc)
 - [Telegram API Credentials](https://my.telegram.org/) (optional, but recommended)
 
@@ -104,7 +117,7 @@ Additionally, Glider requires the following GStreamer plugins installed in your 
 #### Instructions
 
 ```shell
-meson . _build -Dtg_api_id=ID -Dtg_api_hash=HASH
+meson setup _build -Dtg_api_id=ID -Dtg_api_hash=HASH
 ninja -C _build
 sudo ninja -C _build install
 ```

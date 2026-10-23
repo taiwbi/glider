@@ -1,10 +1,19 @@
-#!/bin/bash
-export DIST="$1"
-export SOURCE_ROOT="$2"
+#!/usr/bin/env bash
+set -euo pipefail
 
-cd "$SOURCE_ROOT"
-mkdir "$DIST"/.cargo
-cargo vendor | sed 's/^directory = ".*"/directory = "vendor"/g' > $DIST/.cargo/config
-# Move vendor into dist tarball directory
-mv vendor "$DIST"
+mkdir -p "$1"
+dist=$(cd "$1" && pwd)
+source_root=$(cd "$2" && pwd)
+
+cd "$source_root"
+mkdir -p "$dist/.cargo" "$dist/vendor"
+
+if [[ "$dist" != "$source_root" ]]; then
+  cp -a vendor/origami vendor/gtk-rlottie "$dist/vendor/"
+fi
+
+config=$(cargo vendor --locked "$dist/vendor/cargo-crates")
+printf '%s\n' "$config" \
+  | sed 's|^directory = ".*"|directory = "vendor/cargo-crates"|' \
+  > "$dist/.cargo/config.toml"
 

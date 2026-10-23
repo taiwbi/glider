@@ -18,15 +18,17 @@
     </p>
     <ul>
       <li>The use of multiple accounts at the same time.</li>
-      <li>Viewing text messages, images, stickers and files.</li>
-      <li>Sending text messages and images.</li>
-      <li>Replying to messages.</li>
+      <li>Sending and viewing messages, photos, videos, albums, stickers, GIFs and files.</li>
+      <li>Replying, quoting, forwarding, reacting to and pinning messages.</li>
+      <li>Browsing forum topics, channel comments and channel direct messages.</li>
+      <li>Playing music and voice messages and viewing media in the app.</li>
+      <li>Editing your profile and controlling automatic media downloads.</li>
       <li>Searching for groups and persons.</li>
     </ul>
   </description>
   <screenshots>
     <screenshot type="default">
-      <image>https://github.com/paper-plane-developers/paper-plane/raw/main/data/resources/screenshots/screenshot1.png</image>
+      <image>https://raw.githubusercontent.com/taiwbi/glider/main/data/resources/screenshots/screenshot1.png</image>
       <caption>Main window</caption>
     </screenshot>
   </screenshots>
@@ -45,6 +47,22 @@
   <url type="translate">https://hosted.weblate.org/engage/paper-plane</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.0" date="2026-10-23" type="development">
+      <description translatable="no">
+        <p>Glider 0.2.0 is the first beta of the revived Paper Plane project, nearly three years after the last beta. This release brings a refreshed GNOME client and many new Telegram features. It is intended for testing and feedback and is not yet feature-complete.</p>
+        <ul>
+          <li>Browse forum topics, channel comments and channel direct messages with separate conversation histories and drafts.</li>
+          <li>Send multiple attachments and albums, edit media captions, quote replies, forward messages, add reactions and browse pinned messages.</li>
+          <li>Choose emoji, stickers and GIFs from the media picker, view sticker packs and reveal photo spoilers.</li>
+          <li>View photos and videos in the app, and play music and voice messages with a shared playback queue.</li>
+          <li>Download attachments with progress, cancellation and retry controls, and configure automatic downloads by chat type and media size.</li>
+          <li>Edit your profile, browse profile photos and manage profile music from redesigned preferences.</li>
+          <li>Use supported bot keyboards, organize chat folders and navigate between conversations with Back.</li>
+          <li>Improved message sending, media previews, scrolling and Persian text rendering with a bundled fallback font.</li>
+          <li>Updated to the GNOME 50 runtime and TDLib 1.8.61.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0~beta.5" date="2023-11-03">
       <description translatable="no">
         <p>This is the fifth beta release of Glider 0.1.0 with new features and bug fixes:</p>

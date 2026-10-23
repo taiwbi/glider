@@ -1,7 +1,7 @@
 project(
   'paper-plane',
   'rust',
-  version: '0.1.0-beta.5',
+  version: '0.2.0',
   meson_version: '>= 0.59',
 )
 
@@ -10,11 +10,11 @@ gnome = import('gnome')
 
 base_id = 'app.drey.PaperPlane'
 
-dependency('glib-2.0', version: '>= 2.72')
-dependency('gio-2.0', version: '>= 2.72')
+dependency('glib-2.0', version: '>= 2.86')
+dependency('gio-2.0', version: '>= 2.86')
 dependency('fontconfig', version: '>= 2.12.5')
-dependency('gtk4', version: '>= 4.12')
-dependency('libadwaita-1', version: '>= 1.4')
+dependency('gtk4', version: '>= 4.20')
+dependency('libadwaita-1', version: '>= 1.9')
 dependency('shumate-1.0', version: '>= 1')
 dependency('tdjson', version: '== 1.8.61')
 
