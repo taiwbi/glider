@@ -738,12 +738,9 @@ messagebubble.venue.with-forward map {
   margin-top: 3px;
 }
 
-.boxed-list {
+.forward-listview.boxed-list,
+.pinned-listview.boxed-list {
   background: transparent;
-}
-
-.profile-preferences .boxed-list {
-  background-color: @card_bg_color;
 }
 
 button.profile-avatar {

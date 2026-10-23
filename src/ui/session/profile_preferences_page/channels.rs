@@ -23,7 +23,6 @@ impl ProfilePreferencesPage {
         self.update_controls();
         let dialog = adw::Dialog::builder()
             .title(gettext("Choose Personal Channel"))
-            .css_classes(["profile-preferences"])
             .content_width(420)
             .content_height(460)
             .build();

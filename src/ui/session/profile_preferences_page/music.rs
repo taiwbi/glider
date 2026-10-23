@@ -26,7 +26,6 @@ impl ProfilePreferencesPage {
         self.update_controls();
         let dialog = adw::Dialog::builder()
             .title(gettext("Add Profile Music"))
-            .css_classes(["profile-preferences"])
             .content_width(480)
             .content_height(560)
             .build();
