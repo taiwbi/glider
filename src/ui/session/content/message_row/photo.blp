@@ -7,6 +7,9 @@ template $PaplMessagePhoto : $PaplMessageBase {
     styles ["media"]
 
     prefix: Overlay {
+      styles ["media-frame"]
+      overflow: hidden;
+
       $PaplSpoilerBin spoiler {
         styles ["photo-spoiler"]
         overflow: hidden;

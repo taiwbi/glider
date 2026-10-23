@@ -19,6 +19,9 @@ template $PaplMessageVideo : $PaplMessageBase {
       styles ["media"]
 
       prefix: Overlay {
+        styles ["media-frame"]
+        overflow: hidden;
+
         $PaplMessageMediaPicture picture {
           GestureClick click { button: 1; }
         }
@@ -27,6 +30,8 @@ template $PaplMessageVideo : $PaplMessageBase {
         Label indicator {
           halign: start;
           valign: start;
+          margin-start: 6;
+          margin-top: 6;
 
           styles ["osd-indicator"]
         }

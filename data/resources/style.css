@@ -430,16 +430,7 @@ messagebubble.document .file.with-thumbnail > overlay > mediapreview {
   opacity: 1;
 }
 
-messagebubble.media mediapicture:not(.spoiler-picture),
-messagebubble.media .photo-spoiler {
-  min-width: 150px;
-  min-height: 100px;
-  /* Negate margins to achieve 1px padding with the message bubble */
-  margin: -5px -8px;
-  /* Message bubble border-radius (15px) - padding (1px)  */
-  border-radius: 14px;
-}
-
+messagebubble.media .media-frame,
 messagebubble.media albummosaic {
   min-width: 150px;
   min-height: 100px;
@@ -449,13 +440,26 @@ messagebubble.media albummosaic {
   border-radius: 14px;
 }
 
+messagebubble.media.with-reactions .media-frame,
+messagebubble.media.with-reactions albummosaic {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-bottom: 0;
+}
+
+messagebubble.media.with-label .media-frame,
 messagebubble.media.with-label albummosaic {
   border-bottom-right-radius: 0;
   border-bottom-left-radius: 0;
   margin-bottom: 6px;
 }
 
-messagebubble.media.with-reply albummosaic {
+messagebubble.media.with-reply .media-frame,
+messagebubble.media.with-reply albummosaic,
+messagebubble.media.with-forward .media-frame,
+messagebubble.media.with-forward albummosaic,
+messagebubble.media.with-sender .media-frame,
+messagebubble.media.with-sender albummosaic {
   border-top-right-radius: 0;
   border-top-left-radius: 0;
   margin-top: 3px;
@@ -490,8 +494,6 @@ messagebubble.document box.album-files > .file:not(:last-child) {
   margin-bottom: 2px;
 }
 
-messagebubble.media.with-reply mediapicture:not(.spoiler-picture),
-messagebubble.media.with-reply .photo-spoiler,
 messagebubble.location.with-reply map,
 messagebubble.venue.with-reply map {
   border-top-right-radius: 0;
@@ -538,19 +540,13 @@ messagebubble.document.outgoing.voice-note label.listened-dot {
   color: #79c271;
 }
 
-messagebubble.media.with-label mediapicture:not(.spoiler-picture),
-messagebubble.media.with-label .photo-spoiler {
-  border-bottom-right-radius: 0;
-  border-bottom-left-radius: 0;
-  margin-bottom: 6px;
-}
-
 messageindicators image {
   -gtk-icon-size: 14px;
 }
 
-messagebubble.media:not(.with-label) messageindicators,
-messagebubble.location messageindicators,
+/* Footer timestamps use the normal message style after leaving the overlay. */
+messagebubble.media:not(.with-label) overlay > messageindicators,
+messagebubble.location overlay > messageindicators,
 messagesticker messageindicators,
 .osd-indicator {
   background-color: alpha(black, 0.4);
@@ -723,6 +719,11 @@ messagebubble.video-note .message-bubble-content {
   padding: 0;
 }
 
+messagebubble.video-note .media-frame {
+  border-radius: 0;
+  margin: 0;
+}
+
 messagebubble.video-note mediapicture {
   border-radius: 9999px;
   min-width: 240px;
@@ -730,8 +731,6 @@ messagebubble.video-note mediapicture {
   margin: 0;
 }
 
-messagebubble.media:not(.video-note).with-forward mediapicture:not(.spoiler-picture),
-messagebubble.media.with-forward .photo-spoiler,
 messagebubble.location.with-forward map,
 messagebubble.venue.with-forward map {
   border-top-right-radius: 0;
@@ -965,8 +964,7 @@ button.big-button {
   border-radius: 0 0 15px 15px;
 }
 
-messagebubble.media.with-comments:not(.video-note) mediapicture:not(.spoiler-picture),
-messagebubble.media.with-comments .photo-spoiler,
+messagebubble.media.with-comments:not(.video-note) .media-frame,
 messagebubble.media.with-comments albummosaic {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;

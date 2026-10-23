@@ -131,6 +131,17 @@ mod imp {
                     }
                 }
             ));
+            self.sender_label.connect_visible_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |label| {
+                    if label.is_visible() {
+                        obj.add_css_class("with-sender");
+                    } else {
+                        obj.remove_css_class("with-sender");
+                    }
+                }
+            ));
             let signals = glib::SignalGroup::new::<model::Message>();
             for property in ["sender", "is-outgoing", "forward-info", "reply-to"] {
                 signals.connect_notify_local(
@@ -462,6 +473,13 @@ impl MessageBubble {
 
     fn update_indicators_position(&self) {
         let imp = self.imp();
+        let has_reactions = imp.reactions_bar.is_visible();
+
+        if has_reactions {
+            self.add_css_class("with-reactions");
+        } else {
+            self.remove_css_class("with-reactions");
+        }
 
         // Detach indicators from wherever they currently live
         imp.message_label.set_indicators(None);
@@ -472,8 +490,6 @@ impl MessageBubble {
         if imp.indicators.parent().as_ref() == Some(imp.overlay.upcast_ref()) {
             imp.overlay.remove_overlay(&*imp.indicators);
         }
-
-        let has_reactions = imp.reactions_bar.is_visible();
 
         if has_reactions {
             imp.indicators_bin.set_child(Some(&*imp.indicators));
