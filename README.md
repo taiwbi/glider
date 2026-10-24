@@ -75,7 +75,11 @@ Main-branch builds use `app.drey.PaperPlane.Devel` and have separate account dat
 
 ## Telegram API Credentials
 
-Telegram requires custom clients to provide an API ID and hash. Packagers should obtain credentials at [my.telegram.org](https://my.telegram.org/) and set the `tg_api_id` and `tg_api_hash` Meson options. The bundled Flatpak manifests supply credentials; plain Meson builds default to Telegram's limited test credentials. Using unofficial clients or shared test credentials may lead to account restrictions. For personal builds, use your own credentials as shown below.
+Telegram requires custom clients to provide an API ID and hash. Packagers should obtain credentials at [my.telegram.org](https://my.telegram.org/) and set the `tg_api_id` and `tg_api_hash` Meson options. Local builds and pull-request CI use Telegram's public test credentials by default. Using unofficial clients or shared test credentials may lead to account restrictions. For personal builds, use your own credentials as shown below.
+
+For GitHub push and tagged-release builds, configure the repository's Actions secrets named `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` under **Settings → Secrets and variables → Actions**. Both are required for push builds. CI injects them into the selected Flatpak manifest only during the build and disables build caching for those runs. Pull-request builds never receive these secrets. Do not commit personal credentials to either manifest.
+
+The credentials are compiled into the desktop app, so a distributed package cannot keep them confidential. GitHub Secrets keep them out of the tracked source and mask their values in CI logs; they do not make credentials embedded in a package inaccessible.
 
 ## Build Instructions
 
