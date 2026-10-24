@@ -7,9 +7,6 @@
 <p align="center"><strong>Chat over Telegram on a modern and elegant client</strong></p>
 
 <p align="center">
-  <a href="https://hosted.weblate.org/engage/paper-plane/">
-    <img src="https://hosted.weblate.org/widgets/paper-plane/-/main/svg-badge.svg" alt="Translation status" />
-  </a>
   <a href="https://github.com/taiwbi/glider/actions/workflows/ci.yml">
     <img src="https://github.com/taiwbi/glider/actions/workflows/ci.yml/badge.svg" alt="CI status"/>
   </a>
@@ -27,12 +24,11 @@
   <img width=600 src="data/resources/screenshots/screenshot1.png" alt="Screenshot"/>
 </p>
 
-Glider is an alternative Telegram client and a continuation of Paper Plane.
+Glider is a fork of Paper Plane, an alternative Telegram client.
 It uses libadwaita for its user interface and strives to meet the design principles of the GNOME desktop.
 
-**Glider 0.2.0 is the first beta of this revival**, following Paper Plane's last beta in November 2023.
+**Glider 0.2.0 is the first beta release of this fork**, following Paper Plane's last beta in November 2023.
 It is intended for testing and feedback and is not yet feature-complete.
-Read the [0.2.0 beta release notes](docs/releases/0.2.0.md) for highlights and limitations.
 
 Features include:
 
@@ -62,11 +58,6 @@ The application ID remains `app.drey.PaperPlane` to preserve existing installati
 Standalone bundles must be updated manually by installing the newer bundle.
 See [Telegram API Credentials](#telegram-api-credentials) before signing in.
 
-### Historical Paper Plane packages
-
-Paper Plane previously distributed beta packages through Flathub Beta and third-party repositories.
-Those channels are separate from this Glider release; use the Glider release assets for 0.2.0.
-
 ### Development builds
 
 Successful runs on [Glider CI](https://github.com/taiwbi/glider/actions/workflows/ci.yml) provide a `glider-x86_64` artifact.
@@ -90,7 +81,7 @@ For a Git checkout, populate the ignored dependency directory before starting a 
 build-aux/dist-vendor.sh "$PWD" "$PWD"
 ```
 
-The Flatpak manifests use GNOME 50 and build the patched GTK dependency. See the [release checklist](docs/releasing.md) for packaging and verification steps.
+The Flatpak manifests use GNOME 50 and build the patched GTK dependency.
 
 ### Gnome Builder
 
