@@ -111,7 +111,7 @@ jobs:
           cache-key: flatpak-builder-${{ github.sha }}
       - name: Remove injected credentials
         if: always() && github.event_name == 'push'
-        run: git restore -- build-aux/app.drey.PaperPlane.json build-aux/app.drey.PaperPlane.Devel.json
+        run: git -c safe.directory="$GITHUB_WORKSPACE" restore -- build-aux/app.drey.PaperPlane.json build-aux/app.drey.PaperPlane.Devel.json
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
