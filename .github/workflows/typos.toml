@@ -1,3 +1,10 @@
+[files]
+extend-exclude = ["vendor/**", "ram"]
+
+[type.rust.extend-identifiers]
+# LaTeX command for the contour integral symbol.
+oint = "oint"
+
 [type.po]
 extend-glob = ["*.po"]
 check-file = false

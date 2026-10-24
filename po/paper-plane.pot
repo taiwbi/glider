@@ -177,7 +177,7 @@ msgstr ""
 #: src/application.rs:173
 msgid ""
 "This is a continuation of the work of these brilliant developers, designer "
-"and sponsers:"
+"and sponsors:"
 msgstr ""
 
 #: src/application.rs:191

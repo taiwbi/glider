@@ -170,7 +170,7 @@ impl Application {
 
         about.add_credit_section(
             Some(&gettext(
-                "This is a continuation of the work of these brilliant developers, designer and sponsers:",
+                "This is a continuation of the work of these brilliant developers, designer and sponsors:",
             )),
             &[
                 "Karol Lademan https://github.com/karl0d",
