@@ -55,9 +55,11 @@ mod imp {
         fn properties() -> &'static [glib::ParamSpec] {
             static PROPERTIES: OnceLock<Vec<glib::ParamSpec>> = OnceLock::new();
             PROPERTIES.get_or_init(|| {
-                vec![glib::ParamSpecObject::builder::<model::MediaGroup>("message")
-                    .explicit_notify()
-                    .build()]
+                vec![
+                    glib::ParamSpecObject::builder::<model::MediaGroup>("message")
+                        .explicit_notify()
+                        .build(),
+                ]
             })
         }
 
@@ -120,12 +122,16 @@ impl ui::MessageBaseExt for MessageMediaGroup {
         // oldest message, matching the order the messages were sent in.
         imp.message_bubble
             .update_from_message(&media_group.oldest_message(), false);
-        imp.message_bubble.set_comments_item(media_group.upcast_ref());
+        imp.message_bubble
+            .set_comments_item(media_group.upcast_ref());
 
-        let handler_id =
-            media_group.connect_messages_changed(clone!(#[weak(rename_to = obj)] self, move |group| {
+        let handler_id = media_group.connect_messages_changed(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |group| {
                 obj.rebuild(group);
-            }));
+            }
+        ));
         imp.handler_id.replace(Some(handler_id));
 
         self.rebuild(media_group);

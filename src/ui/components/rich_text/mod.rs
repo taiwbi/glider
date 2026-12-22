@@ -1,7 +1,8 @@
 mod math;
 mod render;
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -16,11 +17,11 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
 
+use self::render::Block;
+use self::render::TextBlockKind;
 use crate::model;
 use crate::ui;
 use crate::utils;
-
-use self::render::{Block, TextBlockKind};
 
 const OBJECT_REPLACEMENT_CHARACTER: char = '\u{FFFC}';
 const TRAILING_SPACING: i32 = 6;

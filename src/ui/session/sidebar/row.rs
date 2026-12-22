@@ -185,21 +185,25 @@ impl Row {
     pub(crate) fn toggle_chat_is_archived(&self) {
         if let Some(item) = self.item() {
             let chat = item.chat_();
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                if let Err(e) = tdlib::functions::add_chat_to_list(
-                    chat.id(),
-                    match item.chat_list_type().0 {
-                        tdlib::enums::ChatList::Main => tdlib::enums::ChatList::Archive,
-                        tdlib::enums::ChatList::Archive => tdlib::enums::ChatList::Main,
-                        _ => return,
-                    },
-                    chat.session_().client_().id(),
-                )
-                .await
-                {
-                    utils::show_toast(&obj, e.message);
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    if let Err(e) = tdlib::functions::add_chat_to_list(
+                        chat.id(),
+                        match item.chat_list_type().0 {
+                            tdlib::enums::ChatList::Main => tdlib::enums::ChatList::Archive,
+                            tdlib::enums::ChatList::Archive => tdlib::enums::ChatList::Main,
+                            _ => return,
+                        },
+                        chat.session_().client_().id(),
+                    )
+                    .await
+                    {
+                        utils::show_toast(&obj, e.message);
+                    }
                 }
-            }));
+            ));
         }
     }
 
@@ -238,13 +242,19 @@ impl Row {
                 "This chat will be removed from the current folder. The chat itself won't be deleted.",
             )),
         );
-        dialog.add_responses(&[("cancel", &gettext("_Cancel")), ("delete", &gettext("_Delete"))]);
+        dialog.add_responses(&[
+            ("cancel", &gettext("_Cancel")),
+            ("delete", &gettext("_Delete")),
+        ]);
         dialog.set_default_response(Some("cancel"));
         dialog.set_close_response("cancel");
         dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
 
         if dialog.choose_future().await == "delete" {
-            let chat_list = chat.session_().chat_folder_list().get_or_create(chat_folder_id);
+            let chat_list = chat
+                .session_()
+                .chat_folder_list()
+                .get_or_create(chat_folder_id);
             if let Err(e) = chat_list.remove_chat(chat.id()).await {
                 utils::show_toast(self, e.to_string());
             }
@@ -296,93 +306,141 @@ impl Row {
         let item_signal_group = glib::SignalGroup::new::<model::ChatListItem>();
         item_signal_group.connect_notify_local(
             Some("is-pinned"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_status_stack();
-                obj.update_actions();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_status_stack();
+                    obj.update_actions();
+                }
+            ),
         );
         imp.item_signal_group.set(item_signal_group).unwrap();
 
         let chat_signal_group = glib::SignalGroup::new::<model::Chat>();
         chat_signal_group.connect_notify_local(
             Some("is-marked-as-unread"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_status_stack();
-                obj.update_actions();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_status_stack();
+                    obj.update_actions();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("unread-count"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_status_stack();
-                obj.update_actions();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_status_stack();
+                    obj.update_actions();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("unread-mention-count"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_status_stack();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_status_stack();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("last-read-outbox-message-id"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_message_status_icon();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_message_status_icon();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("last-message"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_message_status_icon();
-                obj.update_timestamp();
-                obj.update_subtitle_prefix_label();
-                obj.update_minithumbnail();
-                obj.update_subtitle_label();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_message_status_icon();
+                    obj.update_timestamp();
+                    obj.update_subtitle_prefix_label();
+                    obj.update_minithumbnail();
+                    obj.update_subtitle_label();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("draft-message"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_timestamp();
-                obj.update_subtitle_prefix_label();
-                obj.update_minithumbnail();
-                obj.update_subtitle_label();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_timestamp();
+                    obj.update_subtitle_prefix_label();
+                    obj.update_minithumbnail();
+                    obj.update_subtitle_label();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("actions"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_subtitle_prefix_label();
-                obj.update_minithumbnail();
-                obj.update_subtitle_label();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_subtitle_prefix_label();
+                    obj.update_minithumbnail();
+                    obj.update_subtitle_label();
+                }
+            ),
         );
         chat_signal_group.connect_notify_local(
             Some("notification-settings"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_unread_count_style();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_unread_count_style();
+                }
+            ),
         );
         imp.chat_signal_group.set(chat_signal_group).unwrap();
 
         let session_signal_group = glib::SignalGroup::new::<model::ClientStateSession>();
         session_signal_group.connect_notify_local(
             Some("private-chats-notification-settings"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_unread_count_style();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_unread_count_style();
+                }
+            ),
         );
         session_signal_group.connect_notify_local(
             Some("group-chats-notification-settings"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_unread_count_style();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_unread_count_style();
+                }
+            ),
         );
         session_signal_group.connect_notify_local(
             Some("channel-chats-notification-settings"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_unread_count_style();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_unread_count_style();
+                }
+            ),
         );
         imp.session_signal_group.set(session_signal_group).unwrap();
     }
@@ -663,8 +721,8 @@ fn sender_label(message: model::Message) -> Option<String> {
     // Just use a sender label for specific messages.
     match message.content().0 {
         MessageText(_) | MessageLocation(_) | MessageSticker(_) | MessagePhoto(_)
-        | MessageAudio(_) | MessageAnimation(_) | MessageVideo(_) | MessageVideoNote(_) | MessageDocument(_)
-        | MessageVoiceNote(_) | MessageCall(_) | MessageVenue(_) => {}
+        | MessageAudio(_) | MessageAnimation(_) | MessageVideo(_) | MessageVideoNote(_)
+        | MessageDocument(_) | MessageVoiceNote(_) | MessageCall(_) | MessageVenue(_) => {}
         _ => return None,
     }
 

@@ -117,18 +117,24 @@ impl AddToFolderDialog {
         let chat = self.imp().chat.get().unwrap().clone();
         let chat_folder_id = chat_list.list_type().chat_folder_id().unwrap();
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            let result = tdlib::functions::add_chat_to_list(
-                chat.id(),
-                tdlib::enums::ChatList::Folder(tdlib::types::ChatListFolder { chat_folder_id }),
-                chat.session_().client_().id(),
-            )
-            .await;
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let result = tdlib::functions::add_chat_to_list(
+                    chat.id(),
+                    tdlib::enums::ChatList::Folder(tdlib::types::ChatListFolder { chat_folder_id }),
+                    chat.session_().client_().id(),
+                )
+                .await;
 
-            match result {
-                Ok(_) => { obj.close(); }
-                Err(e) => utils::show_toast(&obj, e.message),
+                match result {
+                    Ok(_) => {
+                        obj.close();
+                    }
+                    Err(e) => utils::show_toast(&obj, e.message),
+                }
             }
-        }));
+        ));
     }
 }

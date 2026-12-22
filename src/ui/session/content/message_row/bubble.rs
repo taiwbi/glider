@@ -7,6 +7,7 @@ use std::hash::Hasher;
 use std::sync::OnceLock;
 
 use adw::prelude::*;
+use gettextrs::gettext;
 use gtk::glib;
 use gtk::subclass::prelude::*;
 use gtk::CompositeTemplate;
@@ -15,7 +16,6 @@ use crate::expressions;
 use crate::model;
 use crate::ui;
 use crate::utils;
-use gettextrs::gettext;
 
 const MAX_WIDTH: i32 = 400;
 const SENDER_COLOR_CLASSES: &[&str] = &[
@@ -278,17 +278,22 @@ impl MessageBubble {
 
             match forward_info.origin() {
                 model::MessageForwardOrigin::User(user) => {
-                    let expr = expressions::user_display_name(&gtk::ConstantExpression::new(&user).upcast());
+                    let expr = expressions::user_display_name(
+                        &gtk::ConstantExpression::new(&user).upcast(),
+                    );
                     bind_forward(expr);
                 }
                 model::MessageForwardOrigin::Chat { chat, .. }
                 | model::MessageForwardOrigin::Channel { chat, .. } => {
-                    let expr = expressions::chat_display_name(&gtk::ConstantExpression::new(&chat).upcast());
+                    let expr = expressions::chat_display_name(
+                        &gtk::ConstantExpression::new(&chat).upcast(),
+                    );
                     bind_forward(expr);
                 }
                 model::MessageForwardOrigin::HiddenUser { sender_name }
                 | model::MessageForwardOrigin::MessageImport { sender_name } => {
-                    imp.forward_label.set_label(&gettext("Forwarded from {}").replace("{}", &sender_name));
+                    imp.forward_label
+                        .set_label(&gettext("Forwarded from {}").replace("{}", &sender_name));
                 }
             }
             self.add_css_class("with-forward");
@@ -410,7 +415,9 @@ impl MessageBubble {
         let Some(user) = self.imp().sender_user.borrow().clone() else {
             return;
         };
-        let parent_window = self.root().and_then(|root| root.downcast::<gtk::Window>().ok());
+        let parent_window = self
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok());
         ui::ChatInfoWindow::show_user_profile(parent_window, &user);
     }
 

@@ -114,15 +114,18 @@ impl MessageComments {
                 .push((group.clone().upcast(), handler));
         }
         for message in self.messages() {
-            let handler = message.connect_notify_local(None, clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |_, pspec| {
-                    if matches!(pspec.name(), "can-get-message-thread" | "is-channel-post") {
-                        obj.refresh();
+            let handler = message.connect_notify_local(
+                None,
+                clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |_, pspec| {
+                        if matches!(pspec.name(), "can-get-message-thread" | "is-channel-post") {
+                            obj.refresh();
+                        }
                     }
-                }
-            ));
+                ),
+            );
             self.imp()
                 .handlers
                 .borrow_mut()

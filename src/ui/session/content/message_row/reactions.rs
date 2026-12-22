@@ -57,9 +57,13 @@ mod imp_pill {
         fn constructed(&self) {
             self.parent_constructed();
 
-            self.button_.connect_clicked(clone!(#[weak(rename_to = obj)] self, move |_| {
-                obj.obj().on_clicked();
-            }));
+            self.button_.connect_clicked(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_| {
+                    obj.obj().on_clicked();
+                }
+            ));
         }
     }
 
@@ -78,7 +82,11 @@ impl MessageReactionPill {
         glib::Object::new()
     }
 
-    pub(crate) fn set_reaction(&self, reaction: tdlib::types::MessageReaction, message: &model::Message) {
+    pub(crate) fn set_reaction(
+        &self,
+        reaction: tdlib::types::MessageReaction,
+        message: &model::Message,
+    ) {
         let imp = self.imp();
 
         let is_chosen = reaction.is_chosen;
@@ -118,23 +126,31 @@ impl MessageReactionPill {
     fn load_custom_emoji(&self, custom_emoji_id: i64, session: &model::ClientStateSession) {
         let client_id = session.client_().id();
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[strong] session, async move {
-            match tdlib::functions::get_custom_emoji_stickers(vec![custom_emoji_id], client_id).await {
-                Ok(stickers) => {
-                    let tdlib::enums::Stickers::Stickers(s) = stickers;
-                    if let Some(sticker) = s.stickers.into_iter().next() {
-                        let imp = obj.imp();
-                        let still_same = imp.reaction.borrow().as_ref().map_or(false, |r| {
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            session,
+            async move {
+                match tdlib::functions::get_custom_emoji_stickers(vec![custom_emoji_id], client_id)
+                    .await
+                {
+                    Ok(stickers) => {
+                        let tdlib::enums::Stickers::Stickers(s) = stickers;
+                        if let Some(sticker) = s.stickers.into_iter().next() {
+                            let imp = obj.imp();
+                            let still_same = imp.reaction.borrow().as_ref().map_or(false, |r| {
                             matches!(&r.r#type, tdlib::enums::ReactionType::CustomEmoji(cur) if cur.custom_emoji_id == custom_emoji_id)
                         });
-                        if still_same {
-                            imp.sticker.update_sticker(sticker, false, session);
+                            if still_same {
+                                imp.sticker.update_sticker(sticker, false, session);
+                            }
                         }
                     }
+                    Err(e) => log::warn!("Failed to load custom emoji: {:?}", e),
                 }
-                Err(e) => log::warn!("Failed to load custom emoji: {:?}", e),
             }
-        }));
+        ));
     }
 
     fn on_clicked(&self) {
@@ -220,9 +236,13 @@ impl MessageReactions {
         let sig_group = glib::SignalGroup::new::<model::MessageInteractionInfo>();
         sig_group.connect_notify_local(
             Some("reactions-count"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_reactions();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_reactions();
+                }
+            ),
         );
         imp.interaction_info_signal_group.set(sig_group).unwrap();
     }
@@ -314,11 +334,18 @@ mod imp_menu {
             self.parent_constructed();
 
             let obj = self.obj();
-            self.expand_button.connect_clicked(clone!(#[weak] obj, move |_btn| {
-                if let Some(popover) = obj.ancestor(gtk::PopoverMenu::static_type()) {
-                    popover.downcast::<gtk::PopoverMenu>().unwrap().set_visible_submenu(Some("all_reactions"));
+            self.expand_button.connect_clicked(clone!(
+                #[weak]
+                obj,
+                move |_btn| {
+                    if let Some(popover) = obj.ancestor(gtk::PopoverMenu::static_type()) {
+                        popover
+                            .downcast::<gtk::PopoverMenu>()
+                            .unwrap()
+                            .set_visible_submenu(Some("all_reactions"));
+                    }
                 }
-            }));
+            ));
         }
     }
 
@@ -354,19 +381,29 @@ impl MessageReactionsMenu {
         self.clear();
         self.set_visible(false);
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[strong] message, #[strong] chat, #[strong] session, async move {
-            match tdlib::functions::get_message_available_reactions(
-                chat.id(),
-                message.id(),
-                5,
-                client_id,
-            )
-            .await
-            {
-                Ok(available) => obj.populate(available, &message, &session),
-                Err(e) => log::warn!("Failed to load available reactions: {:?}", e),
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            message,
+            #[strong]
+            chat,
+            #[strong]
+            session,
+            async move {
+                match tdlib::functions::get_message_available_reactions(
+                    chat.id(),
+                    message.id(),
+                    5,
+                    client_id,
+                )
+                .await
+                {
+                    Ok(available) => obj.populate(available, &message, &session),
+                    Err(e) => log::warn!("Failed to load available reactions: {:?}", e),
+                }
             }
-        }));
+        ));
     }
 
     fn clear(&self) {
@@ -390,7 +427,10 @@ impl MessageReactionsMenu {
         button.add_css_class("reaction-menu-pill");
         button.set_focus_on_click(false);
 
-        if chosen.iter().any(|r| r.is_chosen && reactions_match(&r.r#type, &reaction.r#type)) {
+        if chosen
+            .iter()
+            .any(|r| r.is_chosen && reactions_match(&r.r#type, &reaction.r#type))
+        {
             button.add_css_class("chosen");
         }
 
@@ -414,31 +454,39 @@ impl MessageReactionsMenu {
         }
 
         let reaction_type = reaction.r#type.clone();
-        button.connect_clicked(clone!(#[weak(rename_to = obj)] self, #[strong] message, #[strong] reaction_type, move |_| {
-            let reaction_type = reaction_type.clone();
-            let message = message.clone();
+        button.connect_clicked(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            message,
+            #[strong]
+            reaction_type,
+            move |_| {
+                let reaction_type = reaction_type.clone();
+                let message = message.clone();
 
-            let is_chosen = message
-                .interaction_info()
-                .reactions()
-                .iter()
-                .any(|r| reactions_match(&r.r#type, &reaction_type));
+                let is_chosen = message
+                    .interaction_info()
+                    .reactions()
+                    .iter()
+                    .any(|r| reactions_match(&r.r#type, &reaction_type));
 
-            utils::spawn(async move {
-                if is_chosen {
-                    if let Err(e) = message.remove_reaction(reaction_type).await {
-                        log::warn!("Failed to remove reaction: {:?}", e);
+                utils::spawn(async move {
+                    if is_chosen {
+                        if let Err(e) = message.remove_reaction(reaction_type).await {
+                            log::warn!("Failed to remove reaction: {:?}", e);
+                        }
+                    } else if let Err(e) = message.add_reaction(reaction_type, false).await {
+                        log::warn!("Failed to add reaction: {:?}", e);
                     }
-                } else if let Err(e) = message.add_reaction(reaction_type, false).await {
-                    log::warn!("Failed to add reaction: {:?}", e);
-                }
-            });
+                });
 
-            // Close the ancestor popover menu after reacting
-            if let Some(popover) = obj.ancestor(gtk::PopoverMenu::static_type()) {
-                popover.downcast::<gtk::PopoverMenu>().unwrap().popdown();
+                // Close the ancestor popover menu after reacting
+                if let Some(popover) = obj.ancestor(gtk::PopoverMenu::static_type()) {
+                    popover.downcast::<gtk::PopoverMenu>().unwrap().popdown();
+                }
             }
-        }));
+        ));
 
         button
     }
@@ -493,17 +541,25 @@ impl MessageReactionsMenu {
         session: &model::ClientStateSession,
     ) {
         let client_id = session.client_().id();
-        utils::spawn(clone!(#[strong] session, #[strong] sticker_widget, async move {
-            match tdlib::functions::get_custom_emoji_stickers(vec![custom_emoji_id], client_id).await {
-                Ok(stickers) => {
-                    let tdlib::enums::Stickers::Stickers(s) = stickers;
-                    if let Some(sticker) = s.stickers.into_iter().next() {
-                        sticker_widget.update_sticker(sticker, false, session);
+        utils::spawn(clone!(
+            #[strong]
+            session,
+            #[strong]
+            sticker_widget,
+            async move {
+                match tdlib::functions::get_custom_emoji_stickers(vec![custom_emoji_id], client_id)
+                    .await
+                {
+                    Ok(stickers) => {
+                        let tdlib::enums::Stickers::Stickers(s) = stickers;
+                        if let Some(sticker) = s.stickers.into_iter().next() {
+                            sticker_widget.update_sticker(sticker, false, session);
+                        }
                     }
+                    Err(e) => log::warn!("Failed to load custom emoji sticker: {:?}", e),
                 }
-                Err(e) => log::warn!("Failed to load custom emoji sticker: {:?}", e),
             }
-        }));
+        ));
     }
 }
 
@@ -515,7 +571,9 @@ mod imp_all_menu {
     use super::*;
 
     #[derive(Debug, Default, CompositeTemplate)]
-    #[template(resource = "/app/drey/paper-plane/ui/session/content/message_row/all_reactions_menu.ui")]
+    #[template(
+        resource = "/app/drey/paper-plane/ui/session/content/message_row/all_reactions_menu.ui"
+    )]
     pub(crate) struct MessageAllReactionsMenu {
         pub(super) message: RefCell<Option<model::Message>>,
         #[template_child]
@@ -544,11 +602,18 @@ mod imp_all_menu {
             self.parent_constructed();
 
             let obj = self.obj();
-            self.back_button.connect_clicked(clone!(#[weak] obj, move |_btn| {
-                if let Some(popover) = obj.ancestor(gtk::PopoverMenu::static_type()) {
-                    popover.downcast::<gtk::PopoverMenu>().unwrap().set_visible_submenu(Some("main"));
+            self.back_button.connect_clicked(clone!(
+                #[weak]
+                obj,
+                move |_btn| {
+                    if let Some(popover) = obj.ancestor(gtk::PopoverMenu::static_type()) {
+                        popover
+                            .downcast::<gtk::PopoverMenu>()
+                            .unwrap()
+                            .set_visible_submenu(Some("main"));
+                    }
                 }
-            }));
+            ));
         }
     }
 
@@ -584,19 +649,29 @@ impl MessageAllReactionsMenu {
         self.clear();
         self.set_visible(false);
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[strong] message, #[strong] chat, #[strong] session, async move {
-            match tdlib::functions::get_message_available_reactions(
-                chat.id(),
-                message.id(),
-                5,
-                client_id,
-            )
-            .await
-            {
-                Ok(available) => obj.populate(available, &message, &session),
-                Err(e) => log::warn!("Failed to load available reactions: {:?}", e),
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            message,
+            #[strong]
+            chat,
+            #[strong]
+            session,
+            async move {
+                match tdlib::functions::get_message_available_reactions(
+                    chat.id(),
+                    message.id(),
+                    5,
+                    client_id,
+                )
+                .await
+                {
+                    Ok(available) => obj.populate(available, &message, &session),
+                    Err(e) => log::warn!("Failed to load available reactions: {:?}", e),
+                }
             }
-        }));
+        ));
     }
 
     fn clear(&self) {
@@ -619,7 +694,10 @@ impl MessageAllReactionsMenu {
         button.add_css_class("reaction-menu-pill");
         button.set_focus_on_click(false);
 
-        if chosen.iter().any(|r| r.is_chosen && reactions_match(&r.r#type, &reaction.r#type)) {
+        if chosen
+            .iter()
+            .any(|r| r.is_chosen && reactions_match(&r.r#type, &reaction.r#type))
+        {
             button.add_css_class("chosen");
         }
 
@@ -643,31 +721,39 @@ impl MessageAllReactionsMenu {
         }
 
         let reaction_type = reaction.r#type.clone();
-        button.connect_clicked(clone!(#[weak(rename_to = obj)] self, #[strong] message, #[strong] reaction_type, move |_| {
-            let reaction_type = reaction_type.clone();
-            let message = message.clone();
+        button.connect_clicked(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            message,
+            #[strong]
+            reaction_type,
+            move |_| {
+                let reaction_type = reaction_type.clone();
+                let message = message.clone();
 
-            let is_chosen = message
-                .interaction_info()
-                .reactions()
-                .iter()
-                .any(|r| reactions_match(&r.r#type, &reaction_type));
+                let is_chosen = message
+                    .interaction_info()
+                    .reactions()
+                    .iter()
+                    .any(|r| reactions_match(&r.r#type, &reaction_type));
 
-            utils::spawn(async move {
-                if is_chosen {
-                    if let Err(e) = message.remove_reaction(reaction_type).await {
-                        log::warn!("Failed to remove reaction: {:?}", e);
+                utils::spawn(async move {
+                    if is_chosen {
+                        if let Err(e) = message.remove_reaction(reaction_type).await {
+                            log::warn!("Failed to remove reaction: {:?}", e);
+                        }
+                    } else if let Err(e) = message.add_reaction(reaction_type, false).await {
+                        log::warn!("Failed to add reaction: {:?}", e);
                     }
-                } else if let Err(e) = message.add_reaction(reaction_type, false).await {
-                    log::warn!("Failed to add reaction: {:?}", e);
-                }
-            });
+                });
 
-            // Close the ancestor popover menu after reacting
-            if let Some(popover) = obj.ancestor(gtk::PopoverMenu::static_type()) {
-                popover.downcast::<gtk::PopoverMenu>().unwrap().popdown();
+                // Close the ancestor popover menu after reacting
+                if let Some(popover) = obj.ancestor(gtk::PopoverMenu::static_type()) {
+                    popover.downcast::<gtk::PopoverMenu>().unwrap().popdown();
+                }
             }
-        }));
+        ));
 
         button
     }
@@ -717,24 +803,37 @@ impl MessageAllReactionsMenu {
         session: &model::ClientStateSession,
     ) {
         let client_id = session.client_().id();
-        utils::spawn(clone!(#[strong] session, #[strong] sticker_widget, async move {
-            match tdlib::functions::get_custom_emoji_stickers(vec![custom_emoji_id], client_id).await {
-                Ok(stickers) => {
-                    let tdlib::enums::Stickers::Stickers(s) = stickers;
-                    if let Some(sticker) = s.stickers.into_iter().next() {
-                        sticker_widget.update_sticker(sticker, false, session);
+        utils::spawn(clone!(
+            #[strong]
+            session,
+            #[strong]
+            sticker_widget,
+            async move {
+                match tdlib::functions::get_custom_emoji_stickers(vec![custom_emoji_id], client_id)
+                    .await
+                {
+                    Ok(stickers) => {
+                        let tdlib::enums::Stickers::Stickers(s) = stickers;
+                        if let Some(sticker) = s.stickers.into_iter().next() {
+                            sticker_widget.update_sticker(sticker, false, session);
+                        }
                     }
+                    Err(e) => log::warn!("Failed to load custom emoji sticker: {:?}", e),
                 }
-                Err(e) => log::warn!("Failed to load custom emoji sticker: {:?}", e),
             }
-        }));
+        ));
     }
 }
 
 fn reactions_match(a: &tdlib::enums::ReactionType, b: &tdlib::enums::ReactionType) -> bool {
     match (a, b) {
-        (tdlib::enums::ReactionType::Emoji(e1), tdlib::enums::ReactionType::Emoji(e2)) => e1.emoji == e2.emoji,
-        (tdlib::enums::ReactionType::CustomEmoji(c1), tdlib::enums::ReactionType::CustomEmoji(c2)) => c1.custom_emoji_id == c2.custom_emoji_id,
+        (tdlib::enums::ReactionType::Emoji(e1), tdlib::enums::ReactionType::Emoji(e2)) => {
+            e1.emoji == e2.emoji
+        }
+        (
+            tdlib::enums::ReactionType::CustomEmoji(c1),
+            tdlib::enums::ReactionType::CustomEmoji(c2),
+        ) => c1.custom_emoji_id == c2.custom_emoji_id,
         _ => false,
     }
 }

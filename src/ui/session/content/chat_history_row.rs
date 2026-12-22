@@ -226,9 +226,13 @@ impl ChatHistoryRow {
 
         glib::timeout_add_seconds_local_once(
             2,
-            glib::clone!(#[weak(rename_to = row)] self, move || {
-                row.remove_css_class("highlight");
-            }),
+            glib::clone!(
+                #[weak(rename_to = row)]
+                self,
+                move || {
+                    row.remove_css_class("highlight");
+                }
+            ),
         );
     }
 }

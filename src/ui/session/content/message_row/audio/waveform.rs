@@ -58,13 +58,17 @@ mod imp {
             click.connect_pressed(|click, _, _, _| {
                 click.set_state(gtk::EventSequenceState::Claimed);
             });
-            click.connect_released(clone!(#[weak] obj, move |_, _, x, _| {
-                let width = obj.width();
-                if width > 0 {
-                    let fraction = (x / width as f64).clamp(0.0, 1.0);
-                    obj.emit_by_name::<()>("seek-requested", &[&fraction]);
+            click.connect_released(clone!(
+                #[weak]
+                obj,
+                move |_, _, x, _| {
+                    let width = obj.width();
+                    if width > 0 {
+                        let fraction = (x / width as f64).clamp(0.0, 1.0);
+                        obj.emit_by_name::<()>("seek-requested", &[&fraction]);
+                    }
                 }
-            }));
+            ));
             obj.add_controller(click);
         }
     }
@@ -168,8 +172,7 @@ pub(super) fn decode_waveform(data: &[u8]) -> Vec<u8> {
         .map(|i| {
             let bit = i * 5;
             let (byte, shift) = (bit / 8, bit % 8);
-            let word =
-                (data[byte] as u16) | ((*data.get(byte + 1).unwrap_or(&0) as u16) << 8);
+            let word = (data[byte] as u16) | ((*data.get(byte + 1).unwrap_or(&0) as u16) << 8);
             ((word >> shift) & 0x1f) as u8
         })
         .collect()

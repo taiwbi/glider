@@ -95,7 +95,8 @@ mod imp {
                     row.set_activatable(true);
 
                     if topic.unread_count() > 0 || topic.is_marked_as_unread() {
-                        let unread = gtk::Label::new(Some(&topic.unread_count().max(1).to_string()));
+                        let unread =
+                            gtk::Label::new(Some(&topic.unread_count().max(1).to_string()));
                         unread.add_css_class("unread-count");
                         row.add_suffix(&unread);
                     }

@@ -93,10 +93,13 @@ mod imp {
             obj.build_grid();
             obj.build_category_bar();
 
-            self.search_entry
-                .connect_search_changed(clone!(#[weak] obj, move |entry| {
+            self.search_entry.connect_search_changed(clone!(
+                #[weak]
+                obj,
+                move |entry| {
                     obj.search_changed(entry.text().to_lowercase());
-                }));
+                }
+            ));
         }
     }
 
@@ -184,13 +187,17 @@ impl MediaPickerEmojiPage {
         imp.grid_view
             .set_model(Some(imp.sectioned_selection.get().unwrap()));
 
-        imp.grid_view.connect_activate(clone!(#[weak(rename_to = obj)] self, move |grid_view, position| {
-            if let Some(item) = grid_view.model().and_then(|m| m.item(position)) {
-                let item = item.downcast::<glib::BoxedAnyObject>().unwrap();
-                let emoji = *item.borrow::<&'static emojis::Emoji>();
-                utils::ancestor::<_, ui::MediaPicker>(&obj).emit_emoji_picked(emoji.as_str());
+        imp.grid_view.connect_activate(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |grid_view, position| {
+                if let Some(item) = grid_view.model().and_then(|m| m.item(position)) {
+                    let item = item.downcast::<glib::BoxedAnyObject>().unwrap();
+                    let emoji = *item.borrow::<&'static emojis::Emoji>();
+                    utils::ancestor::<_, ui::MediaPicker>(&obj).emit_emoji_picked(emoji.as_str());
+                }
             }
-        }));
+        ));
     }
 
     fn build_category_bar(&self) {
@@ -200,13 +207,17 @@ impl MediaPickerEmojiPage {
             let button = gtk::Button::from_icon_name(icon_name);
             button.add_css_class("flat");
             button.set_tooltip_text(Some(&group_title(GROUPS[index])));
-            button.connect_clicked(clone!(#[weak(rename_to = obj)] self, move |_| {
-                let imp = obj.imp();
-                imp.search_entry.set_text("");
-                let offset = imp.group_offsets.get().unwrap()[index];
-                imp.grid_view
-                    .scroll_to(offset, gtk::ListScrollFlags::empty(), None);
-            }));
+            button.connect_clicked(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_| {
+                    let imp = obj.imp();
+                    imp.search_entry.set_text("");
+                    let offset = imp.group_offsets.get().unwrap()[index];
+                    imp.grid_view
+                        .scroll_to(offset, gtk::ListScrollFlags::empty(), None);
+                }
+            ));
             imp.category_bar.append(&button);
         }
     }

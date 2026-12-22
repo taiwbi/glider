@@ -78,30 +78,36 @@ impl MediaPickerStickerPage {
 
         imp.content_stack.set_visible_child_name("loading");
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[strong] session, async move {
-            match tdlib::functions::get_recent_stickers(false, client_id).await {
-                Ok(tdlib::enums::Stickers::Stickers(recent)) => {
-                    obj.imp()
-                        .set_cache
-                        .borrow_mut()
-                        .insert(RECENT_SET_ID, recent.stickers.clone());
-                    obj.show_stickers(recent.stickers, &session);
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            session,
+            async move {
+                match tdlib::functions::get_recent_stickers(false, client_id).await {
+                    Ok(tdlib::enums::Stickers::Stickers(recent)) => {
+                        obj.imp()
+                            .set_cache
+                            .borrow_mut()
+                            .insert(RECENT_SET_ID, recent.stickers.clone());
+                        obj.show_stickers(recent.stickers, &session);
+                    }
+                    Err(e) => log::warn!("Failed to load recent stickers: {e:?}"),
                 }
-                Err(e) => log::warn!("Failed to load recent stickers: {e:?}"),
-            }
 
-            match tdlib::functions::get_installed_sticker_sets(
-                tdlib::enums::StickerType::Regular,
-                client_id,
-            )
-            .await
-            {
-                Ok(tdlib::enums::StickerSets::StickerSets(sets)) => {
-                    obj.build_set_strip(sets.sets, &session);
+                match tdlib::functions::get_installed_sticker_sets(
+                    tdlib::enums::StickerType::Regular,
+                    client_id,
+                )
+                .await
+                {
+                    Ok(tdlib::enums::StickerSets::StickerSets(sets)) => {
+                        obj.build_set_strip(sets.sets, &session);
+                    }
+                    Err(e) => log::warn!("Failed to load installed sticker sets: {e:?}"),
                 }
-                Err(e) => log::warn!("Failed to load installed sticker sets: {e:?}"),
             }
-        }));
+        ));
     }
 
     pub(crate) fn reset(&self) {
@@ -122,9 +128,13 @@ impl MediaPickerStickerPage {
         let recent_button = gtk::Button::from_icon_name("document-open-recent-symbolic");
         recent_button.add_css_class("flat");
         recent_button.set_tooltip_text(Some(&gettext("Recently Used")));
-        recent_button.connect_clicked(clone!(#[weak(rename_to = obj)] self, move |_| {
-            obj.select_set(RECENT_SET_ID);
-        }));
+        recent_button.connect_clicked(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.select_set(RECENT_SET_ID);
+            }
+        ));
         set_strip.append(&recent_button);
 
         for set in sets {
@@ -142,9 +152,13 @@ impl MediaPickerStickerPage {
             button.set_child(Some(&sticker));
 
             let set_id = set.id;
-            button.connect_clicked(clone!(#[weak(rename_to = obj)] self, move |_| {
-                obj.select_set(set_id);
-            }));
+            button.connect_clicked(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_| {
+                    obj.select_set(set_id);
+                }
+            ));
 
             set_strip.append(&button);
         }
@@ -167,18 +181,24 @@ impl MediaPickerStickerPage {
         let client_id = session.client_().id();
         imp.content_stack.set_visible_child_name("loading");
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[strong] session, async move {
-            match tdlib::functions::get_sticker_set(set_id, client_id).await {
-                Ok(tdlib::enums::StickerSet::StickerSet(set)) => {
-                    obj.imp()
-                        .set_cache
-                        .borrow_mut()
-                        .insert(set_id, set.stickers.clone());
-                    obj.show_stickers(set.stickers, &session);
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            session,
+            async move {
+                match tdlib::functions::get_sticker_set(set_id, client_id).await {
+                    Ok(tdlib::enums::StickerSet::StickerSet(set)) => {
+                        obj.imp()
+                            .set_cache
+                            .borrow_mut()
+                            .insert(set_id, set.stickers.clone());
+                        obj.show_stickers(set.stickers, &session);
+                    }
+                    Err(e) => log::warn!("Failed to load sticker set: {e:?}"),
                 }
-                Err(e) => log::warn!("Failed to load sticker set: {e:?}"),
             }
-        }));
+        ));
     }
 
     fn show_stickers(
@@ -220,27 +240,37 @@ impl MediaPickerStickerPage {
         widget.update_sticker_thumbnail(sticker, session.clone());
 
         let motion = gtk::EventControllerMotion::new();
-        motion.connect_contains_pointer_notify(clone!(#[weak] widget, move |motion| {
-            widget.set_hovered(motion.contains_pointer());
-        }));
+        motion.connect_contains_pointer_notify(clone!(
+            #[weak]
+            widget,
+            move |motion| {
+                widget.set_hovered(motion.contains_pointer());
+            }
+        ));
         widget.add_controller(motion);
 
-        button.connect_clicked(clone!(#[weak(rename_to = obj)] self, move |_| {
-            let content = tdlib::enums::InputMessageContent::InputMessageSticker(
-                tdlib::types::InputMessageSticker {
-                    sticker: tdlib::enums::InputFile::Id(tdlib::types::InputFileId { id: file_id }),
-                    thumbnail: None,
-                    width,
-                    height,
-                    emoji: emoji.clone(),
-                },
-            );
+        button.connect_clicked(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                let content = tdlib::enums::InputMessageContent::InputMessageSticker(
+                    tdlib::types::InputMessageSticker {
+                        sticker: tdlib::enums::InputFile::Id(tdlib::types::InputFileId {
+                            id: file_id,
+                        }),
+                        thumbnail: None,
+                        width,
+                        height,
+                        emoji: emoji.clone(),
+                    },
+                );
 
-            let picker = utils::ancestor::<_, ui::MediaPicker>(&obj);
-            utils::spawn(async move {
-                picker.send(content).await;
-            });
-        }));
+                let picker = utils::ancestor::<_, ui::MediaPicker>(&obj);
+                utils::spawn(async move {
+                    picker.send(content).await;
+                });
+            }
+        ));
 
         button
     }

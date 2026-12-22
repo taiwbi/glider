@@ -1,9 +1,9 @@
-use gtk::glib;
-use gtk::prelude::*;
-use gtk::subclass::prelude::*;
 use std::cell::Cell;
 
+use gtk::glib;
 use gtk::graphene;
+use gtk::prelude::*;
+use gtk::subclass::prelude::*;
 
 mod imp {
     use super::*;

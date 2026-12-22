@@ -80,7 +80,9 @@ impl PinnedMessagesWindow {
         obj.set_transient_for(Some(parent));
         obj.imp().chat.set(chat.clone()).unwrap();
         obj.imp().chat_history.set(Some(chat_history));
-        obj.imp().topic.replace(chat_history.forum_topic().map(|topic| topic.topic()));
+        obj.imp()
+            .topic
+            .replace(chat_history.forum_topic().map(|topic| topic.topic()));
         obj.setup();
         obj
     }
@@ -93,15 +95,20 @@ impl PinnedMessagesWindow {
         let imp = self.imp();
         let chat = self.chat();
 
-        imp.list_view.connect_activate(clone!(#[weak(rename_to = obj)] self, move |list_view, position| {
-            let model = list_view.model().unwrap();
-            if let Some(item) = model.item(position).and_downcast::<model::Message>() {
-                if let Some(chat_history) = obj.imp().chat_history.upgrade() {
-                    utils::ancestor::<_, ui::Session>(&chat_history).show_message(item.chat_().id(), item.id());
+        imp.list_view.connect_activate(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |list_view, position| {
+                let model = list_view.model().unwrap();
+                if let Some(item) = model.item(position).and_downcast::<model::Message>() {
+                    if let Some(chat_history) = obj.imp().chat_history.upgrade() {
+                        utils::ancestor::<_, ui::Session>(&chat_history)
+                            .show_message(item.chat_().id(), item.id());
+                    }
+                    obj.close();
                 }
-                obj.close();
             }
-        }));
+        ));
 
         let factory = gtk::SignalListItemFactory::new();
         factory.connect_setup(|_, list_item| {
@@ -146,76 +153,106 @@ impl PinnedMessagesWindow {
                 .build();
             box_.append(&unpin_btn);
 
-            list_item.downcast_ref::<gtk::ListItem>().unwrap().set_child(Some(&box_));
+            list_item
+                .downcast_ref::<gtk::ListItem>()
+                .unwrap()
+                .set_child(Some(&box_));
         });
 
-        factory.connect_bind(clone!(#[weak] chat, move |_, list_item| {
-            let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
-            let message = list_item.item().and_downcast::<model::Message>().unwrap();
+        factory.connect_bind(clone!(
+            #[weak]
+            chat,
+            move |_, list_item| {
+                let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+                let message = list_item.item().and_downcast::<model::Message>().unwrap();
 
-            let box_ = list_item.child().and_downcast::<gtk::Box>().unwrap();
-            let avatar = box_.first_child().and_downcast::<ui::Avatar>().unwrap();
-            let vbox = avatar.next_sibling().and_downcast::<gtk::Box>().unwrap();
-            let name_label = vbox.first_child().and_downcast::<gtk::Label>().unwrap();
-            let text_label = name_label.next_sibling().and_downcast::<gtk::Label>().unwrap();
-            let unpin_btn = vbox.next_sibling().and_downcast::<gtk::Button>().unwrap();
+                let box_ = list_item.child().and_downcast::<gtk::Box>().unwrap();
+                let avatar = box_.first_child().and_downcast::<ui::Avatar>().unwrap();
+                let vbox = avatar.next_sibling().and_downcast::<gtk::Box>().unwrap();
+                let name_label = vbox.first_child().and_downcast::<gtk::Label>().unwrap();
+                let text_label = name_label
+                    .next_sibling()
+                    .and_downcast::<gtk::Label>()
+                    .unwrap();
+                let unpin_btn = vbox.next_sibling().and_downcast::<gtk::Button>().unwrap();
 
-            avatar.set_item(Some(message.sender().as_user().map(|u| u.clone().upcast()).unwrap_or_else(|| chat.clone().upcast())));
+                avatar.set_item(Some(
+                    message
+                        .sender()
+                        .as_user()
+                        .map(|u| u.clone().upcast())
+                        .unwrap_or_else(|| chat.clone().upcast()),
+                ));
 
-            let sender_expression = message.sender_display_name_expression();
-            sender_expression.bind(&name_label, "label", Some(&name_label));
+                let sender_expression = message.sender_display_name_expression();
+                sender_expression.bind(&name_label, "label", Some(&name_label));
 
-            text_label.set_label(&strings::message_content(&message));
+                text_label.set_label(&strings::message_content(&message));
 
-            unpin_btn.set_action_name(Some("pinned-window.unpin"));
-            unpin_btn.set_action_target_value(Some(&message.id().to_variant()));
-            unpin_btn.set_visible(message.can_be_pinned());
-        }));
+                unpin_btn.set_action_name(Some("pinned-window.unpin"));
+                unpin_btn.set_action_target_value(Some(&message.id().to_variant()));
+                unpin_btn.set_visible(message.can_be_pinned());
+            }
+        ));
 
         imp.list_view.set_factory(Some(&factory));
 
         let topic = imp.topic.borrow().clone();
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] chat, async move {
-            let result = if topic.is_some() { chat.get_pinned_messages_in_topic(topic).await } else { chat.get_pinned_messages().await };
-            match result {
-                Ok(messages) => {
-                    let list_store = gio::ListStore::new::<model::Message>();
-                    for msg in messages {
-                        list_store.append(&msg);
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[weak]
+            chat,
+            async move {
+                let result = if topic.is_some() {
+                    chat.get_pinned_messages_in_topic(topic).await
+                } else {
+                    chat.get_pinned_messages().await
+                };
+                match result {
+                    Ok(messages) => {
+                        let list_store = gio::ListStore::new::<model::Message>();
+                        for msg in messages {
+                            list_store.append(&msg);
+                        }
+                        obj.imp().list_store.replace(Some(list_store.clone()));
+                        let selection_model = gtk::NoSelection::new(Some(list_store));
+                        obj.imp().list_view.set_model(Some(&selection_model));
                     }
-                    obj.imp().list_store.replace(Some(list_store.clone()));
-                    let selection_model = gtk::NoSelection::new(Some(list_store));
-                    obj.imp().list_view.set_model(Some(&selection_model));
-                }
-                Err(e) => {
-                    log::warn!("Failed to load pinned messages: {:?}", e);
+                    Err(e) => {
+                        log::warn!("Failed to load pinned messages: {:?}", e);
+                    }
                 }
             }
-        }));
+        ));
     }
 
     fn unpin_message(&self, message_id: i64) {
         let chat = self.chat();
         let client_id = chat.session_().client_().id();
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            match tdlib::functions::unpin_chat_message(chat.id(), message_id, client_id).await {
-                Ok(_) => {
-                    if let Some(store) = obj.imp().list_store.borrow().as_ref() {
-                        let n = store.n_items();
-                        for i in 0..n {
-                            if let Some(item) = store.item(i).and_downcast::<model::Message>() {
-                                if item.id() == message_id {
-                                    store.remove(i);
-                                    break;
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                match tdlib::functions::unpin_chat_message(chat.id(), message_id, client_id).await {
+                    Ok(_) => {
+                        if let Some(store) = obj.imp().list_store.borrow().as_ref() {
+                            let n = store.n_items();
+                            for i in 0..n {
+                                if let Some(item) = store.item(i).and_downcast::<model::Message>() {
+                                    if item.id() == message_id {
+                                        store.remove(i);
+                                        break;
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                Err(e) => {
-                    log::warn!("Failed to unpin message: {:?}", e);
+                    Err(e) => {
+                        log::warn!("Failed to unpin message: {:?}", e);
+                    }
                 }
             }
-        }));
+        ));
     }
 }

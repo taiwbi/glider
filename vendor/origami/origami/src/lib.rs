@@ -5,9 +5,8 @@ mod loading_indicator;
 mod shimmer_effect;
 mod spoiler_overlay;
 
-use gtk::prelude::StaticType;
-
 pub use gradient_bg::GradientBg;
+use gtk::prelude::StaticType;
 pub use loading_indicator::LoadingIndicator;
 pub use shimmer_effect::ShimmerEffect;
 pub use spoiler_overlay::SpoilerOverlay;

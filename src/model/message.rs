@@ -252,7 +252,10 @@ impl Message {
             )
             .property("date", td_message.date)
             .property("media-album-id", td_message.media_album_id)
-            .property("topic-id", td_message.topic_id.map(model::BoxedMessageTopic))
+            .property(
+                "topic-id",
+                td_message.topic_id.map(model::BoxedMessageTopic),
+            )
             .property(
                 "interaction-info",
                 model::MessageInteractionInfo::from(td_message.interaction_info),
@@ -585,12 +588,8 @@ impl Message {
 
     pub(crate) async fn unpin(&self) -> Result<(), tdlib::types::Error> {
         let chat = self.chat_();
-        tdlib::functions::unpin_chat_message(
-            chat.id(),
-            self.id(),
-            chat.session_().client_().id(),
-        )
-        .await
+        tdlib::functions::unpin_chat_message(chat.id(), self.id(), chat.session_().client_().id())
+            .await
     }
 
     pub(crate) async fn add_reaction(

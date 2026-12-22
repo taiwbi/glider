@@ -97,10 +97,13 @@ mod imp {
 
             obj.set_position(gtk::PositionType::Top);
 
-            self.stack
-                .connect_visible_child_notify(clone!(#[weak] obj, move |_| {
+            self.stack.connect_visible_child_notify(clone!(
+                #[weak]
+                obj,
+                move |_| {
                     obj.ensure_visible_page_loaded();
-                }));
+                }
+            ));
 
             obj.connect_map(|obj| {
                 obj.ensure_visible_page_loaded();

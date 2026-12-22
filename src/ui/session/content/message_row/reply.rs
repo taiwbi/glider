@@ -72,13 +72,21 @@ mod imp {
             self.message_label.set_label(&gettext("Loading…"));
 
             let obj = self.obj();
-            utils::spawn(clone!(#[weak] obj, async move {
-                obj.load_replied_message().await;
-            }));
+            utils::spawn(clone!(
+                #[weak]
+                obj,
+                async move {
+                    obj.load_replied_message().await;
+                }
+            ));
 
-            self.click.connect_released(clone!(#[weak] obj, move |_, _, _, _| {
-                obj.on_click();
-            }));
+            self.click.connect_released(clone!(
+                #[weak]
+                obj,
+                move |_, _, _, _| {
+                    obj.on_click();
+                }
+            ));
         }
 
         fn dispose(&self) {

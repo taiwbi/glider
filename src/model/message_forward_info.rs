@@ -85,9 +85,7 @@ impl MessageForwardInfo {
             User(data) => MessageForwardOrigin::User(chat.session_().user(data.sender_user_id)),
             Chat(data) => {
                 if let Some(chat) = chat.session_().try_chat(data.sender_chat_id) {
-                    MessageForwardOrigin::Chat {
-                        chat,
-                    }
+                    MessageForwardOrigin::Chat { chat }
                 } else {
                     MessageForwardOrigin::HiddenUser {
                         sender_name: "Unknown Chat".to_string(),
@@ -96,9 +94,7 @@ impl MessageForwardInfo {
             }
             Channel(data) => {
                 if let Some(chat) = chat.session_().try_chat(data.chat_id) {
-                    MessageForwardOrigin::Channel {
-                        chat,
-                    }
+                    MessageForwardOrigin::Channel { chat }
                 } else {
                     MessageForwardOrigin::HiddenUser {
                         sender_name: "Unknown Channel".to_string(),

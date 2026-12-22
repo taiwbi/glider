@@ -1,6 +1,9 @@
-use std::ffi::{c_int, c_void, CString};
+use std::ffi::c_int;
+use std::ffi::c_void;
+use std::ffi::CString;
 
-use anyhow::{ensure, Result};
+use anyhow::ensure;
+use anyhow::Result;
 
 use crate::config;
 

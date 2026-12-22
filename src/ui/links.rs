@@ -6,7 +6,8 @@ use glib::clone;
 use gtk::gio;
 use gtk::glib;
 
-use crate::i18n::{gettext_f, ngettext_f};
+use crate::i18n::gettext_f;
+use crate::i18n::ngettext_f;
 use crate::model;
 use crate::ui;
 use crate::utils;

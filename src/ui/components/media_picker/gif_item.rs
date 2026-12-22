@@ -50,13 +50,17 @@ mod imp {
             self.picture.replace(Some(picture));
 
             let motion = gtk::EventControllerMotion::new();
-            motion.connect_contains_pointer_notify(clone!(#[weak] obj, move |motion| {
-                if motion.contains_pointer() {
-                    obj.start_playback();
-                } else {
-                    obj.stop_playback();
+            motion.connect_contains_pointer_notify(clone!(
+                #[weak]
+                obj,
+                move |motion| {
+                    if motion.contains_pointer() {
+                        obj.start_playback();
+                    } else {
+                        obj.stop_playback();
+                    }
                 }
-            }));
+            ));
             obj.add_controller(motion);
         }
 
@@ -137,33 +141,39 @@ impl GifItem {
             return;
         }
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-            let path = if thumbnail.file.local.is_downloading_completed
-                && Path::new(&thumbnail.file.local.path).exists()
-            {
-                thumbnail.file.local.path
-            } else {
-                match session.download_file(thumbnail.file.id).await {
-                    Ok(file) => file.local.path,
-                    Err(e) => {
-                        log::warn!("Failed to download an animation thumbnail: {e:?}");
-                        return;
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[weak]
+            session,
+            async move {
+                let path = if thumbnail.file.local.is_downloading_completed
+                    && Path::new(&thumbnail.file.local.path).exists()
+                {
+                    thumbnail.file.local.path
+                } else {
+                    match session.download_file(thumbnail.file.id).await {
+                        Ok(file) => file.local.path,
+                        Err(e) => {
+                            log::warn!("Failed to download an animation thumbnail: {e:?}");
+                            return;
+                        }
                     }
+                };
+
+                if obj.imp().file_id.get() != file_id {
+                    return;
                 }
-            };
 
-            if obj.imp().file_id.get() != file_id {
-                return;
+                let result = gio::spawn_blocking(move || utils::decode_image_from_path(&path))
+                    .await
+                    .unwrap();
+                match result {
+                    Ok(texture) => obj.set_thumbnail(texture.upcast(), file_id),
+                    Err(e) => log::warn!("Error decoding an animation thumbnail: {e:?}"),
+                }
             }
-
-            let result = gio::spawn_blocking(move || utils::decode_image_from_path(&path))
-                .await
-                .unwrap();
-            match result {
-                Ok(texture) => obj.set_thumbnail(texture.upcast(), file_id),
-                Err(e) => log::warn!("Error decoding an animation thumbnail: {e:?}"),
-            }
-        }));
+        ));
     }
 
     fn set_thumbnail(&self, thumbnail: gdk::Paintable, file_id: i32) {
@@ -207,22 +217,26 @@ impl GifItem {
         let Some(session) = imp.session.upgrade() else {
             return;
         };
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            match session.download_file(file_id).await {
-                Ok(file) => {
-                    let imp = obj.imp();
-                    if imp.file_id.get() != file_id {
-                        return;
-                    }
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                match session.download_file(file_id).await {
+                    Ok(file) => {
+                        let imp = obj.imp();
+                        if imp.file_id.get() != file_id {
+                            return;
+                        }
 
-                    imp.animation_path.replace(Some(file.local.path.clone()));
-                    if imp.hovered.get() {
-                        obj.load_media(&file.local.path);
+                        imp.animation_path.replace(Some(file.local.path.clone()));
+                        if imp.hovered.get() {
+                            obj.load_media(&file.local.path);
+                        }
                     }
+                    Err(e) => log::warn!("Failed to download an animation: {e:?}"),
                 }
-                Err(e) => log::warn!("Failed to download an animation: {e:?}"),
             }
-        }));
+        ));
     }
 
     fn stop_playback(&self) {
@@ -249,29 +263,37 @@ impl GifItem {
         media.set_loop(true);
         media.play();
 
-        media.connect_prepared_notify(clone!(#[weak(rename_to = obj)] self, move |media| {
-            if !media.is_prepared() {
-                return;
-            }
+        media.connect_prepared_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |media| {
+                if !media.is_prepared() {
+                    return;
+                }
 
-            let imp = obj.imp();
-            if imp.media.borrow().as_ref() == Some(media) {
-                if let Some(picture) = imp.picture.borrow().clone() {
-                    picture.set_paintable(Some(media));
+                let imp = obj.imp();
+                if imp.media.borrow().as_ref() == Some(media) {
+                    if let Some(picture) = imp.picture.borrow().clone() {
+                        picture.set_paintable(Some(media));
+                    }
                 }
             }
-        }));
+        ));
 
-        media.connect_error_notify(clone!(#[weak(rename_to = obj)] self, move |media| {
-            let imp = obj.imp();
-            if imp.media.borrow().as_ref() != Some(media) {
-                return;
+        media.connect_error_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |media| {
+                let imp = obj.imp();
+                if imp.media.borrow().as_ref() != Some(media) {
+                    return;
+                }
+
+                log::warn!("Failed to play a GIF: {:?}", media.error());
+                imp.animation_path.take();
+                obj.stop_playback();
             }
-
-            log::warn!("Failed to play a GIF: {:?}", media.error());
-            imp.animation_path.take();
-            obj.stop_playback();
-        }));
+        ));
 
         imp.media.replace(Some(media));
     }

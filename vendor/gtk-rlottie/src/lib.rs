@@ -5,10 +5,10 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
-use gtk::glib::clone;
 use gtk::gdk;
 use gtk::gio;
 use gtk::glib;
+use gtk::glib::clone;
 use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
@@ -351,7 +351,11 @@ impl Animation {
                 if let Ok(animation_info) = receiver.recv().await {
                     let imp = obj.imp();
 
-                    let AnimationInfo { totalframe, default_size, frame_delay} = animation_info;
+                    let AnimationInfo {
+                        totalframe,
+                        default_size,
+                        frame_delay,
+                    } = animation_info;
 
                     imp.frame_num.set(0);
                     imp.frame_delay.set(frame_delay);
@@ -359,8 +363,7 @@ impl Animation {
 
                     let (width, height) = default_size;
                     imp.size.set((width as f64, height as f64));
-                    imp.default_size
-                        .set(default_size);
+                    imp.default_size.set(default_size);
 
                     imp.cache.replace(vec![None; totalframe]);
                     imp.cache_dropped.set(true);

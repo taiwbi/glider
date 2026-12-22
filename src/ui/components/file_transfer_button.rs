@@ -342,7 +342,11 @@ impl FileTransferButton {
         } else {
             transfer.size_label()
         };
-        let tooltip = if sending.is_some() { format!("{label}\n{description}") } else { description.clone() };
+        let tooltip = if sending.is_some() {
+            format!("{label}\n{description}")
+        } else {
+            description.clone()
+        };
         self.set_tooltip_text(Some(&tooltip));
         self.update_property(&[
             gtk::accessible::Property::Label(&label),

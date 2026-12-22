@@ -151,24 +151,30 @@ impl Sticker {
         let aspect_ratio = sticker.width as f64 / sticker.height as f64;
         imp.aspect_ratio.set(aspect_ratio);
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-            let path = if thumbnail.file.local.is_downloading_completed
-                && Path::new(&thumbnail.file.local.path).exists()
-            {
-                thumbnail.file.local.path
-            } else {
-                match session.download_file(thumbnail.file.id).await {
-                    Ok(file) => file.local.path,
-                    Err(e) => {
-                        log::warn!("Failed to download a sticker thumbnail: {e:?}");
-                        return;
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[weak]
+            session,
+            async move {
+                let path = if thumbnail.file.local.is_downloading_completed
+                    && Path::new(&thumbnail.file.local.path).exists()
+                {
+                    thumbnail.file.local.path
+                } else {
+                    match session.download_file(thumbnail.file.id).await {
+                        Ok(file) => file.local.path,
+                        Err(e) => {
+                            log::warn!("Failed to download a sticker thumbnail: {e:?}");
+                            return;
+                        }
                     }
-                }
-            };
+                };
 
-            obj.load_sticker(path, file_id, false, tdlib::enums::StickerFormat::Webp)
-                .await;
-        }));
+                obj.load_sticker(path, file_id, false, tdlib::enums::StickerFormat::Webp)
+                    .await;
+            }
+        ));
     }
 
     fn update(
@@ -198,15 +204,23 @@ impl Sticker {
 
         let format = sticker.format;
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-            if sticker.sticker.local.is_downloading_completed
-                && Path::new(&sticker.sticker.local.path).exists()
-            {
-                obj.load_sticker(sticker.sticker.local.path, file_id, looped, format).await;
-            } else {
-                obj.download_sticker(file_id, &session, looped, format).await
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[weak]
+            session,
+            async move {
+                if sticker.sticker.local.is_downloading_completed
+                    && Path::new(&sticker.sticker.local.path).exists()
+                {
+                    obj.load_sticker(sticker.sticker.local.path, file_id, looped, format)
+                        .await;
+                } else {
+                    obj.download_sticker(file_id, &session, looped, format)
+                        .await
+                }
             }
-        }));
+        ));
     }
 
     pub(crate) fn set_hovered(&self, hovered: bool) {
@@ -274,22 +288,26 @@ impl Sticker {
         let Some(session) = imp.session.upgrade() else {
             return;
         };
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            match session.download_file(file_id).await {
-                Ok(file) => {
-                    let imp = obj.imp();
-                    if imp.file_id.get() != file_id {
-                        return;
-                    }
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                match session.download_file(file_id).await {
+                    Ok(file) => {
+                        let imp = obj.imp();
+                        if imp.file_id.get() != file_id {
+                            return;
+                        }
 
-                    imp.video_path.replace(Some(file.local.path.clone()));
-                    if imp.hovered.get() {
-                        obj.play_video(&file.local.path);
+                        imp.video_path.replace(Some(file.local.path.clone()));
+                        if imp.hovered.get() {
+                            obj.play_video(&file.local.path);
+                        }
                     }
+                    Err(e) => log::warn!("Failed to download a sticker: {e:?}"),
                 }
-                Err(e) => log::warn!("Failed to download a sticker: {e:?}"),
             }
-        }));
+        ));
     }
 
     fn play_video(&self, path: &str) {
@@ -302,21 +320,25 @@ impl Sticker {
 
         // Keep the thumbnail on screen until the first frame is decoded, so
         // that the sticker doesn't briefly go blank when the hover starts
-        media.connect_prepared_notify(clone!(#[weak(rename_to = obj)] self, move |media| {
-            if !media.is_prepared() {
-                return;
-            }
-
-            let imp = obj.imp();
-            if imp.media.borrow().as_ref() != Some(media) {
-                return;
-            }
-            if let Some(child) = &*imp.child.borrow() {
-                if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
-                    picture.set_paintable(Some(media));
+        media.connect_prepared_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |media| {
+                if !media.is_prepared() {
+                    return;
                 }
-            };
-        }));
+
+                let imp = obj.imp();
+                if imp.media.borrow().as_ref() != Some(media) {
+                    return;
+                }
+                if let Some(child) = &*imp.child.borrow() {
+                    if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
+                        picture.set_paintable(Some(media));
+                    }
+                };
+            }
+        ));
 
         imp.media.replace(Some(media));
     }

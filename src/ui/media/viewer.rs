@@ -240,12 +240,18 @@ impl MediaViewer {
                     self.load_photo(photo_size.photo.local.path, generation);
                 } else {
                     let file_id = photo_size.photo.id;
-                    utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-                        match session.download_file(file_id).await {
-                            Ok(file) => obj.load_photo(file.local.path, generation),
-                            Err(e) => log::warn!("Failed to download a photo: {e:?}"),
+                    utils::spawn(clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        #[weak]
+                        session,
+                        async move {
+                            match session.download_file(file_id).await {
+                                Ok(file) => obj.load_photo(file.local.path, generation),
+                                Err(e) => log::warn!("Failed to download a photo: {e:?}"),
+                            }
                         }
-                    }));
+                    ));
                 }
             }
             MessageVideo(data) => {
@@ -270,10 +276,8 @@ impl MediaViewer {
         imp.picture.set_paintable(
             minithumbnail
                 .and_then(|m| {
-                    gdk::Texture::from_bytes(&glib::Bytes::from_owned(glib::base64_decode(
-                        &m.data,
-                    )))
-                    .ok()
+                    gdk::Texture::from_bytes(&glib::Bytes::from_owned(glib::base64_decode(&m.data)))
+                        .ok()
                 })
                 .as_ref(),
         );
@@ -281,24 +285,28 @@ impl MediaViewer {
     }
 
     fn load_photo(&self, path: String, generation: u64) {
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            let result = gio::spawn_blocking(move || utils::decode_image_from_path(&path))
-                .await
-                .unwrap();
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let result = gio::spawn_blocking(move || utils::decode_image_from_path(&path))
+                    .await
+                    .unwrap();
 
-            if obj.imp().generation.get() != generation {
-                return;
-            }
+                if obj.imp().generation.get() != generation {
+                    return;
+                }
 
-            match result {
-                Ok(texture) => {
-                    obj.imp().picture.set_paintable(Some(&texture));
-                }
-                Err(e) => {
-                    log::warn!("Error decoding a photo: {e:?}");
+                match result {
+                    Ok(texture) => {
+                        obj.imp().picture.set_paintable(Some(&texture));
+                    }
+                    Err(e) => {
+                        log::warn!("Error decoding a photo: {e:?}");
+                    }
                 }
             }
-        }));
+        ));
     }
 
     fn load_video(
@@ -312,16 +320,22 @@ impl MediaViewer {
             self.play_video(&file.local.path, is_animation);
         } else {
             let file_id = file.id;
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, #[weak] session, async move {
-                match session.download_file(file_id).await {
-                    Ok(file) => {
-                        if obj.imp().generation.get() == generation {
-                            obj.play_video(&file.local.path, is_animation);
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                #[weak]
+                session,
+                async move {
+                    match session.download_file(file_id).await {
+                        Ok(file) => {
+                            if obj.imp().generation.get() == generation {
+                                obj.play_video(&file.local.path, is_animation);
+                            }
                         }
+                        Err(e) => log::warn!("Failed to download a video: {e:?}"),
                     }
-                    Err(e) => log::warn!("Failed to download a video: {e:?}"),
                 }
-            }));
+            ));
         }
     }
 
@@ -336,14 +350,18 @@ impl MediaViewer {
             // Workaround for PulseAudio/PipeWire stream restore: toggle mute/volume
             // after playback to force real updates and rewrite saved state.
             let asserted = Rc::new(Cell::new(false));
-            media.connect_timestamp_notify(clone!(#[strong] asserted, move |media| {
-                if !asserted.replace(true) {
-                    media.set_muted(true);
-                    media.set_muted(false);
-                    media.set_volume(0.99);
-                    media.set_volume(1.0);
+            media.connect_timestamp_notify(clone!(
+                #[strong]
+                asserted,
+                move |media| {
+                    if !asserted.replace(true) {
+                        media.set_muted(true);
+                        media.set_muted(false);
+                        media.set_volume(0.99);
+                        media.set_volume(1.0);
+                    }
                 }
-            }));
+            ));
         }
 
         imp.video.set_media_stream(Some(&media));
@@ -384,7 +402,10 @@ impl MediaViewer {
             #[weak(rename_to = obj)]
             self,
             async move {
-                match chat.search_media_messages_around(filter, message_id, topic).await {
+                match chat
+                    .search_media_messages_around(filter, message_id, topic)
+                    .await
+                {
                     Ok(mut messages) => {
                         let imp = obj.imp();
 

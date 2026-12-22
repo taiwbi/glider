@@ -57,10 +57,14 @@ mod imp {
 
             if let Some(message_obj) = obj.property::<Option<glib::Object>>("message") {
                 if let Ok(message) = message_obj.downcast::<model::Message>() {
-                    if let Some(reactions_menu) = find_child_by_type::<ui::MessageReactionsMenu>(menu) {
+                    if let Some(reactions_menu) =
+                        find_child_by_type::<ui::MessageReactionsMenu>(menu)
+                    {
                         reactions_menu.set_message(&message);
                     }
-                    if let Some(all_reactions_menu) = find_child_by_type::<ui::MessageAllReactionsMenu>(menu) {
+                    if let Some(all_reactions_menu) =
+                        find_child_by_type::<ui::MessageAllReactionsMenu>(menu)
+                    {
                         all_reactions_menu.set_message(&message);
                     }
                 }

@@ -1,11 +1,15 @@
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 use adw::subclass::prelude::*;
-use anyhow::{anyhow, Result};
+use anyhow::anyhow;
+use anyhow::Result;
 use glib::clone;
 use gtk::gdk;
 use gtk::gio;
@@ -113,9 +117,10 @@ mod imp {
             self.parent_constructed();
 
             let obj = self.obj();
-            self.add_media_button.update_property(&[
-                gtk::accessible::Property::Label(&gettextrs::gettext("Add Media")),
-            ]);
+            self.add_media_button
+                .update_property(&[gtk::accessible::Property::Label(&gettextrs::gettext(
+                    "Add Media",
+                ))]);
 
             self.caption_entry.connect_activate(clone!(
                 #[weak]
@@ -325,9 +330,7 @@ impl SendMediaWindow {
         }
 
         let accepted = paths.len();
-        imp.paths
-            .borrow_mut()
-            .extend(paths);
+        imp.paths.borrow_mut().extend(paths);
         self.update_preview();
         self.update_controls();
 
@@ -372,8 +375,8 @@ impl SendMediaWindow {
             let mut path_index = 0;
             for (row, row_count) in row_counts.into_iter().enumerate() {
                 let span = 6 / row_count as i32;
-                let tile_width = (MEDIA_PREVIEW_WIDTH - 2 * (row_count as i32 - 1))
-                    / row_count as i32;
+                let tile_width =
+                    (MEDIA_PREVIEW_WIDTH - 2 * (row_count as i32 - 1)) / row_count as i32;
                 let tile_height = if album_paths.len() == 1 {
                     300
                 } else {
@@ -408,10 +411,7 @@ impl SendMediaWindow {
         let count = paths.len();
         let selected_video = count == 1 && is_video_path(&paths[0]);
 
-        self.action_set_enabled(
-            "send-media-window.send-without-grouping",
-            count > 1,
-        );
+        self.action_set_enabled("send-media-window.send-without-grouping", count > 1);
         self.action_set_enabled(
             "send-media-window.send-as-video-note",
             count == 1 && selected_video,
@@ -426,12 +426,7 @@ impl SendMediaWindow {
         self.set_title(Some(&title));
     }
 
-    async fn send_message(
-        &self,
-        send_as_file: bool,
-        send_as_video_note: bool,
-        group_media: bool,
-    ) {
+    async fn send_message(&self, send_as_file: bool, send_as_video_note: bool, group_media: bool) {
         let imp = self.imp();
         if imp.sending.replace(true) {
             return;
@@ -738,7 +733,8 @@ fn input_media_content(
     send_as_file: bool,
     send_as_video_note: bool,
 ) -> tdlib::enums::InputMessageContent {
-    use tdlib::enums::{InputFile, InputMessageContent};
+    use tdlib::enums::InputFile;
+    use tdlib::enums::InputMessageContent;
     use tdlib::types::*;
 
     let file = InputFile::Local(InputFileLocal {

@@ -58,17 +58,23 @@ mod imp {
 
             let obj = self.obj();
 
-            self.search_entry
-                .connect_search_changed(clone!(#[weak] obj, move |_| {
+            self.search_entry.connect_search_changed(clone!(
+                #[weak]
+                obj,
+                move |_| {
                     obj.search_changed();
-                }));
+                }
+            ));
 
-            self.scrolled_window
-                .connect_edge_reached(clone!(#[weak] obj, move |_, position| {
+            self.scrolled_window.connect_edge_reached(clone!(
+                #[weak]
+                obj,
+                move |_, position| {
                     if position == gtk::PositionType::Bottom {
                         obj.load_more();
                     }
-                }));
+                }
+            ));
         }
     }
 
@@ -120,23 +126,29 @@ impl MediaPickerGifPage {
         imp.next_offset.replace(String::new());
         imp.content_stack.set_visible_child_name("loading");
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[strong] session, async move {
-            match tdlib::functions::get_saved_animations(client_id).await {
-                Ok(tdlib::enums::Animations::Animations(animations)) => {
-                    if obj.imp().generation.get() != generation {
-                        return;
-                    }
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            session,
+            async move {
+                match tdlib::functions::get_saved_animations(client_id).await {
+                    Ok(tdlib::enums::Animations::Animations(animations)) => {
+                        if obj.imp().generation.get() != generation {
+                            return;
+                        }
 
-                    obj.clear_results();
-                    for animation in animations.animations {
-                        let button = obj.make_saved_button(animation, &session);
-                        obj.imp().gif_flowbox.append(&button);
+                        obj.clear_results();
+                        for animation in animations.animations {
+                            let button = obj.make_saved_button(animation, &session);
+                            obj.imp().gif_flowbox.append(&button);
+                        }
+                        obj.update_visible_page();
                     }
-                    obj.update_visible_page();
+                    Err(e) => log::warn!("Failed to load saved animations: {e:?}"),
                 }
-                Err(e) => log::warn!("Failed to load saved animations: {e:?}"),
             }
-        }));
+        ));
     }
 
     fn search_changed(&self) {
@@ -153,10 +165,14 @@ impl MediaPickerGifPage {
 
         let source_id = glib::timeout_add_local_once(
             SEARCH_DEBOUNCE,
-            clone!(#[weak(rename_to = obj)] self, move || {
-                obj.imp().search_timeout.take();
-                obj.start_search();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move || {
+                    obj.imp().search_timeout.take();
+                    obj.start_search();
+                }
+            ),
         );
         imp.search_timeout.replace(Some(source_id));
     }
@@ -181,24 +197,30 @@ impl MediaPickerGifPage {
         imp.next_offset.replace(String::new());
         imp.content_stack.set_visible_child_name("loading");
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[strong] session, async move {
-            let Some(bot_user_id) = obj.bot_user_id(client_id).await else {
-                log::warn!("GIF search is unavailable: could not resolve the search bot");
-                return;
-            };
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            session,
+            async move {
+                let Some(bot_user_id) = obj.bot_user_id(client_id).await else {
+                    log::warn!("GIF search is unavailable: could not resolve the search bot");
+                    return;
+                };
 
-            obj.run_query(
-                bot_user_id,
-                chat.id(),
-                query,
-                String::new(),
-                generation,
-                false,
-                &session,
-                client_id,
-            )
-            .await;
-        }));
+                obj.run_query(
+                    bot_user_id,
+                    chat.id(),
+                    query,
+                    String::new(),
+                    generation,
+                    false,
+                    &session,
+                    client_id,
+                )
+                .await;
+            }
+        ));
     }
 
     fn load_more(&self) {
@@ -224,19 +246,25 @@ impl MediaPickerGifPage {
 
         imp.loading_more.set(true);
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, #[strong] session, async move {
-            obj.run_query(
-                bot_user_id,
-                chat.id(),
-                query,
-                offset,
-                generation,
-                true,
-                &session,
-                client_id,
-            )
-            .await;
-        }));
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            session,
+            async move {
+                obj.run_query(
+                    bot_user_id,
+                    chat.id(),
+                    query,
+                    offset,
+                    generation,
+                    true,
+                    &session,
+                    client_id,
+                )
+                .await;
+            }
+        ));
     }
 
     async fn bot_user_id(&self, client_id: i32) -> Option<i64> {
@@ -349,13 +377,17 @@ impl MediaPickerGifPage {
         );
 
         let button = self.make_gif_button(animation, session);
-        button.connect_clicked(clone!(#[weak(rename_to = obj)] self, move |_| {
-            let content = content.clone();
-            let picker = utils::ancestor::<_, ui::MediaPicker>(&obj);
-            utils::spawn(async move {
-                picker.send(content).await;
-            });
-        }));
+        button.connect_clicked(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                let content = content.clone();
+                let picker = utils::ancestor::<_, ui::MediaPicker>(&obj);
+                utils::spawn(async move {
+                    picker.send(content).await;
+                });
+            }
+        ));
 
         button
     }
@@ -368,13 +400,17 @@ impl MediaPickerGifPage {
         session: &model::ClientStateSession,
     ) -> gtk::Button {
         let button = self.make_gif_button(animation, session);
-        button.connect_clicked(clone!(#[weak(rename_to = obj)] self, move |_| {
-            let result_id = result_id.clone();
-            let picker = utils::ancestor::<_, ui::MediaPicker>(&obj);
-            utils::spawn(async move {
-                picker.send_inline_result(query_id, result_id).await;
-            });
-        }));
+        button.connect_clicked(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                let result_id = result_id.clone();
+                let picker = utils::ancestor::<_, ui::MediaPicker>(&obj);
+                utils::spawn(async move {
+                    picker.send_inline_result(query_id, result_id).await;
+                });
+            }
+        ));
 
         button
     }

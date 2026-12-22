@@ -329,7 +329,9 @@ impl AlbumFileRow {
             player,
             async move {
                 if let Ok(mut messages) = chat.search_audio_in_topic(topic).await {
-                    if !player.is_current(chat.id(), message_id) { return; }
+                    if !player.is_current(chat.id(), message_id) {
+                        return;
+                    }
                     messages.reverse();
                     let tracks: Vec<ui::Track> =
                         messages.iter().filter_map(ui::Track::for_audio).collect();

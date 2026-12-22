@@ -220,8 +220,13 @@ impl Row {
         let object = self.message();
 
         // Forward the whole album at once, or the single message otherwise.
-        let message_ids: Vec<i64> = if let Some(group) = object.downcast_ref::<model::MediaGroup>() {
-            group.messages().iter().map(|message| message.id()).collect()
+        let message_ids: Vec<i64> = if let Some(group) = object.downcast_ref::<model::MediaGroup>()
+        {
+            group
+                .messages()
+                .iter()
+                .map(|message| message.id())
+                .collect()
         } else if let Some(message) = object.downcast_ref::<model::Message>() {
             vec![message.id()]
         } else {
@@ -368,24 +373,37 @@ impl Row {
 
         dialog.choose(
             gio::Cancellable::NONE,
-            clone!(#[weak(rename_to = obj)] self, move |response| {
-                if response == "yes" {
-                    let object = obj.message();
-                    if let Ok(message) = object.clone().downcast::<model::Message>() {
-                        utils::spawn(async move {
-                            if let Err(e) = message.delete(revoke).await {
-                                log::warn!("Error deleting a message (revoke = {}): {:?}", revoke, e);
-                            }
-                        });
-                    } else if let Ok(group) = object.downcast::<model::MediaGroup>() {
-                        utils::spawn(async move {
-                            if let Err(e) = group.delete(revoke).await {
-                                log::warn!("Error deleting an album (revoke = {}): {:?}", revoke, e);
-                            }
-                        });
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |response| {
+                    if response == "yes" {
+                        let object = obj.message();
+                        if let Ok(message) = object.clone().downcast::<model::Message>() {
+                            utils::spawn(async move {
+                                if let Err(e) = message.delete(revoke).await {
+                                    log::warn!(
+                                        "Error deleting a message (revoke = {}): {:?}",
+                                        revoke,
+                                        e
+                                    );
+                                }
+                            });
+                        } else if let Ok(group) = object.downcast::<model::MediaGroup>() {
+                            utils::spawn(async move {
+                                if let Err(e) = group.delete(revoke).await {
+                                    log::warn!(
+                                        "Error deleting an album (revoke = {}): {:?}",
+                                        revoke,
+                                        e
+                                    );
+                                }
+                            });
+                        }
                     }
                 }
-            }));
+            ),
+        );
     }
 
     pub(crate) fn message(&self) -> glib::Object {
@@ -583,7 +601,9 @@ impl Row {
         let Some(user) = user_profile_for_message(&message) else {
             return;
         };
-        let parent_window = self.root().and_then(|root| root.downcast::<gtk::Window>().ok());
+        let parent_window = self
+            .root()
+            .and_then(|root| root.downcast::<gtk::Window>().ok());
         ui::ChatInfoWindow::show_user_profile(parent_window, &user);
     }
 
@@ -682,7 +702,12 @@ impl Row {
                     self.update_specific_content::<_, ui::MessagePhoto>(message_);
                 }
                 MessageSticker(data)
-                    if matches!(data.sticker.format, tdlib::enums::StickerFormat::Webp | tdlib::enums::StickerFormat::Tgs | tdlib::enums::StickerFormat::Webm) =>
+                    if matches!(
+                        data.sticker.format,
+                        tdlib::enums::StickerFormat::Webp
+                            | tdlib::enums::StickerFormat::Tgs
+                            | tdlib::enums::StickerFormat::Webm
+                    ) =>
                 {
                     self.update_specific_content::<_, ui::MessageSticker>(message_);
                 }

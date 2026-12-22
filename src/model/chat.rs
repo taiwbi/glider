@@ -259,6 +259,7 @@ impl Chat {
 
     pub(crate) fn handle_update(&self, update: tdlib::enums::Update) {
         use std::option::Option;
+
         use tdlib::enums::Update::*;
 
         let imp = self.imp();

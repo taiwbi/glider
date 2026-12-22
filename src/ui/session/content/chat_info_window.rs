@@ -1,5 +1,5 @@
-use std::cell::OnceCell;
 use std::cell::Cell;
+use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::OnceLock;
@@ -166,10 +166,7 @@ impl ChatInfoWindow {
         obj
     }
 
-    pub(crate) fn show_user_profile(
-        parent_window: Option<gtk::Window>,
-        user: &model::User,
-    ) {
+    pub(crate) fn show_user_profile(parent_window: Option<gtk::Window>, user: &model::User) {
         let user = user.clone();
 
         utils::spawn(async move {
@@ -177,18 +174,15 @@ impl ChatInfoWindow {
             let chat = if let Some(chat) = session.try_chat(user.id()) {
                 Some(chat)
             } else {
-                match tdlib::functions::create_private_chat(
-                    user.id(),
-                    true,
-                    session.client_().id(),
-                )
-                .await
+                match tdlib::functions::create_private_chat(user.id(), true, session.client_().id())
+                    .await
                 {
-                    Ok(tdlib::enums::Chat::Chat(data)) => {
-                        wait_for_chat(&session, data.id).await
-                    }
+                    Ok(tdlib::enums::Chat::Chat(data)) => wait_for_chat(&session, data.id).await,
                     Err(e) => {
-                        log::warn!("Failed to create private chat for user {}: {e:?}", user.id());
+                        log::warn!(
+                            "Failed to create private chat for user {}: {e:?}",
+                            user.id()
+                        );
                         None
                     }
                 }
@@ -234,16 +228,24 @@ impl ChatInfoWindow {
     fn setup_action_buttons(&self) {
         let chat = self.chat().unwrap().clone();
 
-        self.imp().direct_messages_row.connect_activated(clone!(#[weak(rename_to = obj)] self, move |_| {
-            obj.open_direct_messages();
-        }));
+        self.imp().direct_messages_row.connect_activated(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.open_direct_messages();
+            }
+        ));
 
         self.update_mute_button();
         chat.connect_notify_local(
             Some("notification-settings"),
-            clone!(#[weak(rename_to = obj)] self, move |_, _| {
-                obj.update_mute_button();
-            }),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_mute_button();
+                }
+            ),
         );
     }
 
@@ -338,17 +340,21 @@ impl ChatInfoWindow {
         self.update_info_list_visibility();
 
         // Full info
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            let result = tdlib::functions::get_user_full_info(user_id, client_id).await;
-            match result {
-                Ok(tdlib::enums::UserFullInfo::UserFullInfo(full_info)) => {
-                    obj.setup_user_full_info(full_info);
-                }
-                Err(e) => {
-                    log::warn!("Failed to get user full info: {e:?}");
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let result = tdlib::functions::get_user_full_info(user_id, client_id).await;
+                match result {
+                    Ok(tdlib::enums::UserFullInfo::UserFullInfo(full_info)) => {
+                        obj.setup_user_full_info(full_info);
+                    }
+                    Err(e) => {
+                        log::warn!("Failed to get user full info: {e:?}");
+                    }
                 }
             }
-        }));
+        ));
     }
 
     fn setup_user_full_info(&self, user_full_info: tdlib::types::UserFullInfo) {
@@ -395,24 +401,28 @@ impl ChatInfoWindow {
     fn setup_personal_channel(&self, chat_id: ChatId) {
         let client_id = self.chat().unwrap().session_().client_().id();
 
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            let session = obj.chat().unwrap().session_();
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let session = obj.chat().unwrap().session_();
 
-            let chat = match session.try_chat(chat_id) {
-                Some(chat) => Some(chat),
-                None => match tdlib::functions::get_chat(chat_id, client_id).await {
-                    Ok(tdlib::enums::Chat::Chat(_)) => session.try_chat(chat_id),
-                    Err(e) => {
-                        log::warn!("Failed to get personal channel chat {chat_id}: {e:?}");
-                        None
-                    }
-                },
-            };
+                let chat = match session.try_chat(chat_id) {
+                    Some(chat) => Some(chat),
+                    None => match tdlib::functions::get_chat(chat_id, client_id).await {
+                        Ok(tdlib::enums::Chat::Chat(_)) => session.try_chat(chat_id),
+                        Err(e) => {
+                            log::warn!("Failed to get personal channel chat {chat_id}: {e:?}");
+                            None
+                        }
+                    },
+                };
 
-            if let Some(chat) = chat {
-                obj.show_personal_channel(&chat);
+                if let Some(chat) = chat {
+                    obj.show_personal_channel(&chat);
+                }
             }
-        }));
+        ));
     }
 
     fn show_personal_channel(&self, chat: &model::Chat) {
@@ -428,18 +438,26 @@ impl ChatInfoWindow {
             .activatable(true)
             .build();
         row.add_prefix(&avatar);
-        row.add_suffix(&gtk::Image::builder()
-            .icon_name("go-next-symbolic")
-            .css_classes(["dim-label"])
-            .build());
+        row.add_suffix(
+            &gtk::Image::builder()
+                .icon_name("go-next-symbolic")
+                .css_classes(["dim-label"])
+                .build(),
+        );
 
-        row.connect_activated(clone!(#[weak(rename_to = obj)] self, #[weak] chat, move |_| {
-            if let Some(window) = obj.parent_window() {
-                window.push_chat(chat.session_().client_().id(), chat.id());
+        row.connect_activated(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[weak]
+            chat,
+            move |_| {
+                if let Some(window) = obj.parent_window() {
+                    window.push_chat(chat.session_().client_().id(), chat.id());
+                }
+
+                obj.close();
             }
-
-            obj.close();
-        }));
+        ));
 
         imp.personal_channel_list.append(&row);
         imp.personal_channel_list.set_visible(true);
@@ -465,17 +483,22 @@ impl ChatInfoWindow {
         self.update_info_list_visibility();
 
         // Full info
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            let result = tdlib::functions::get_basic_group_full_info(basic_group_id, client_id).await;
-            match result {
-                Ok(tdlib::enums::BasicGroupFullInfo::BasicGroupFullInfo(full_info)) => {
-                    obj.setup_basic_group_full_info(full_info);
-                }
-                Err(e) => {
-                    log::warn!("Failed to get basic group full info: {e:?}");
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let result =
+                    tdlib::functions::get_basic_group_full_info(basic_group_id, client_id).await;
+                match result {
+                    Ok(tdlib::enums::BasicGroupFullInfo::BasicGroupFullInfo(full_info)) => {
+                        obj.setup_basic_group_full_info(full_info);
+                    }
+                    Err(e) => {
+                        log::warn!("Failed to get basic group full info: {e:?}");
+                    }
                 }
             }
-        }));
+        ));
     }
 
     fn setup_basic_group_full_info(&self, basic_group_full_info: tdlib::types::BasicGroupFullInfo) {
@@ -521,17 +544,22 @@ impl ChatInfoWindow {
         self.update_info_list_visibility();
 
         // Full info
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            let result = tdlib::functions::get_supergroup_full_info(supergroup_id, client_id).await;
-            match result {
-                Ok(tdlib::enums::SupergroupFullInfo::SupergroupFullInfo(full_info)) => {
-                    obj.setup_supergroup_full_info(full_info);
-                }
-                Err(e) => {
-                    log::warn!("Failed to get supergroup full info: {e:?}");
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let result =
+                    tdlib::functions::get_supergroup_full_info(supergroup_id, client_id).await;
+                match result {
+                    Ok(tdlib::enums::SupergroupFullInfo::SupergroupFullInfo(full_info)) => {
+                        obj.setup_supergroup_full_info(full_info);
+                    }
+                    Err(e) => {
+                        log::warn!("Failed to get supergroup full info: {e:?}");
+                    }
                 }
             }
-        }));
+        ));
     }
 
     fn setup_supergroup_full_info(&self, supergroup_full_info: tdlib::types::SupergroupFullInfo) {
@@ -565,23 +593,28 @@ impl ChatInfoWindow {
 
             let session = self.chat().unwrap().session_();
             let client_id = session.client_().id();
-            utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-                let direct_chat = if let Some(chat) = session.try_chat(direct_messages_chat_id) {
-                    Some(chat)
-                } else {
-                    match tdlib::functions::get_chat(direct_messages_chat_id, client_id).await {
-                        Ok(tdlib::enums::Chat::Chat(data)) => Some(session.upsert_chat(data)),
-                        Err(e) => {
-                            log::warn!("Failed to open channel direct messages chat: {e:?}");
-                            None
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    let direct_chat = if let Some(chat) = session.try_chat(direct_messages_chat_id)
+                    {
+                        Some(chat)
+                    } else {
+                        match tdlib::functions::get_chat(direct_messages_chat_id, client_id).await {
+                            Ok(tdlib::enums::Chat::Chat(data)) => Some(session.upsert_chat(data)),
+                            Err(e) => {
+                                log::warn!("Failed to open channel direct messages chat: {e:?}");
+                                None
+                            }
                         }
-                    }
-                };
+                    };
 
-                if let Some(chat) = direct_chat {
-                    obj.set_direct_messages_chat(chat, can_manage);
+                    if let Some(chat) = direct_chat {
+                        obj.set_direct_messages_chat(chat, can_manage);
+                    }
                 }
-            }));
+            ));
         }
 
         self.update_info_list_visibility();
@@ -622,16 +655,24 @@ impl ChatInfoWindow {
         let imp = self.imp();
         let chat = self.chat().unwrap().clone();
 
-        imp.music_row.connect_activated(clone!(#[weak(rename_to = obj)] self, move |_| {
-            obj.imp().navigation_view.push_by_tag("music");
-        }));
-
-        utils::spawn(clone!(#[weak(rename_to = obj)] self, async move {
-            match chat.search_audio_messages().await {
-                Ok(messages) => obj.setup_music_messages(messages),
-                Err(e) => log::warn!("Failed to load chat music: {:?}", e),
+        imp.music_row.connect_activated(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.imp().navigation_view.push_by_tag("music");
             }
-        }));
+        ));
+
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                match chat.search_audio_messages().await {
+                    Ok(messages) => obj.setup_music_messages(messages),
+                    Err(e) => log::warn!("Failed to load chat music: {:?}", e),
+                }
+            }
+        ));
     }
 
     fn setup_music_messages(&self, messages: Vec<model::Message>) {
@@ -664,12 +705,18 @@ impl ChatInfoWindow {
 
     fn make_row_copyable(&self, action_row: &adw::ActionRow) {
         action_row.set_activatable(true);
-        action_row.connect_activated(clone!(#[weak(rename_to = obj)] self, move |action_row| {
-            action_row.clipboard().set_text(&action_row.subtitle().unwrap_or_default());
+        action_row.connect_activated(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |action_row| {
+                action_row
+                    .clipboard()
+                    .set_text(&action_row.subtitle().unwrap_or_default());
 
-            let toast = adw::Toast::new(&gettext("Copied to clipboard"));
-            obj.imp().toast_overlay.add_toast(toast);
-        }));
+                let toast = adw::Toast::new(&gettext("Copied to clipboard"));
+                obj.imp().toast_overlay.add_toast(toast);
+            }
+        ));
     }
 
     pub(crate) fn chat(&self) -> Option<&model::Chat> {
@@ -748,7 +795,8 @@ fn new_music_row(tracks: &Rc<Vec<ui::Track>>, index: usize) -> adw::ActionRow {
     let message_id = track.message_id();
 
     play_button.connect_clicked(clone!(
-        #[strong] tracks,
+        #[strong]
+        tracks,
         move |_| {
             let player = ui::MediaPlayer::default();
             if player.is_current(chat_id, message_id) {
@@ -764,7 +812,11 @@ fn new_music_row(tracks: &Rc<Vec<ui::Track>>, index: usize) -> adw::ActionRow {
 
 fn format_birthdate(birthdate: &tdlib::types::Birthdate) -> String {
     // The year is irrelevant if unknown; a leap year is used so Feb 29 doesn't fail to parse.
-    let year = if birthdate.year != 0 { birthdate.year } else { 2000 };
+    let year = if birthdate.year != 0 {
+        birthdate.year
+    } else {
+        2000
+    };
 
     let Ok(date) = glib::DateTime::new(
         &glib::TimeZone::utc(),
