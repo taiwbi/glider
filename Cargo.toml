@@ -1,5 +1,5 @@
 [package]
-name = "paper-plane"
+name = "glider"
 version = "0.3.0"
 authors = ["Marco Melorio <marco.melorio@protonmail.com>", "Marcus Behrendt <marcus.behrendt.86@gmail.com>"]
 edition = "2021"

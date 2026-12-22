@@ -646,6 +646,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "glider"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "ellipse",
+ "emojis",
+ "futures",
+ "gettext-rs",
+ "gstreamer",
+ "gtk-rlottie",
+ "gtk4",
+ "image",
+ "indexmap 2.14.0",
+ "libadwaita",
+ "libshumate",
+ "locale_config",
+ "log",
+ "origami",
+ "pretty_env_logger",
+ "qrcode-generator",
+ "regex",
+ "tdlib-rs",
+ "temp-dir",
+ "thiserror 1.0.61",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1271,34 +1299,6 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
-]
-
-[[package]]
-name = "paper-plane"
-version = "0.3.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "ellipse",
- "emojis",
- "futures",
- "gettext-rs",
- "gstreamer",
- "gtk-rlottie",
- "gtk4",
- "image",
- "indexmap 2.14.0",
- "libadwaita",
- "libshumate",
- "locale_config",
- "log",
- "origami",
- "pretty_env_logger",
- "qrcode-generator",
- "regex",
- "tdlib-rs",
- "temp-dir",
- "thiserror 1.0.61",
 ]
 
 [[package]]

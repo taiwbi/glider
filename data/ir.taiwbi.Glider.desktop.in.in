@@ -3,7 +3,7 @@
 Name=Glider
 Comment=Chat over Telegram on a modern and elegant client
 Type=Application
-Exec=paper-plane
+Exec=glider
 Terminal=false
 Categories=GNOME;GTK;Chat;Network;InstantMessaging;
 Keywords=Gnome;GTK;telegram;tg;chat;im;messaging;messenger;

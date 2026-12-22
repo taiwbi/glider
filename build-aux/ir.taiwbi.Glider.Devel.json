@@ -7,7 +7,7 @@
         "org.freedesktop.Sdk.Extension.rust-stable",
         "org.freedesktop.Sdk.Extension.llvm20"
     ],
-    "command": "paper-plane",
+    "command": "glider",
     "finish-args": [
         "--socket=fallback-x11",
         "--socket=wayland",
@@ -156,7 +156,7 @@
             ]
         },
         {
-            "name": "paper-plane",
+            "name": "glider",
             "buildsystem": "meson",
             "run-tests": true,
             "config-opts": [

@@ -98,10 +98,10 @@ meson setup "$WORK_DIR/glider-build" "$SOURCE_DIR" \
 ninja -C "$WORK_DIR/glider-build"
 DESTDIR="$STAGE_DIR" ninja -C "$WORK_DIR/glider-build" install
 
-mv "$STAGE_DIR/usr/bin/paper-plane" "$PRIVATE_LIBDIR/paper-plane"
-cat > "$STAGE_DIR/usr/bin/paper-plane" <<'EOF'
+mv "$STAGE_DIR/usr/bin/glider" "$PRIVATE_LIBDIR/glider"
+cat > "$STAGE_DIR/usr/bin/glider" <<'EOF'
 #!/bin/sh
 export LD_LIBRARY_PATH="/usr/lib/glider${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec /usr/lib/glider/paper-plane "$@"
+exec /usr/lib/glider/glider "$@"
 EOF
-chmod 0755 "$STAGE_DIR/usr/bin/paper-plane"
+chmod 0755 "$STAGE_DIR/usr/bin/glider"

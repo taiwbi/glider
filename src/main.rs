@@ -104,7 +104,7 @@ fn main() -> glib::ExitCode {
 
     // Create temp directory.
     // This value must live during the entire execution of the app.
-    let temp_dir = TempDir::with_prefix("paper-plane");
+    let temp_dir = TempDir::with_prefix("glider");
     match &temp_dir {
         Ok(temp_dir) => {
             TEMP_DIR.set(temp_dir.path().to_path_buf()).unwrap();
@@ -128,7 +128,7 @@ pub(crate) struct ApplicationOptions {
 impl Default for ApplicationOptions {
     fn default() -> Self {
         Self {
-            data_dir: PathBuf::from(glib::user_data_dir().to_str().unwrap()).join("paper-plane"),
+            data_dir: PathBuf::from(glib::user_data_dir().to_str().unwrap()).join("glider"),
             test_dc: Default::default(),
             client_id: config::TG_API_ID,
             client_secret: Cow::Borrowed(config::TG_API_HASH),

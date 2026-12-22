@@ -81,7 +81,7 @@ jobs:
               raise SystemExit('Set the TELEGRAM_API_HASH repository secret to a valid Telegram API hash.')
           path = Path(os.environ['FLATPAK_MANIFEST'])
           manifest = json.loads(path.read_text())
-          app = next(module for module in manifest['modules'] if module['name'] == 'paper-plane')
+          app = next(module for module in manifest['modules'] if module['name'] == 'glider')
           app['config-opts'] = [
               option for option in app['config-opts']
               if not option.startswith(('-Dtg_api_id=', '-Dtg_api_hash='))
@@ -240,14 +240,14 @@ jobs:
           cp -a ${STAGE}/* %{buildroot}/
 
           %files
-          /usr/bin/paper-plane
+          /usr/bin/glider
           /usr/lib/glider
           /usr/share/applications/*
           /usr/share/glib-2.0/schemas/*
           /usr/share/icons/hicolor/*
           /usr/share/locale/*
           /usr/share/metainfo/*
-          /usr/share/paper-plane
+          /usr/share/glider
 
           %post
           glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || :
