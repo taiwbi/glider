@@ -87,6 +87,7 @@ cp -a "$WORK_DIR"/gtk-build/gtk/libgtk-4.so.1* "$PRIVATE_LIBDIR/"
 echo "==> [4/4] Building Glider"
 rm -rf "$WORK_DIR/glider-build"
 export PKG_CONFIG_PATH="$PKGCONFIG_DIR${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+export BINDGEN_EXTRA_CLANG_ARGS="-I$WORK_DIR/rlottie-install/usr/include ${BINDGEN_EXTRA_CLANG_ARGS:-}"
 export RUSTFLAGS="-C link-arg=-Wl,-rpath,/usr/lib/glider"
 meson setup "$WORK_DIR/glider-build" "$SOURCE_DIR" \
   --prefix=/usr \
