@@ -81,7 +81,7 @@ meson setup "$WORK_DIR/gtk-build" "$WORK_DIR/gtk" \
   -Ddocumentation=false \
   -Dman-pages=false \
   -Dprint-cups=disabled
-ninja -C "$WORK_DIR/gtk-build" gtk/libgtk-4.so
+meson compile -C "$WORK_DIR/gtk-build" gtk-4
 cp -a "$WORK_DIR"/gtk-build/gtk/libgtk-4.so.1* "$PRIVATE_LIBDIR/"
 
 echo "==> [4/4] Building Glider"

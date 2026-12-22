@@ -272,7 +272,7 @@ jobs:
           pacman -Syu --noconfirm
           pacman -S --noconfirm --needed \
             base-devel meson ninja cmake git patch unzip curl python \
-            rust clang pkgconf gettext glib2 gtk4 libadwaita libshumate \
+            rust clang pkgconf gettext glib2 glib2-devel gtk4 libadwaita libshumate \
             fontconfig gstreamer gst-plugins-base gst-plugins-good \
             gst-plugins-bad gst-libav blueprint-compiler graphene pango \
             cairo gdk-pixbuf2 libepoxy libxkbcommon wayland wayland-protocols \
