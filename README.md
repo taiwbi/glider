@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="data/icons/app.drey.PaperPlane.svg" alt="Glider" width="192" height="192"/>
+  <img src="data/icons/ir.taiwbi.Glider.svg" alt="Glider" width="192" height="192"/>
   <br>
   Glider
 </h1>
@@ -54,7 +54,7 @@ sha256sum --ignore-missing -c SHA256SUMS
 - **Flatpak (Universal Linux)**:
   ```shell
   flatpak install --user ./glider-0.3.0-x86_64.flatpak
-  flatpak run app.drey.PaperPlane
+  flatpak run ir.taiwbi.Glider
   ```
 - **Ubuntu (`.deb`)**:
   ```shell
@@ -69,14 +69,14 @@ sha256sum --ignore-missing -c SHA256SUMS
   sudo pacman -U ./glider-0.3.0-1-x86_64.pkg.tar.zst
   ```
 
-The application ID remains `app.drey.PaperPlane` to preserve existing installations and account data.
+The application ID is `ir.taiwbi.Glider`.
 See [Telegram API Credentials](#telegram-api-credentials) before signing in.
 
 ### Development builds
 
 Successful runs on [Glider CI](https://github.com/taiwbi/glider/actions/workflows/ci.yml) provide a `glider-x86_64` artifact.
 Unzip it and install `glider-x86_64.flatpak` with `flatpak install --user`.
-Main-branch builds use `app.drey.PaperPlane.Devel` and have separate account data; tagged builds use the release application ID.
+Main-branch builds use `ir.taiwbi.Glider.Devel` and have separate account data; tagged builds use the release application ID (`ir.taiwbi.Glider`).
 
 ## Telegram API Credentials
 

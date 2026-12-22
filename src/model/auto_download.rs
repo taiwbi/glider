@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn scopes_and_media_kinds_have_independent_keys() {
-        let schema = include_str!("../../data/app.drey.PaperPlane.gschema.xml.in");
+        let schema = include_str!("../../data/ir.taiwbi.Glider.gschema.xml.in");
         let keys: std::collections::HashSet<_> = [
             AutoDownloadScope::Private,
             AutoDownloadScope::Group,
