@@ -195,7 +195,7 @@ jobs:
             harfbuzz-devel sassc python3-docutils libpng-devel \
             libjpeg-turbo-devel libtiff-devel libwebp-devel libxml2-devel \
             libxslt-devel iso-codes-devel colord-devel librsvg2-devel \
-            gobject-introspection-devel
+            gobject-introspection-devel 'libssl.so.3()(64bit)' 'libcrypto.so.3()(64bit)'
       - name: Build Glider and package .rpm
         env:
           TELEGRAM_API_ID: ${{ github.event_name == 'push' && secrets.TELEGRAM_API_ID || '' }}
@@ -228,7 +228,8 @@ jobs:
           Requires:       fontconfig
           Requires:       gstreamer1
           Requires:       gstreamer1-plugins-good
-          Requires:       openssl-libs
+          Requires:       libssl.so.3()(64bit)
+          Requires:       libcrypto.so.3()(64bit)
           Requires:       zlib-ng-compat
 
           %description
