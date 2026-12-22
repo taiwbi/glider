@@ -47,6 +47,21 @@
   <url type="translate">https://hosted.weblate.org/engage/paper-plane</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.3.0" date="2026-12-22">
+      <description translatable="no">
+        <p>Glider 0.3.0 is the first full release of Glider, featuring a modern GNOME 50 and LibAdwaita interface, extensive new Telegram capabilities, and native Linux packages for Flatpak, Ubuntu, Fedora, and Arch Linux.</p>
+        <ul>
+          <li>Browse forum topics, channel comments, and channel direct messages with separate histories and drafts.</li>
+          <li>View photos and videos in the built-in media viewer, open media externally via portals, and play voice messages and music with a global media player and playback queue.</li>
+          <li>Send multiple attachments and media albums, reveal photo spoilers, browse emoji, stickers (including animated WebM stickers), and GIFs, inspect sticker packs, and save GIFs.</li>
+          <li>React to messages, quote replies, jump to and highlight replied or pinned messages, browse all pinned messages, and forward messages with optional captions and sender removal.</li>
+          <li>Use inline bot keyboards, render rich text entities, join chats via Telegram invite links, manage chat folders, open sender profiles, and navigate chat history with a back stack.</li>
+          <li>Customize your profile, profile photos, personal channel, and profile music, and configure automatic media downloads in the redesigned preferences window.</li>
+          <li>Improved file transfers with progress, cancellation, and retry, message identity preservation across sends, bundled Vazirmatn Persian font fallback, and updated GNOME 50 / TDLib 1.8.61 stack.</li>
+          <li>Added automated GitHub Releases with Flatpak (.flatpak), Ubuntu (.deb), Fedora (.rpm), and Arch Linux (.pkg.tar.zst) packages.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-10-23" type="development">
       <description translatable="no">
         <p>Glider 0.2.0 is the first beta of the revived Paper Plane project, nearly three years after the last beta. This release brings a refreshed GNOME client and many new Telegram features. It is intended for testing and feedback and is not yet feature-complete.</p>

@@ -19,15 +19,15 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: webiny/action-conventional-commits@v1.1.0
 
   typos:
     name: Typos
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: crate-ci/typos@master
+      - uses: actions/checkout@v7
+      - uses: crate-ci/typos@v1.53.0
         with:
           config: ./.github/workflows/typos.toml
 
@@ -35,7 +35,7 @@ jobs:
     name: Rustfmt
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rustfmt
@@ -55,10 +55,9 @@ jobs:
     strategy:
       matrix:
         arch: [x86_64]
-      # Don't fail the whole workflow if one architecture fails
       fail-fast: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Vendor Cargo dependencies
         run: build-aux/dist-vendor.sh "$PWD" "$PWD"
@@ -89,7 +88,6 @@ jobs:
           ] + [f'-Dtg_api_id={api_id}', f'-Dtg_api_hash={api_hash}']
           path.write_text(json.dumps(manifest, indent=2) + '\n')
           PY
-      # Docker is required by the docker/setup-qemu-action which enables emulation
       - name: Install dependencies
         if: ${{ matrix.arch != 'x86_64' }}
         run: dnf -y install docker
@@ -102,10 +100,10 @@ jobs:
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: glider-${{ matrix.arch }}.flatpak
-          artifact-name: glider-${{ matrix.arch }}
+          artifact-name: glider-flatpak-${{ matrix.arch }}
           manifest-path: ${{ env.FLATPAK_MANIFEST }}
           cache: ${{ github.event_name == 'pull_request' }}
-          branch: beta
+          branch: ${{ startsWith(github.ref, 'refs/tags/') && 'stable' || 'devel' }}
           run-tests: true
           arch: ${{ matrix.arch }}
           cache-key: flatpak-builder-${{ github.sha }}
@@ -113,17 +111,223 @@ jobs:
         if: always() && github.event_name == 'push'
         run: git -c safe.directory="$GITHUB_WORKSPACE" restore -- build-aux/app.drey.PaperPlane.json build-aux/app.drey.PaperPlane.Devel.json
 
+  deb:
+    name: Debian/Ubuntu (.deb)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install build dependencies
+        run: |
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          fi
+          sudo apt-get update
+          sudo apt-get build-dep -y gtk4
+          sudo apt-get install -y --no-install-recommends \
+            meson ninja-build cmake git patch unzip curl pkg-config gettext \
+            libclang-dev libadwaita-1-dev libshumate-dev libfontconfig-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            blueprint-compiler desktop-file-utils
+      - name: Build Glider and package .deb
+        env:
+          TELEGRAM_API_ID: ${{ github.event_name == 'push' && secrets.TELEGRAM_API_ID || '' }}
+          TELEGRAM_API_HASH: ${{ github.event_name == 'push' && secrets.TELEGRAM_API_HASH || '' }}
+        run: |
+          VERSION=$(python3 -c "import re, pathlib; print(re.search(r\"version:\s*'([^']+)'\", pathlib.Path('meson.build').read_text()).group(1))")
+          STAGE="$RUNNER_TEMP/deb-stage"
+          WORK="$RUNNER_TEMP/deb-work"
+          TG_API_ID="$TELEGRAM_API_ID" TG_API_HASH="$TELEGRAM_API_HASH" \
+            bash build-aux/build-native.sh "$PWD" "$WORK" "$STAGE"
+
+          mkdir -p "$STAGE/DEBIAN"
+          cat > "$STAGE/DEBIAN/control" <<EOF
+          Package: glider
+          Version: ${VERSION}
+          Architecture: amd64
+          Section: net
+          Priority: optional
+          Maintainer: Mahdi Tayebi <taiwbii@proton.me>
+          Homepage: https://github.com/taiwbi/glider
+          Depends: libglib2.0-0t64 | libglib2.0-0, libgtk-4-1, libadwaita-1-0, libshumate-1.0-1, libfontconfig1, libgstreamer1.0-0, gstreamer1.0-plugins-good, gstreamer1.0-libav, libssl3t64 | libssl3, zlib1g
+          Description: Modern Telegram client for Linux using GTK4 and LibAdwaita
+           Glider is an alternative Telegram client built with Rust, GTK4, and
+           LibAdwaita, designed to integrate cleanly with the GNOME desktop.
+          EOF
+
+          cat > "$STAGE/DEBIAN/postinst" <<'EOF'
+          #!/bin/sh
+          set -e
+          glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
+          gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor 2>/dev/null || true
+          update-desktop-database -q /usr/share/applications 2>/dev/null || true
+          EOF
+          cp "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/postrm"
+          chmod 0755 "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/postrm"
+
+          mkdir -p dist-deb
+          dpkg-deb --build --root-owner-group "$STAGE" "dist-deb/glider_${VERSION}_amd64.deb"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: glider-deb-amd64
+          path: dist-deb/*.deb
+
+  rpm:
+    name: Fedora (.rpm)
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: |
+          dnf install -y 'dnf5-command(builddep)' || dnf install -y dnf-plugins-core
+          dnf builddep -y gtk4
+          dnf install -y \
+            meson ninja-build gcc gcc-c++ cmake git patch unzip curl \
+            pkgconf-pkg-config gettext clang-devel rust cargo rpm-build \
+            glib2-devel gtk4-devel libadwaita-devel libshumate-devel \
+            fontconfig-devel gstreamer1-devel gstreamer1-plugins-base-devel \
+            blueprint-compiler desktop-file-utils
+      - name: Build Glider and package .rpm
+        env:
+          TELEGRAM_API_ID: ${{ github.event_name == 'push' && secrets.TELEGRAM_API_ID || '' }}
+          TELEGRAM_API_HASH: ${{ github.event_name == 'push' && secrets.TELEGRAM_API_HASH || '' }}
+        run: |
+          VERSION=$(python3 -c "import re, pathlib; print(re.search(r\"version:\s*'([^']+)'\", pathlib.Path('meson.build').read_text()).group(1))")
+          STAGE="/tmp/rpm-stage"
+          WORK="/tmp/rpm-work"
+          TG_API_ID="$TELEGRAM_API_ID" TG_API_HASH="$TELEGRAM_API_HASH" \
+            bash build-aux/build-native.sh "$PWD" "$WORK" "$STAGE"
+
+          RPMTOP="/tmp/rpmbuild"
+          mkdir -p "$RPMTOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cat > "$RPMTOP/SPECS/glider.spec" <<EOF
+          %define _build_id_links none
+          %define debug_package %{nil}
+          %global __provides_exclude_from ^/usr/lib/glider/.*$
+          %global __requires_exclude ^(libtdjson|librlottie|libgtk-4)\\.so.*$
+
+          Name:           glider
+          Version:        ${VERSION}
+          Release:        1%{?dist}
+          Summary:        Modern Telegram client for Linux using GTK4 and LibAdwaita
+          License:        GPL-3.0-or-later
+          URL:            https://github.com/taiwbi/glider
+          Requires:       glib2 >= 2.86
+          Requires:       gtk4 >= 4.20
+          Requires:       libadwaita >= 1.9
+          Requires:       libshumate >= 1.0
+          Requires:       fontconfig
+          Requires:       gstreamer1
+          Requires:       gstreamer1-plugins-good
+          Requires:       openssl-libs
+          Requires:       zlib-ng-compat
+
+          %description
+          Glider is an alternative Telegram client built with Rust, GTK4, and
+          LibAdwaita, designed to integrate cleanly with the GNOME desktop.
+
+          %install
+          cp -a ${STAGE}/* %{buildroot}/
+
+          %files
+          /usr/bin/paper-plane
+          /usr/lib/glider
+          /usr/share/applications/*
+          /usr/share/glib-2.0/schemas/*
+          /usr/share/icons/hicolor/*
+          /usr/share/locale/*
+          /usr/share/metainfo/*
+          /usr/share/paper-plane
+
+          %post
+          glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || :
+          gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || :
+          update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || :
+
+          %postun
+          glib-compile-schemas /usr/share/glib-2.0/schemas >/dev/null 2>&1 || :
+          gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor >/dev/null 2>&1 || :
+          update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || :
+          EOF
+
+          rpmbuild --define "_topdir $RPMTOP" -bb "$RPMTOP/SPECS/glider.spec"
+          mkdir -p dist-rpm
+          cp "$RPMTOP"/RPMS/x86_64/*.rpm dist-rpm/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: glider-rpm-x86_64
+          path: dist-rpm/*.rpm
+
+  arch:
+    name: Arch Linux (.pkg.tar.zst)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm
+          pacman -S --noconfirm --needed \
+            base-devel meson ninja cmake git patch unzip curl python \
+            rust clang pkgconf gettext glib2 gtk4 libadwaita libshumate \
+            fontconfig gstreamer gst-plugins-base gst-plugins-good \
+            gst-plugins-bad gst-libav blueprint-compiler graphene pango \
+            cairo gdk-pixbuf2 libepoxy libxkbcommon wayland wayland-protocols \
+            libx11 libxrandr libxi libxcursor libxdamage libxfixes libxinerama \
+            libglvnd fribidi harfbuzz sassc python-docutils desktop-file-utils \
+            libpng libjpeg-turbo libtiff libwebp libxml2 libxslt \
+            gobject-introspection iso-codes colord librsvg
+      - name: Build Glider and package .pkg.tar.zst
+        env:
+          TELEGRAM_API_ID: ${{ github.event_name == 'push' && secrets.TELEGRAM_API_ID || '' }}
+          TELEGRAM_API_HASH: ${{ github.event_name == 'push' && secrets.TELEGRAM_API_HASH || '' }}
+        run: |
+          VERSION=$(python3 -c "import re, pathlib; print(re.search(r\"version:\s*'([^']+)'\", pathlib.Path('meson.build').read_text()).group(1))")
+          STAGE="/tmp/arch-stage"
+          WORK="/tmp/arch-work"
+          TG_API_ID="$TELEGRAM_API_ID" TG_API_HASH="$TELEGRAM_API_HASH" \
+            bash build-aux/build-native.sh "$PWD" "$WORK" "$STAGE"
+
+          useradd -m builder
+          PKGWORK="/tmp/arch-pkg"
+          mkdir -p "$PKGWORK"
+          cat > "$PKGWORK/PKGBUILD" <<EOF
+          pkgname=glider
+          pkgver=${VERSION}
+          pkgrel=1
+          pkgdesc="Modern Telegram client for Linux using GTK4 and LibAdwaita"
+          arch=('x86_64')
+          url="https://github.com/taiwbi/glider"
+          license=('GPL-3.0-or-later')
+          depends=('glib2' 'gtk4' 'libadwaita' 'libshumate' 'fontconfig' 'gstreamer' 'gst-plugins-good' 'gst-libav' 'openssl' 'zlib')
+          options=('!strip' '!debug')
+
+          package() {
+            cp -a "${STAGE}/." "\$pkgdir/"
+          }
+          EOF
+          chown -R builder:builder "$PKGWORK" "$STAGE"
+          su - builder -c "cd '$PKGWORK' && makepkg -f"
+          mkdir -p dist-arch
+          cp "$PKGWORK"/*.pkg.tar.zst dist-arch/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: glider-arch-x86_64
+          path: dist-arch/*.pkg.tar.zst
+
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/v')
     name: Release
     runs-on: ubuntu-latest
-    needs: [typos, rustfmt, flatpak]
+    needs: [typos, rustfmt, flatpak, deb, rpm, arch]
     permissions:
       contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+        uses: actions/checkout@v7
       - name: Check release metadata
         id: metadata
         run: |
@@ -151,31 +355,37 @@ jobs:
               print(f'prerelease={str(prerelease).lower()}', file=output)
           PY
       - name: Download Flatpak bundle
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
-          name: glider-x86_64
+          name: glider-flatpak-x86_64
           path: release-assets
-      - name: Export release sources
-        env:
-          RELEASE_VERSION: ${{ steps.metadata.outputs.version }}
-        run: |
-          mkdir -p release-dist
-          git archive --format=tar --prefix="glider-$RELEASE_VERSION/" HEAD | tar -xf - -C release-dist
-      - name: Create vendored sources
-        env:
-          RELEASE_VERSION: ${{ steps.metadata.outputs.version }}
-        run: build-aux/dist-vendor.sh "$PWD/release-dist/glider-$RELEASE_VERSION" "$PWD"
-      - name: Archive sources and checksum assets
-        env:
-          RELEASE_VERSION: ${{ steps.metadata.outputs.version }}
-        run: |
-          tar -cJf "release-assets/glider-$RELEASE_VERSION.tar.xz" -C release-dist "glider-$RELEASE_VERSION"
-          cd release-assets
-          sha256sum *.flatpak *.tar.xz > SHA256SUMS
-      - name: Release
-        uses: softprops/action-gh-release@v2
+      - name: Download Debian/Ubuntu package
+        uses: actions/download-artifact@v8
         with:
-          draft: true
+          name: glider-deb-amd64
+          path: release-assets
+      - name: Download Fedora package
+        uses: actions/download-artifact@v8
+        with:
+          name: glider-rpm-x86_64
+          path: release-assets
+      - name: Download Arch Linux package
+        uses: actions/download-artifact@v8
+        with:
+          name: glider-arch-x86_64
+          path: release-assets
+      - name: Rename Flatpak and generate checksums
+        env:
+          RELEASE_VERSION: ${{ steps.metadata.outputs.version }}
+        run: |
+          cd release-assets
+          mv glider-x86_64.flatpak "glider-${RELEASE_VERSION}-x86_64.flatpak"
+          sha256sum *.flatpak *.deb *.rpm *.pkg.tar.zst > SHA256SUMS
+          ls -lh
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: false
           name: Glider ${{ steps.metadata.outputs.version }}
           body_path: docs/releases/${{ steps.metadata.outputs.version }}.md
           prerelease: ${{ steps.metadata.outputs.prerelease == 'true' }}

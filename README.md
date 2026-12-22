@@ -27,8 +27,8 @@
 Glider is a fork of Paper Plane, an alternative Telegram client.
 It uses libadwaita for its user interface and strives to meet the design principles of the GNOME desktop.
 
-**Glider 0.2.0 is the first beta release of this fork**, following Paper Plane's last beta in November 2023.
-It is intended for testing and feedback and is not yet feature-complete.
+**Glider 0.3.0** is the revived fork of Paper Plane, following Paper Plane's last beta in November 2023.
+It is actively developed and continues to add new Telegram features.
 
 Features include:
 
@@ -43,19 +43,33 @@ Features include:
 
 ## Installation Instructions
 
-### Glider 0.2.0 Beta
+### Glider Releases
 
-Use the assets attached to the [Glider releases](https://github.com/taiwbi/glider/releases).
-Once the beta is published, download `glider-x86_64.flatpak` and `SHA256SUMS` into the same directory, then run:
+Download the package for your distribution from the [Glider releases](https://github.com/taiwbi/glider/releases) page (along with `SHA256SUMS` to verify integrity):
 
 ```shell
 sha256sum --ignore-missing -c SHA256SUMS
-flatpak install --user ./glider-x86_64.flatpak
-flatpak run app.drey.PaperPlane
 ```
 
+- **Flatpak (Universal Linux)**:
+  ```shell
+  flatpak install --user ./glider-0.3.0-x86_64.flatpak
+  flatpak run app.drey.PaperPlane
+  ```
+- **Ubuntu (`.deb`)**:
+  ```shell
+  sudo apt install ./glider_0.3.0_amd64.deb
+  ```
+- **Fedora (`.rpm`)**:
+  ```shell
+  sudo dnf install ./glider-0.3.0-1.*.x86_64.rpm
+  ```
+- **Arch Linux (`.pkg.tar.zst`)**:
+  ```shell
+  sudo pacman -U ./glider-0.3.0-1-x86_64.pkg.tar.zst
+  ```
+
 The application ID remains `app.drey.PaperPlane` to preserve existing installations and account data.
-Standalone bundles must be updated manually by installing the newer bundle.
 See [Telegram API Credentials](#telegram-api-credentials) before signing in.
 
 ### Development builds
