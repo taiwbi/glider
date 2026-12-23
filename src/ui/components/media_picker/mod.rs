@@ -278,6 +278,7 @@ impl MediaPicker {
                 message_id,
                 quote: None,
                 checklist_task_id: 0,
+                poll_option_id: String::new(),
             })
         })
     }

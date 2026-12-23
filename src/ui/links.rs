@@ -183,8 +183,17 @@ async fn open_chat_invite(
     }
 
     match tdlib::functions::join_chat_by_invite_link(invite_link, client_id).await {
-        Ok(tdlib::enums::Chat::Chat(chat)) => {
-            show_invited_chat(widget, session, chat.id, client_id).await;
+        Ok(tdlib::enums::ChatJoinResult::Success(result)) => {
+            show_invited_chat(widget, session, result.chat_id, client_id).await;
+        }
+        Ok(tdlib::enums::ChatJoinResult::RequestSent) => {
+            utils::show_toast(widget, gettext("Join request sent."));
+        }
+        Ok(tdlib::enums::ChatJoinResult::GuardBotApprovalRequired(_)) => {
+            utils::show_toast(widget, gettext("Additional approval is required to join this chat."));
+        }
+        Ok(tdlib::enums::ChatJoinResult::Declined) => {
+            utils::show_toast(widget, gettext("Your request to join was declined."));
         }
         Err(error) if error.message == "INVITE_REQUEST_SENT" => {
             utils::show_toast(widget, gettext("Join request sent."));

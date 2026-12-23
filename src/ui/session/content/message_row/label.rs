@@ -131,6 +131,10 @@ impl MessageLabel {
         self.imp().rich_text.plain_text()
     }
 
+    pub(crate) fn has_content(&self) -> bool {
+        self.imp().rich_text.has_content()
+    }
+
     /// Sets unformatted text. Telegram formatted content should use
     /// `set_formatted_text` so entities are never flattened into markup strings.
     pub(crate) fn set_label(&self, label: String) {
@@ -156,6 +160,20 @@ impl MessageLabel {
         session: Option<&crate::model::ClientStateSession>,
     ) {
         self.imp().rich_text.set_telegram_rich_text(text, session);
+        self.notify("label");
+    }
+
+    pub(crate) fn set_rich_message(
+        &self,
+        message: tdlib::types::RichMessage,
+        session: Option<&crate::model::ClientStateSession>,
+        source_message: Option<&crate::model::Message>,
+        chat_id: i64,
+        message_id: i64,
+    ) {
+        self.imp()
+            .rich_text
+            .set_rich_message(message, session, source_message, chat_id, message_id);
         self.notify("label");
     }
 

@@ -362,14 +362,16 @@ impl MediaPickerGifPage {
     ) -> gtk::Button {
         let content = tdlib::enums::InputMessageContent::InputMessageAnimation(
             tdlib::types::InputMessageAnimation {
-                animation: tdlib::enums::InputFile::Id(tdlib::types::InputFileId {
-                    id: animation.animation.id,
-                }),
-                thumbnail: None,
-                added_sticker_file_ids: vec![],
-                duration: animation.duration,
-                width: animation.width,
-                height: animation.height,
+                animation: tdlib::types::InputAnimation {
+                    animation: tdlib::enums::InputFile::Id(tdlib::types::InputFileId {
+                        id: animation.animation.id,
+                    }),
+                    thumbnail: None,
+                    added_sticker_file_ids: vec![],
+                    duration: animation.duration,
+                    width: animation.width,
+                    height: animation.height,
+                },
                 caption: None,
                 show_caption_above_media: false,
                 has_spoiler: false,

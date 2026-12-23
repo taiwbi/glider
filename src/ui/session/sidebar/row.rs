@@ -720,7 +720,8 @@ fn sender_label(message: model::Message) -> Option<String> {
 
     // Just use a sender label for specific messages.
     match message.content().0 {
-        MessageText(_) | MessageLocation(_) | MessageSticker(_) | MessagePhoto(_)
+        MessageText(_) | MessageRichMessage(_) | MessageLocation(_) | MessageLiveLocation(_)
+        | MessageSticker(_) | MessagePhoto(_)
         | MessageAudio(_) | MessageAnimation(_) | MessageVideo(_) | MessageVideoNote(_)
         | MessageDocument(_) | MessageVoiceNote(_) | MessageCall(_) | MessageVenue(_) => {}
         _ => return None,
@@ -785,8 +786,12 @@ fn message_thumbnail_texture(message: model::Message) -> Option<gdk::Texture> {
 }
 
 fn draft_message_text(message: tdlib::types::DraftMessage) -> String {
-    match message.input_message_text {
-        tdlib::enums::InputMessageContent::InputMessageText(data) => data.text.text,
+    match message.content {
+        tdlib::enums::DraftMessageContent::Text(data) => data.text.text,
+        tdlib::enums::DraftMessageContent::RichMessage(data) => {
+            strings::rich_message_preview(&data.message)
+        }
+        tdlib::enums::DraftMessageContent::InputRichMessage(_) => gettext("Rich message"),
         other => {
             log::warn!("Unexpected draft message type: {other:?}");
             String::new()

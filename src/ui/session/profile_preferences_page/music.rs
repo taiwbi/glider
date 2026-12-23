@@ -196,6 +196,13 @@ impl MusicSearch {
                                 continue;
                             }
                             let row = audio_row(&audio);
+                            let input_audio = types::InputAudio {
+                                audio: enums::InputFile::Id(types::InputFileId { id: file_id }),
+                                album_cover_thumbnail: None,
+                                duration: audio.duration,
+                                title: audio.title.clone(),
+                                performer: audio.performer.clone(),
+                            };
                             let add = gtk::Button::builder()
                                 .label(gettext("Add"))
                                 .valign(gtk::Align::Center)
@@ -209,6 +216,7 @@ impl MusicSearch {
                                     if let Some(dialog) = state.dialog.upgrade() {
                                         dialog.close();
                                     }
+                                    let input_audio = input_audio.clone();
                                     utils::spawn(clone!(
                                         #[weak]
                                         page,
@@ -216,7 +224,7 @@ impl MusicSearch {
                                             if page
                                                 .apply(
                                                     functions::add_profile_audio(
-                                                        file_id,
+                                                        input_audio,
                                                         page.client_id(),
                                                     ),
                                                     &gettext("Profile music added"),

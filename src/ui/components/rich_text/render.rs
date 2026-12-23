@@ -172,11 +172,77 @@ pub(super) fn formatted_blocks(
     blocks
 }
 
-/// Converts TDLib's recursive instant-view rich text model. RichTextIcon is kept
-/// as a real image block so callers can download it through the active session.
-pub(super) fn telegram_blocks(text: &tdlib::enums::RichText) -> Vec<Block> {
+pub(super) enum RichSegment {
+    Text {
+        markup: String,
+        plain: String,
+    },
+    Button {
+        label: String,
+        style: tdlib::enums::ButtonStyle,
+        action: tdlib::enums::InlineKeyboardButtonType,
+    },
+    Image {
+        document: tdlib::types::Document,
+        width: i32,
+        height: i32,
+    },
+}
+
+pub(super) fn contains_inline_button(text: &tdlib::enums::RichText) -> bool {
+    use tdlib::enums::RichText::*;
+
+    match text {
+        Button(_) => true,
+        RichTexts(data) => data.texts.iter().any(contains_inline_button),
+        Bold(data) => contains_inline_button(&data.text),
+        Italic(data) => contains_inline_button(&data.text),
+        Underline(data) => contains_inline_button(&data.text),
+        Strikethrough(data) => contains_inline_button(&data.text),
+        Spoiler(data) => contains_inline_button(&data.text),
+        Subscript(data) => contains_inline_button(&data.text),
+        Superscript(data) => contains_inline_button(&data.text),
+        Marked(data) => contains_inline_button(&data.text),
+        DateTime(data) => contains_inline_button(&data.text),
+        Mention(data) => contains_inline_button(&data.text),
+        Hashtag(data) => contains_inline_button(&data.text),
+        Cashtag(data) => contains_inline_button(&data.text),
+        BankCardNumber(data) => contains_inline_button(&data.text),
+        TonAddress(data) => contains_inline_button(&data.text),
+        BotCommand(data) => contains_inline_button(&data.text),
+        Fixed(data) => contains_inline_button(&data.text),
+        MentionName(data) => contains_inline_button(&data.text),
+        Url(data) => contains_inline_button(&data.text),
+        EmailAddress(data) => contains_inline_button(&data.text),
+        PhoneNumber(data) => contains_inline_button(&data.text),
+        Reference(data) => contains_inline_button(&data.text),
+        ReferenceLink(data) => contains_inline_button(&data.text),
+        AnchorLink(data) => contains_inline_button(&data.text),
+        Diff(data) => {
+            contains_inline_button(&data.text) || contains_inline_button(&data.old_text)
+        }
+        Plain(_) | CustomEmoji(_) | MathematicalExpression(_) | Icon(_) | Anchor(_) => false,
+    }
+}
+
+/// Converts TDLib's recursive rich-text model (`RichText`). `RichText::Icon`
+/// is kept as a real image block so callers can download it through the active
+/// session. `next_spoiler_id` lets multiple rich-text runs in the same view
+/// keep independent spoiler reveal states.
+pub(super) fn telegram_blocks(
+    text: &tdlib::enums::RichText,
+    revealed_spoilers: &HashSet<usize>,
+    next_spoiler_id: &mut usize,
+    copy_texts: &mut Vec<String>,
+) -> Vec<Block> {
+    let mut ctx = FlattenCtx {
+        revealed_spoilers,
+        next_spoiler_id,
+        copy_texts,
+        emit_button_segments: false,
+    };
     let mut tokens = Vec::new();
-    flatten_telegram_text(text, &[], &mut tokens);
+    flatten_telegram_text(text, &[], &mut ctx, &mut tokens);
 
     let mut blocks = Vec::new();
     let mut markup = String::new();
@@ -208,6 +274,10 @@ pub(super) fn telegram_blocks(text: &tdlib::enums::RichText) -> Vec<Block> {
                     height,
                 });
             }
+            TelegramToken::Button { label, .. } => {
+                markup.push_str(&escape(&label));
+                plain.push_str(&label);
+            }
         }
     }
     if !markup.is_empty() {
@@ -218,6 +288,122 @@ pub(super) fn telegram_blocks(text: &tdlib::enums::RichText) -> Vec<Block> {
         });
     }
     blocks
+}
+
+pub(super) fn telegram_segments(
+    text: &tdlib::enums::RichText,
+    revealed_spoilers: &HashSet<usize>,
+    next_spoiler_id: &mut usize,
+    copy_texts: &mut Vec<String>,
+) -> Vec<RichSegment> {
+    let mut ctx = FlattenCtx {
+        revealed_spoilers,
+        next_spoiler_id,
+        copy_texts,
+        emit_button_segments: true,
+    };
+    let mut tokens = Vec::new();
+    flatten_telegram_text(text, &[], &mut ctx, &mut tokens);
+
+    let mut segments = Vec::new();
+    let mut markup = String::new();
+    let mut plain = String::new();
+    for token in tokens {
+        match token {
+            TelegramToken::Text {
+                markup: token_markup,
+                plain: token_plain,
+            } => {
+                markup.push_str(&token_markup);
+                plain.push_str(&token_plain);
+            }
+            TelegramToken::Button {
+                label,
+                style,
+                action,
+            } => {
+                if !markup.is_empty() {
+                    segments.push(RichSegment::Text {
+                        markup: std::mem::take(&mut markup),
+                        plain: std::mem::take(&mut plain),
+                    });
+                }
+                segments.push(RichSegment::Button {
+                    label,
+                    style,
+                    action,
+                });
+            }
+            TelegramToken::Image {
+                document,
+                width,
+                height,
+            } => {
+                if !markup.is_empty() {
+                    segments.push(RichSegment::Text {
+                        markup: std::mem::take(&mut markup),
+                        plain: std::mem::take(&mut plain),
+                    });
+                }
+                segments.push(RichSegment::Image {
+                    document,
+                    width,
+                    height,
+                });
+            }
+        }
+    }
+    if !markup.is_empty() {
+        segments.push(RichSegment::Text { markup, plain });
+    }
+    segments
+}
+
+pub(super) fn rich_text_plain(text: &tdlib::enums::RichText) -> String {
+    let mut output = String::new();
+    append_rich_text_plain(text, &mut output);
+    output
+}
+
+fn append_rich_text_plain(text: &tdlib::enums::RichText, output: &mut String) {
+    use tdlib::enums::RichText::*;
+
+    match text {
+        Plain(data) => output.push_str(&data.text),
+        CustomEmoji(data) => output.push_str(&data.alternative_text),
+        MathematicalExpression(data) => output.push_str(&data.expression),
+        Icon(_) | Anchor(_) => {}
+        Button(data) => append_rich_text_plain(&data.button.text, output),
+        Diff(data) => append_rich_text_plain(&data.text, output),
+        RichTexts(data) => {
+            for child in &data.texts {
+                append_rich_text_plain(child, output);
+            }
+        }
+        Bold(data) => append_rich_text_plain(&data.text, output),
+        Italic(data) => append_rich_text_plain(&data.text, output),
+        Underline(data) => append_rich_text_plain(&data.text, output),
+        Strikethrough(data) => append_rich_text_plain(&data.text, output),
+        Spoiler(data) => append_rich_text_plain(&data.text, output),
+        Subscript(data) => append_rich_text_plain(&data.text, output),
+        Superscript(data) => append_rich_text_plain(&data.text, output),
+        Marked(data) => append_rich_text_plain(&data.text, output),
+        DateTime(data) => append_rich_text_plain(&data.text, output),
+        Mention(data) => append_rich_text_plain(&data.text, output),
+        Hashtag(data) => append_rich_text_plain(&data.text, output),
+        Cashtag(data) => append_rich_text_plain(&data.text, output),
+        BankCardNumber(data) => append_rich_text_plain(&data.text, output),
+        TonAddress(data) => append_rich_text_plain(&data.text, output),
+        BotCommand(data) => append_rich_text_plain(&data.text, output),
+        Fixed(data) => append_rich_text_plain(&data.text, output),
+        MentionName(data) => append_rich_text_plain(&data.text, output),
+        Url(data) => append_rich_text_plain(&data.text, output),
+        EmailAddress(data) => append_rich_text_plain(&data.text, output),
+        PhoneNumber(data) => append_rich_text_plain(&data.text, output),
+        Reference(data) => append_rich_text_plain(&data.text, output),
+        ReferenceLink(data) => append_rich_text_plain(&data.text, output),
+        AnchorLink(data) => append_rich_text_plain(&data.text, output),
+    }
 }
 
 fn push_text_block(blocks: &mut Vec<Block>, block: Block) {
@@ -368,7 +554,9 @@ fn inline_markup(
                     markup,
                 ),
                 BlockQuote | ExpandableBlockQuote | Pre | PreCode(_) | Spoiler | CustomEmoji(_)
-                | Hashtag | Cashtag | BotCommand | BankCardNumber => markup,
+                | Hashtag | Cashtag | BotCommand | BankCardNumber | TonAddress | DateTime(_) => {
+                    markup
+                }
             };
         }
         output.push_str(&markup);
@@ -448,11 +636,11 @@ fn mask_spoiler(text: &str) -> String {
         .collect()
 }
 
-fn link(uri: &str, contents: String) -> String {
+pub(super) fn link(uri: &str, contents: String) -> String {
     format!("<a href='{}'>{contents}</a>", escape(uri))
 }
 
-fn escape(text: &str) -> String {
+pub(super) fn escape(text: &str) -> String {
     glib::markup_escape_text(text).into()
 }
 
@@ -462,6 +650,7 @@ enum TelegramStyle {
     Italic,
     Underline,
     Strikethrough,
+    Spoiler(usize),
     Fixed,
     Subscript,
     Superscript,
@@ -475,6 +664,11 @@ enum TelegramToken {
         markup: String,
         plain: String,
     },
+    Button {
+        label: String,
+        style: tdlib::enums::ButtonStyle,
+        action: tdlib::enums::InlineKeyboardButtonType,
+    },
     Image {
         document: tdlib::types::Document,
         width: i32,
@@ -482,40 +676,139 @@ enum TelegramToken {
     },
 }
 
+struct FlattenCtx<'a> {
+    revealed_spoilers: &'a HashSet<usize>,
+    next_spoiler_id: &'a mut usize,
+    copy_texts: &'a mut Vec<String>,
+    emit_button_segments: bool,
+}
+
+fn button_badge_markup(
+    label: &str,
+    style: &tdlib::enums::ButtonStyle,
+    action: &tdlib::enums::InlineKeyboardButtonType,
+    copy_texts: &mut Vec<String>,
+) -> String {
+    let (bg, fg) = match (style, action) {
+        (tdlib::enums::ButtonStyle::Primary, _) => ("#7c5cd6", "#ffffff"),
+        (tdlib::enums::ButtonStyle::Success, _) => ("#26a269", "#ffffff"),
+        (tdlib::enums::ButtonStyle::Danger, _) => ("#c01c28", "#ffffff"),
+        (tdlib::enums::ButtonStyle::Default, tdlib::enums::InlineKeyboardButtonType::Url(_)) => {
+            ("#7c5cd6", "#ffffff")
+        }
+        (
+            tdlib::enums::ButtonStyle::Default,
+            tdlib::enums::InlineKeyboardButtonType::CopyText(_),
+        ) => ("#26a269", "#ffffff"),
+        _ => ("#4a4a52", "#ffffff"),
+    };
+    let escaped = escape(label);
+    let badge = format!(
+        "<span background='{bg}' foreground='{fg}' weight='bold' underline='none'>\u{00A0}{escaped}\u{00A0}</span>"
+    );
+    match action {
+        tdlib::enums::InlineKeyboardButtonType::Url(url) => link(&url.url, badge),
+        tdlib::enums::InlineKeyboardButtonType::User(user) => {
+            link(&format!("tg://user?id={}", user.user_id), badge)
+        }
+        tdlib::enums::InlineKeyboardButtonType::CopyText(copy) => {
+            let id = copy_texts.len();
+            copy_texts.push(copy.text.clone());
+            link(&format!("paper-plane-copy:{id}"), badge)
+        }
+        _ => badge,
+    }
+}
+
+fn apply_telegram_styles(
+    raw: &str,
+    styles: &[TelegramStyle],
+    revealed_spoilers: &HashSet<usize>,
+) -> String {
+    let hidden_spoiler = styles.iter().find_map(|style| match style {
+        TelegramStyle::Spoiler(id) if !revealed_spoilers.contains(id) => Some(*id),
+        _ => None,
+    });
+    let is_code = styles
+        .iter()
+        .any(|style| matches!(style, TelegramStyle::Fixed));
+
+    let mut markup = if hidden_spoiler.is_some() {
+        escape(&mask_spoiler(raw))
+    } else if is_code {
+        escape(raw)
+    } else {
+        math::inline_markup(raw)
+    };
+
+    for style in styles.iter().rev() {
+        markup = match style {
+            TelegramStyle::Bold => format!("<b>{markup}</b>"),
+            TelegramStyle::Italic => format!("<i>{markup}</i>"),
+            TelegramStyle::Underline => format!("<u>{markup}</u>"),
+            TelegramStyle::Strikethrough => format!("<s>{markup}</s>"),
+            TelegramStyle::Spoiler(id) if hidden_spoiler == Some(*id) => link(
+                &format!("paper-plane-spoiler:{id}"),
+                format!("<span underline='none' alpha='65%'>{markup}</span>"),
+            ),
+            TelegramStyle::Spoiler(_) => markup,
+            TelegramStyle::Fixed => format!("<span font_family='monospace'>{markup}</span>"),
+            TelegramStyle::Subscript => {
+                format!("<span rise='-3500' size='smaller'>{markup}</span>")
+            }
+            TelegramStyle::Superscript => {
+                format!("<span rise='6500' size='smaller'>{markup}</span>")
+            }
+            TelegramStyle::Marked => {
+                format!("<span background='#f8e45c' foreground='#241f31'>{markup}</span>")
+            }
+            TelegramStyle::Link(uri) => link(uri, markup),
+        };
+    }
+
+    markup
+}
+
 fn flatten_telegram_text(
     text: &tdlib::enums::RichText,
     styles: &[TelegramStyle],
+    ctx: &mut FlattenCtx<'_>,
     output: &mut Vec<TelegramToken>,
 ) {
     use tdlib::enums::RichText::*;
 
     match text {
         Plain(data) => {
-            let mut markup = math::inline_markup(&data.text);
+            let markup = apply_telegram_styles(&data.text, styles, ctx.revealed_spoilers);
+            output.push(TelegramToken::Text {
+                markup,
+                plain: data.text.clone(),
+            });
+        }
+        CustomEmoji(data) => {
+            let markup =
+                apply_telegram_styles(&data.alternative_text, styles, ctx.revealed_spoilers);
+            output.push(TelegramToken::Text {
+                markup,
+                plain: data.alternative_text.clone(),
+            });
+        }
+        MathematicalExpression(data) => {
+            let mut markup = format!(
+                "<span font_family='STIX Two Math, Cambria Math, serif'>{}</span>",
+                math::equation_markup(&data.expression)
+            );
             for style in styles.iter().rev() {
                 markup = match style {
                     TelegramStyle::Bold => format!("<b>{markup}</b>"),
                     TelegramStyle::Italic => format!("<i>{markup}</i>"),
-                    TelegramStyle::Underline => format!("<u>{markup}</u>"),
-                    TelegramStyle::Strikethrough => format!("<s>{markup}</s>"),
-                    TelegramStyle::Fixed => {
-                        format!("<span font_family='monospace'>{markup}</span>")
-                    }
-                    TelegramStyle::Subscript => {
-                        format!("<span rise='-3500' size='smaller'>{markup}</span>")
-                    }
-                    TelegramStyle::Superscript => {
-                        format!("<span rise='6500' size='smaller'>{markup}</span>")
-                    }
-                    TelegramStyle::Marked => {
-                        format!("<span background='#f8e45c' foreground='#241f31'>{markup}</span>")
-                    }
                     TelegramStyle::Link(uri) => link(uri, markup),
+                    _ => markup,
                 };
             }
             output.push(TelegramToken::Text {
                 markup,
-                plain: data.text.clone(),
+                plain: data.expression.clone(),
             });
         }
         Icon(data) => output.push(TelegramToken::Image {
@@ -526,47 +819,132 @@ fn flatten_telegram_text(
         Anchor(_) => {}
         RichTexts(data) => {
             for child in &data.texts {
-                flatten_telegram_text(child, styles, output);
+                flatten_telegram_text(child, styles, ctx, output);
             }
         }
-        Bold(data) => with_style(&data.text, styles, TelegramStyle::Bold, output),
-        Italic(data) => with_style(&data.text, styles, TelegramStyle::Italic, output),
-        Underline(data) => with_style(&data.text, styles, TelegramStyle::Underline, output),
-        Strikethrough(data) => with_style(&data.text, styles, TelegramStyle::Strikethrough, output),
-        Fixed(data) => with_style(&data.text, styles, TelegramStyle::Fixed, output),
-        Subscript(data) => with_style(&data.text, styles, TelegramStyle::Subscript, output),
-        Superscript(data) => with_style(&data.text, styles, TelegramStyle::Superscript, output),
-        Marked(data) => with_style(&data.text, styles, TelegramStyle::Marked, output),
+        Bold(data) => with_style(&data.text, styles, TelegramStyle::Bold, ctx, output),
+        Italic(data) => with_style(&data.text, styles, TelegramStyle::Italic, ctx, output),
+        Underline(data) => with_style(&data.text, styles, TelegramStyle::Underline, ctx, output),
+        Strikethrough(data) => {
+            with_style(&data.text, styles, TelegramStyle::Strikethrough, ctx, output)
+        }
+        Spoiler(data) => {
+            let id = *ctx.next_spoiler_id;
+            *ctx.next_spoiler_id += 1;
+            with_style(&data.text, styles, TelegramStyle::Spoiler(id), ctx, output);
+        }
+        Fixed(data) => with_style(&data.text, styles, TelegramStyle::Fixed, ctx, output),
+        Subscript(data) => with_style(&data.text, styles, TelegramStyle::Subscript, ctx, output),
+        Superscript(data) => {
+            with_style(&data.text, styles, TelegramStyle::Superscript, ctx, output)
+        }
+        Marked(data) => with_style(&data.text, styles, TelegramStyle::Marked, ctx, output),
+        DateTime(data) => with_style(&data.text, styles, TelegramStyle::Underline, ctx, output),
+        Mention(data) => with_style(
+            &data.text,
+            styles,
+            TelegramStyle::Link(format!(
+                "tg://resolve?domain={}",
+                data.username.trim_start_matches('@')
+            )),
+            ctx,
+            output,
+        ),
+        MentionName(data) => with_style(
+            &data.text,
+            styles,
+            TelegramStyle::Link(format!("tg://user?id={}", data.user_id)),
+            ctx,
+            output,
+        ),
+        Hashtag(data) => flatten_telegram_text(&data.text, styles, ctx, output),
+        Cashtag(data) => flatten_telegram_text(&data.text, styles, ctx, output),
+        BotCommand(data) => flatten_telegram_text(&data.text, styles, ctx, output),
+        BankCardNumber(data) => flatten_telegram_text(&data.text, styles, ctx, output),
+        TonAddress(data) => flatten_telegram_text(&data.text, styles, ctx, output),
         Url(data) => with_style(
             &data.text,
             styles,
             TelegramStyle::Link(data.url.clone()),
+            ctx,
             output,
         ),
         EmailAddress(data) => with_style(
             &data.text,
             styles,
             TelegramStyle::Link(format!("mailto:{}", data.email_address)),
+            ctx,
             output,
         ),
         PhoneNumber(data) => with_style(
             &data.text,
             styles,
             TelegramStyle::Link(format!("tel:{}", data.phone_number)),
+            ctx,
             output,
         ),
-        Reference(data) => with_style(
-            &data.text,
-            styles,
-            TelegramStyle::Link(data.url.clone()),
-            output,
-        ),
-        AnchorLink(data) => with_style(
-            &data.text,
-            styles,
-            TelegramStyle::Link(data.url.clone()),
-            output,
-        ),
+        Reference(data) => with_style(&data.text, styles, TelegramStyle::Underline, ctx, output),
+        ReferenceLink(data) => {
+            if data.url.is_empty() {
+                with_style(&data.text, styles, TelegramStyle::Superscript, ctx, output);
+            } else {
+                with_style(
+                    &data.text,
+                    styles,
+                    TelegramStyle::Link(data.url.clone()),
+                    ctx,
+                    output,
+                );
+            }
+        }
+        AnchorLink(data) => {
+            if data.url.is_empty() {
+                flatten_telegram_text(&data.text, styles, ctx, output);
+            } else {
+                with_style(
+                    &data.text,
+                    styles,
+                    TelegramStyle::Link(data.url.clone()),
+                    ctx,
+                    output,
+                );
+            }
+        }
+        Button(data) => {
+            let label = rich_text_plain(&data.button.text);
+            if ctx.emit_button_segments {
+                output.push(TelegramToken::Button {
+                    label,
+                    style: data.button.style.clone(),
+                    action: data.button.r#type.clone(),
+                });
+            } else {
+                let markup = button_badge_markup(
+                    &label,
+                    &data.button.style,
+                    &data.button.r#type,
+                    ctx.copy_texts,
+                );
+                output.push(TelegramToken::Text {
+                    markup,
+                    plain: label,
+                });
+            }
+        }
+        Diff(data) => {
+            with_style(
+                &data.old_text,
+                styles,
+                TelegramStyle::Strikethrough,
+                ctx,
+                output,
+            );
+            output.push(TelegramToken::Text {
+                markup: " ".into(),
+                plain: " ".into(),
+            });
+            with_style(&data.text, styles, TelegramStyle::Marked, ctx, output);
+        }
     }
 }
 
@@ -574,11 +952,12 @@ fn with_style(
     text: &tdlib::enums::RichText,
     styles: &[TelegramStyle],
     style: TelegramStyle,
+    ctx: &mut FlattenCtx<'_>,
     output: &mut Vec<TelegramToken>,
 ) {
     let mut child_styles = styles.to_vec();
     child_styles.push(style);
-    flatten_telegram_text(text, &child_styles, output);
+    flatten_telegram_text(text, &child_styles, ctx, output);
 }
 
 #[cfg(test)]

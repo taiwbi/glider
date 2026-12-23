@@ -249,9 +249,7 @@ impl ForumTopic {
         reply: &Option<tdlib::enums::InputMessageReplyTo>,
     ) -> Option<u64> {
         let draft = self.draft_message()?;
-        let tdlib::enums::InputMessageContent::InputMessageText(content) =
-            &draft.0.input_message_text
-        else {
+        let tdlib::enums::DraftMessageContent::Text(content) = &draft.0.content else {
             return None;
         };
         (content.text == *text && draft.0.reply_to == *reply).then(|| self.set_draft(None))
@@ -321,14 +319,13 @@ pub(crate) mod tests {
         Some(model::BoxedDraftMessage(tdlib::types::DraftMessage {
             reply_to: None,
             date: 1_700_000_000,
-            input_message_text: tdlib::enums::InputMessageContent::InputMessageText(
-                tdlib::types::InputMessageText {
+            content: tdlib::enums::DraftMessageContent::Text(
+                tdlib::types::DraftMessageContentText {
                     text: tdlib::types::FormattedText {
                         text: text.into(),
                         entities: vec![],
                     },
                     link_preview_options: None,
-                    clear_draft: true,
                 },
             ),
             effect_id: 0,

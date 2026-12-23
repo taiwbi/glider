@@ -161,76 +161,80 @@ impl MessageLocation {
     }
 
     fn update_row(&self, message: &model::Message) {
-        if let tdlib::enums::MessageContent::MessageLocation(message_) = message.content().0 {
-            let imp = self.imp();
-
-            if let Some(source_id) = imp.expire_source_id.take() {
-                source_id.remove();
+        let (location, live_period) = match message.content().0 {
+            tdlib::enums::MessageContent::MessageLocation(data) => (data.location, 0),
+            tdlib::enums::MessageContent::MessageLiveLocation(data) => {
+                (data.location.location, data.location.live_period)
             }
+            _ => return,
+        };
 
-            if message_.live_period > 0 {
-                imp.map.set_custom_marker(Some(
-                    ui::AvatarMapMarker::from(message.sender().as_user().unwrap()).upcast(),
-                ));
+        let imp = self.imp();
 
-                let message_date = message.date();
-                if let Some(last_update_date) = self.update_time(message_date, message_.live_period)
-                {
-                    imp.last_updated_label
-                        .set_label(&gettext("updated just now"));
+        if let Some(source_id) = imp.expire_source_id.take() {
+            source_id.remove();
+        }
 
-                    let source_id = glib::timeout_add_seconds_local(
-                        1,
-                        clone!(
-                            #[weak(rename_to = obj)]
-                            self,
-                            #[upgrade_or]
-                            glib::ControlFlow::Break,
-                            move || {
-                                match obj.update_time(message_date, message_.live_period) {
-                                    Some(now) => {
-                                        let minutes =
-                                            now.difference(&last_update_date).as_minutes();
-                                        obj.imp().last_updated_label.set_label(&if minutes <= 1 {
-                                            gettext("updated just now")
-                                        } else if minutes < 60 {
-                                            gettext!("updated {} minutes ago", minutes)
-                                        } else if minutes == 60 {
-                                            gettext("updated an hour ago")
-                                        } else {
-                                            gettext_f(
-                                                "updated {hours} hours and {minutes} minutes ago",
-                                                &[
-                                                    ("hours", &(minutes / 60).to_string()),
-                                                    ("minutes", &(minutes % 60).to_string()),
-                                                ],
-                                            )
-                                        });
+        if live_period > 0 {
+            imp.map.set_custom_marker(Some(
+                ui::AvatarMapMarker::from(message.sender().as_user().unwrap()).upcast(),
+            ));
 
-                                        glib::ControlFlow::Continue
-                                    }
-                                    None => glib::ControlFlow::Break,
+            let message_date = message.date();
+            if let Some(last_update_date) = self.update_time(message_date, live_period) {
+                imp.last_updated_label
+                    .set_label(&gettext("updated just now"));
+
+                let source_id = glib::timeout_add_seconds_local(
+                    1,
+                    clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        #[upgrade_or]
+                        glib::ControlFlow::Break,
+                        move || {
+                            match obj.update_time(message_date, live_period) {
+                                Some(now) => {
+                                    let minutes = now.difference(&last_update_date).as_minutes();
+                                    obj.imp().last_updated_label.set_label(&if minutes <= 1 {
+                                        gettext("updated just now")
+                                    } else if minutes < 60 {
+                                        gettext!("updated {} minutes ago", minutes)
+                                    } else if minutes == 60 {
+                                        gettext("updated an hour ago")
+                                    } else {
+                                        gettext_f(
+                                            "updated {hours} hours and {minutes} minutes ago",
+                                            &[
+                                                ("hours", &(minutes / 60).to_string()),
+                                                ("minutes", &(minutes % 60).to_string()),
+                                            ],
+                                        )
+                                    });
+
+                                    glib::ControlFlow::Continue
                                 }
+                                None => glib::ControlFlow::Break,
                             }
-                        ),
-                    );
-                    imp.expire_source_id.replace(Some(source_id));
+                        }
+                    ),
+                );
+                imp.expire_source_id.replace(Some(source_id));
 
-                    imp.caption_box.set_visible(true);
-                    imp.message_bubble.add_css_class("live-location");
-                } else {
-                    imp.caption_box.set_visible(false);
-                    imp.message_bubble.remove_css_class("live-location");
-                }
+                imp.caption_box.set_visible(true);
+                imp.message_bubble.add_css_class("live-location");
             } else {
                 imp.caption_box.set_visible(false);
                 imp.message_bubble.remove_css_class("live-location");
             }
-
-            imp.map
-                .set_marker_position(message_.location.latitude, message_.location.longitude);
-            imp.map.center_marker(16.0);
+        } else {
+            imp.caption_box.set_visible(false);
+            imp.message_bubble.remove_css_class("live-location");
         }
+
+        imp.map
+            .set_marker_position(location.latitude, location.longitude);
+        imp.map.center_marker(16.0);
     }
 
     /// Updates the "expires" labels and the progress bar, and returns the current UTC time if the
@@ -254,16 +258,21 @@ impl MessageLocation {
 
     fn update_map_window(&self, message: &model::Message) {
         if let Some(map_window) = self.imp().map_window.upgrade() {
-            if let tdlib::enums::MessageContent::MessageLocation(message_) = message.content().0 {
-                let map = map_window.map();
-
-                if message_.live_period > 0 {
-                    map.set_custom_marker(Some(
-                        ui::AvatarMapMarker::from(message.sender().as_user().unwrap()).upcast(),
-                    ));
+            let (location, live_period) = match message.content().0 {
+                tdlib::enums::MessageContent::MessageLocation(data) => (data.location, 0),
+                tdlib::enums::MessageContent::MessageLiveLocation(data) => {
+                    (data.location.location, data.location.live_period)
                 }
-                map.set_marker_position(message_.location.latitude, message_.location.longitude);
+                _ => return,
+            };
+            let map = map_window.map();
+
+            if live_period > 0 {
+                map.set_custom_marker(Some(
+                    ui::AvatarMapMarker::from(message.sender().as_user().unwrap()).upcast(),
+                ));
             }
+            map.set_marker_position(location.latitude, location.longitude);
         }
     }
 }

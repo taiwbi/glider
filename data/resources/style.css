@@ -268,6 +268,227 @@ label.rich-text-equation {
   overflow: hidden;
 }
 
+.rich-text-title {
+  font-size: 1.35em;
+  font-weight: 800;
+}
+
+.rich-text-subtitle {
+  font-size: 1.05em;
+  font-weight: 500;
+}
+
+.rich-text-h1 {
+  font-size: 1.3em;
+  font-weight: 700;
+}
+
+.rich-text-h2 {
+  font-size: 1.2em;
+  font-weight: 700;
+}
+
+.rich-text-h3 {
+  font-size: 1.12em;
+  font-weight: 700;
+}
+
+.rich-text-h4,
+.rich-text-h5,
+.rich-text-h6 {
+  font-size: 1.04em;
+  font-weight: 700;
+}
+
+.rich-text-kicker {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rich-text-divider {
+  margin: 4px 0;
+  opacity: 0.45;
+}
+
+.rich-text-thinking {
+  font-style: italic;
+}
+
+.rich-text-pull-quote {
+  border-radius: 8px;
+  background-color: alpha(currentColor, 0.05);
+  padding: 8px 12px;
+  font-style: italic;
+}
+
+.rich-text-code-block {
+  background-color: alpha(black, 0.35);
+  border: 1px solid alpha(currentColor, 0.09);
+  border-radius: 9px;
+  overflow: hidden;
+}
+
+.rich-text-code-header {
+  background-color: alpha(currentColor, 0.08);
+  padding: 2px 8px;
+}
+
+.rich-text-code-body {
+  padding: 8px 10px;
+}
+
+.rich-text-code-block label.rich-text-code {
+  background-color: transparent;
+  padding: 0;
+}
+
+.rich-text-code-lang {
+  font-family: monospace;
+  font-weight: 600;
+  opacity: 0.78;
+}
+
+button.rich-text-code-copy {
+  min-height: 20px;
+  padding: 1px 6px;
+  opacity: 0.8;
+}
+
+.rich-text-inline-view {
+  background-color: transparent;
+  color: inherit;
+}
+
+.rich-text-inline-view text {
+  background-color: transparent;
+  color: inherit;
+}
+
+button.rich-btn-badge {
+  min-height: 0;
+  padding: 1px 7px;
+  margin: 0 2px;
+  border-radius: 9999px;
+  font-size: 0.85em;
+  font-weight: 700;
+  border: none;
+  box-shadow: none;
+}
+
+button.rich-btn-primary {
+  background-color: #7c5cd6;
+  color: #ffffff;
+}
+
+button.rich-btn-primary:hover {
+  background-color: #8f72e0;
+}
+
+button.rich-btn-success {
+  background-color: #26a269;
+  color: #ffffff;
+}
+
+button.rich-btn-success:hover {
+  background-color: #2eb878;
+}
+
+button.rich-btn-danger {
+  background-color: #c01c28;
+  color: #ffffff;
+}
+
+button.rich-btn-danger:hover {
+  background-color: #d62834;
+}
+
+button.rich-btn-link {
+  background-color: alpha(@accent_color, 0.16);
+  color: @accent_color;
+}
+
+button.rich-btn-default {
+  background-color: alpha(currentColor, 0.12);
+  color: inherit;
+}
+
+.rich-text-slideshow {
+  background-color: alpha(black, 0.2);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.rich-text-collage {
+  border-radius: 10px;
+}
+
+.rich-text-collage-tile {
+  background-color: alpha(currentColor, 0.06);
+}
+
+.rich-text-slide {
+  background-color: transparent;
+}
+
+button.rich-text-slide-nav {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 4px;
+}
+
+.rich-text-list-marker {
+  min-width: 18px;
+  font-weight: 600;
+}
+
+.rich-text-details {
+  background-color: alpha(currentColor, 0.04);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.rich-text-table {
+  border-radius: 8px;
+  background-color: alpha(currentColor, 0.03);
+}
+
+.rich-text-table-cell {
+  padding: 6px 9px;
+}
+
+.rich-text-table.compact .rich-text-table-cell {
+  padding: 3px 6px;
+}
+
+.rich-text-table-cell.header {
+  background-color: alpha(currentColor, 0.09);
+  font-weight: 700;
+}
+
+.rich-text-table.striped .rich-text-table-cell.striped-row {
+  background-color: alpha(currentColor, 0.045);
+}
+
+.rich-text-table.bordered .rich-text-table-cell {
+  border: 1px solid alpha(currentColor, 0.14);
+}
+
+.rich-text-card {
+  background-color: alpha(currentColor, 0.05);
+  border-radius: 8px;
+  padding: 7px 9px;
+}
+
+.rich-text-thumb {
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+button.rich-text-inline-button {
+  border-radius: 8px;
+  padding: 4px 10px;
+}
+
 messagebubble.outgoing .rich-text-quote {
   background-color: alpha(@accent_bg_color, 0.18);
 }

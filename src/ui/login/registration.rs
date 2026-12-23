@@ -155,12 +155,13 @@ impl Registration {
 
     fn show_tos_dialog(&self, user_needs_to_accept: bool) {
         let model = self.model_();
+        let Some(terms_of_service) = model.data().0.terms_of_service else {
+            return;
+        };
 
         let dialog = adw::MessageDialog::builder()
             .body_use_markup(true)
-            .body(utils::parse_formatted_text(
-                model.data().0.terms_of_service.text,
-            ))
+            .body(utils::parse_formatted_text(terms_of_service.text))
             .transient_for(self.root().unwrap().downcast_ref::<gtk::Window>().unwrap())
             .build();
 

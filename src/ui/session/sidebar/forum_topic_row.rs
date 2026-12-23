@@ -157,10 +157,16 @@ impl ForumTopicRow {
         let last = topic.last_message();
         let draft = topic.draft_message();
         let preview = if let Some(draft) = &draft {
-            match &draft.0.input_message_text {
-                tdlib::enums::InputMessageContent::InputMessageText(text) => {
+            match &draft.0.content {
+                tdlib::enums::DraftMessageContent::Text(text) => {
                     format!("{} {}", gettext("Draft:"), text.text.text)
                 }
+                tdlib::enums::DraftMessageContent::RichMessage(data) => format!(
+                    "{} {}",
+                    gettext("Draft:"),
+                    strings::rich_message_preview(&data.message)
+                ),
+                tdlib::enums::DraftMessageContent::InputRichMessage(_) => gettext("Draft:"),
                 _ => String::new(),
             }
         } else if let Some(message) = &last {

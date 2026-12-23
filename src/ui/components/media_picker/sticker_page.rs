@@ -255,12 +255,14 @@ impl MediaPickerStickerPage {
             move |_| {
                 let content = tdlib::enums::InputMessageContent::InputMessageSticker(
                     tdlib::types::InputMessageSticker {
-                        sticker: tdlib::enums::InputFile::Id(tdlib::types::InputFileId {
-                            id: file_id,
-                        }),
-                        thumbnail: None,
-                        width,
-                        height,
+                        sticker: tdlib::types::InputSticker {
+                            sticker: tdlib::enums::InputFile::Id(tdlib::types::InputFileId {
+                                id: file_id,
+                            }),
+                            thumbnail: None,
+                            width,
+                            height,
+                        },
                         emoji: emoji.clone(),
                     },
                 );

@@ -1,3 +1,6 @@
+use std::cell::Cell;
+use std::cell::RefCell;
+
 use gtk::gdk;
 use gtk::glib;
 use gtk::prelude::*;
@@ -14,8 +17,20 @@ const GAP: i32 = 2;
 mod imp {
     use super::*;
 
-    #[derive(Debug, Default)]
-    pub(crate) struct AlbumMosaic {}
+    #[derive(Debug)]
+    pub(crate) struct AlbumMosaic {
+        pub(super) max_width: Cell<i32>,
+        pub(super) custom_ratios: RefCell<Vec<(glib::WeakRef<gtk::Widget>, f64)>>,
+    }
+
+    impl Default for AlbumMosaic {
+        fn default() -> Self {
+            Self {
+                max_width: Cell::new(MAX_WIDTH),
+                custom_ratios: RefCell::default(),
+            }
+        }
+    }
 
     #[glib::object_subclass]
     impl ObjectSubclass for AlbumMosaic {
@@ -36,17 +51,30 @@ mod imp {
         }
 
         fn dispose(&self) {
+            self.custom_ratios.borrow_mut().clear();
             utils::unparent_children(&*self.obj());
         }
     }
 
     impl WidgetImpl for AlbumMosaic {
         fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let max_width = self.max_width.get();
             if orientation == gtk::Orientation::Horizontal {
-                (MIN_WIDTH, MAX_WIDTH, -1, -1)
+                (MIN_WIDTH.min(max_width), max_width, -1, -1)
+            } else if for_size < 0 {
+                let ratios = self.obj().aspect_ratios();
+                let min_height = layout(&ratios, MIN_WIDTH.min(max_width))
+                    .last()
+                    .map(|(_, y, _, h)| y + h)
+                    .unwrap_or_default();
+                let nat_height = layout(&ratios, max_width)
+                    .last()
+                    .map(|(_, y, _, h)| y + h)
+                    .unwrap_or_default();
+
+                (min_height.min(nat_height), nat_height, -1, -1)
             } else {
-                let width = if for_size < 0 { MAX_WIDTH } else { for_size };
-                let height = layout(&self.obj().aspect_ratios(), width)
+                let height = layout(&self.obj().aspect_ratios(), for_size)
                     .last()
                     .map(|(_, y, _, h)| y + h)
                     .unwrap_or_default();
@@ -93,18 +121,42 @@ impl AlbumMosaic {
         glib::Object::new()
     }
 
+    pub(crate) fn set_max_width(&self, max_width: i32) {
+        self.imp().max_width.set(max_width);
+        self.queue_resize();
+    }
+
     pub(crate) fn add_cell(&self, cell: &AlbumCell) {
         cell.set_parent(self);
         self.queue_resize();
     }
 
+    pub(crate) fn add_widget(&self, widget: &impl IsA<gtk::Widget>, aspect_ratio: f64) {
+        let weak = glib::WeakRef::new();
+        weak.set(Some(widget.upcast_ref()));
+        self.imp()
+            .custom_ratios
+            .borrow_mut()
+            .push((weak, aspect_ratio.clamp(0.4, 2.5)));
+        widget.set_parent(self);
+        self.queue_resize();
+    }
+
     fn aspect_ratios(&self) -> Vec<f64> {
         let mut ratios = vec![];
+        let custom = self.imp().custom_ratios.borrow();
 
         let mut child = self.first_child();
         while let Some(cell) = child {
-            if let Some(cell) = cell.downcast_ref::<AlbumCell>() {
-                ratios.push(cell.aspect_ratio());
+            if let Some(album_cell) = cell.downcast_ref::<AlbumCell>() {
+                ratios.push(album_cell.aspect_ratio());
+            } else if let Some((_, ratio)) = custom
+                .iter()
+                .find(|(weak, _)| weak.upgrade().as_ref() == Some(&cell))
+            {
+                ratios.push(*ratio);
+            } else {
+                ratios.push(1.0);
             }
             child = cell.next_sibling();
         }

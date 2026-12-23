@@ -150,7 +150,7 @@ mod imp {
                     match tdlib::functions::join_chat(chat.id(), chat.session_().client_().id())
                         .await
                     {
-                        Ok(_) => {
+                        Ok(tdlib::enums::ChatJoinResult::Success(_)) => {
                             if matches!(
                                 widget.scope(),
                                 model::ChatHistoryScope::Thread(_)
@@ -161,6 +161,24 @@ mod imp {
                                 let session = utils::ancestor::<_, ui::Session>(&widget);
                                 session.sidebar().set_selected_chat(Some(&chat));
                             }
+                        }
+                        Ok(tdlib::enums::ChatJoinResult::RequestSent) => {
+                            utils::show_toast(
+                                &widget,
+                                gettext("Your request to join has been sent."),
+                            );
+                        }
+                        Ok(tdlib::enums::ChatJoinResult::GuardBotApprovalRequired(_)) => {
+                            utils::show_toast(
+                                &widget,
+                                gettext("Additional approval is required to join this chat."),
+                            );
+                        }
+                        Ok(tdlib::enums::ChatJoinResult::Declined) => {
+                            utils::show_toast(
+                                &widget,
+                                gettext("Your request to join was declined."),
+                            );
                         }
                         Err(e) if e.message == "INVITE_REQUEST_SENT" => {
                             utils::show_toast(
@@ -859,6 +877,7 @@ impl ChatActionBar {
                 message_id,
                 quote: None,
                 checklist_task_id: 0,
+                poll_option_id: String::new(),
             })
         });
         let result = tdlib::functions::send_message(
@@ -982,15 +1001,15 @@ impl ChatActionBar {
                                 message_id: reply_id,
                                 quote: None,
                                 checklist_task_id: 0,
+                                poll_option_id: String::new(),
                             },
                         )
                     }),
                     date: glib::DateTime::now_local().unwrap().to_unix() as i32,
-                    input_message_text: tdlib::enums::InputMessageContent::InputMessageText(
-                        tdlib::types::InputMessageText {
+                    content: tdlib::enums::DraftMessageContent::Text(
+                        tdlib::types::DraftMessageContentText {
                             text: text.0,
                             link_preview_options: None,
-                            clear_draft: true,
                         },
                     ),
                     effect_id: 0,
@@ -1010,9 +1029,7 @@ impl ChatActionBar {
             let Some(chat) = chat else { return };
             let client_id = chat.session_().client_().id();
             if let Some(draft) = &mut draft {
-                if let tdlib::enums::InputMessageContent::InputMessageText(content) =
-                    &mut draft.input_message_text
-                {
+                if let tdlib::enums::DraftMessageContent::Text(content) = &mut draft.content {
                     if let Ok(tdlib::enums::FormattedText::FormattedText(text)) =
                         tdlib::functions::parse_markdown(content.text.clone(), client_id).await
                     {
@@ -1061,16 +1078,11 @@ impl ChatActionBar {
             _ => self.set_state(ChatActionBarState::Composing),
         }
 
-        if let tdlib::enums::InputMessageContent::InputMessageText(content) =
-            message.0.input_message_text
-        {
+        if let tdlib::enums::DraftMessageContent::Text(content) = message.0.content {
             imp.message_entry
                 .set_formatted_text(Some(model::BoxedFormattedText(content.text)));
         } else {
-            log::warn!(
-                "Unexpected draft message type: {:?}",
-                message.0.input_message_text
-            );
+            log::warn!("Unexpected draft message type: {:?}", message.0.content);
             imp.message_entry.set_formatted_text(None);
         }
     }

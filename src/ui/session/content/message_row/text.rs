@@ -19,6 +19,7 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/content/message_row/text.ui")]
     pub(crate) struct MessageText {
         pub(super) bindings: RefCell<Vec<gtk::ExpressionWatch>>,
+        pub(super) content_handler: RefCell<Option<(model::Message, glib::SignalHandlerId)>>,
         pub(super) message: glib::WeakRef<glib::Object>,
         #[template_child]
         pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
@@ -64,6 +65,15 @@ mod imp {
                 _ => unimplemented!(),
             }
         }
+
+        fn dispose(&self) {
+            for binding in self.bindings.borrow_mut().drain(..) {
+                binding.unwatch();
+            }
+            if let Some((message, handler)) = self.content_handler.take() {
+                message.disconnect(handler);
+            }
+        }
     }
 
     impl WidgetImpl for MessageText {}
@@ -91,19 +101,24 @@ impl ui::MessageBaseExt for MessageText {
         while let Some(binding) = bindings.pop() {
             binding.unwatch();
         }
+        drop(bindings);
+        if let Some((old_message, handler)) = imp.content_handler.take() {
+            old_message.disconnect(handler);
+        }
 
         if let Some(message) = message.downcast_ref::<model::Message>() {
             imp.message_bubble.update_from_message(message, false);
+            self.update_bubble_content(message);
 
-            // Set content label expression
-            let text_binding = model::Message::this_expression("content")
-                .chain_closure::<model::BoxedFormattedText>(closure!(
-                    |_: model::Message, content: model::BoxedMessageContent| {
-                        format_message_content_text(content.0)
-                    }
-                ))
-                .bind(&*imp.message_bubble, "formatted-text", Some(message));
-            bindings.push(text_binding);
+            let handler = message.connect_notify_local(
+                Some("content"),
+                glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |message, _| obj.update_bubble_content(message)
+                ),
+            );
+            imp.content_handler.replace(Some((message.clone(), handler)));
         } else if let Some(sponsored_message) = message.downcast_ref::<model::SponsoredMessage>() {
             imp.message_bubble
                 .update_from_sponsored_message(sponsored_message);
@@ -120,13 +135,35 @@ impl ui::MessageBaseExt for MessageText {
                     "formatted-text",
                     Some(sponsored_message),
                 );
-            bindings.push(text_binding);
+            imp.bindings.borrow_mut().push(text_binding);
         } else {
             unreachable!("Unexpected message type: {:?}", message);
         }
 
         imp.message.set(Some(message));
         self.notify("message");
+    }
+}
+
+impl MessageText {
+    fn update_bubble_content(&self, message: &model::Message) {
+        let imp = self.imp();
+        match message.content().0 {
+            tdlib::enums::MessageContent::MessageRichMessage(content) => {
+                let session = message.chat_().session_();
+                imp.message_bubble.set_rich_message(
+                    content.message,
+                    Some(&session),
+                    Some(message),
+                    message.chat_().id(),
+                    message.id(),
+                );
+            }
+            content => {
+                imp.message_bubble
+                    .set_formatted_text(format_message_content_text(content).0);
+            }
+        }
     }
 }
 

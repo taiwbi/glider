@@ -485,6 +485,7 @@ impl SendMediaWindow {
                 message_id,
                 quote: None,
                 checklist_task_id: 0,
+                poll_option_id: String::new(),
             })
         });
 
@@ -742,42 +743,51 @@ fn input_media_content(
     });
     if send_as_file {
         InputMessageContent::InputMessageDocument(InputMessageDocument {
-            document: file,
-            thumbnail: None,
-            disable_content_type_detection: true,
+            document: InputDocument {
+                document: file,
+                thumbnail: None,
+                disable_content_type_detection: true,
+            },
             caption,
         })
     } else if send_as_video_note {
         InputMessageContent::InputMessageVideoNote(InputMessageVideoNote {
-            video_note: file,
-            thumbnail: None,
-            duration: 0,
-            length: width.min(height),
+            video_note: InputVideoNote {
+                video_note: file,
+                thumbnail: None,
+                duration: 0,
+                length: width.min(height),
+            },
             self_destruct_type: None,
         })
     } else if is_video_path(path) {
         InputMessageContent::InputMessageVideo(InputMessageVideo {
-            video: file,
-            thumbnail: None,
-            cover: None,
-            start_timestamp: 0,
-            added_sticker_file_ids: vec![],
-            duration: 0,
-            width,
-            height,
+            video: InputVideo {
+                video: file,
+                thumbnail: None,
+                cover: None,
+                start_timestamp: 0,
+                added_sticker_file_ids: vec![],
+                duration: 0,
+                width,
+                height,
+                supports_streaming: true,
+            },
             caption,
             show_caption_above_media: false,
             self_destruct_type: None,
             has_spoiler: false,
-            supports_streaming: true,
         })
     } else {
         InputMessageContent::InputMessagePhoto(InputMessagePhoto {
-            photo: file,
-            thumbnail: None,
-            added_sticker_file_ids: vec![],
-            width,
-            height,
+            photo: InputPhoto {
+                photo: file,
+                thumbnail: None,
+                video: None,
+                added_sticker_file_ids: vec![],
+                width,
+                height,
+            },
             caption,
             show_caption_above_media: false,
             self_destruct_type: None,

@@ -321,10 +321,14 @@ impl Chat {
             }
             ChatTitle(update) => self.set_title(update.title),
             ChatReplyMarkup(update) => {
+                let reply_markup_message_id = update
+                    .reply_markup_message
+                    .map(|message| message.id)
+                    .unwrap_or(0);
                 if imp
                     .reply_markup_message_id
-                    .replace(update.reply_markup_message_id)
-                    != update.reply_markup_message_id
+                    .replace(reply_markup_message_id)
+                    != reply_markup_message_id
                 {
                     self.notify_reply_markup_message_id();
                 }

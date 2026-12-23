@@ -173,13 +173,33 @@ impl Default for FileTransferButton {
 
 impl FileTransferButton {
     pub(crate) fn set_file(&self, message: &model::Message, file: &tdlib::types::File) {
+        self.set_file_with_policy(
+            message,
+            file,
+            model::AutoDownloadKind::for_content(&message.content().0),
+        );
+    }
+
+    pub(crate) fn set_file_with_kind(
+        &self,
+        message: &model::Message,
+        file: &tdlib::types::File,
+        kind: model::AutoDownloadKind,
+    ) {
+        self.set_file_with_policy(message, file, Some(kind));
+    }
+
+    fn set_file_with_policy(
+        &self,
+        message: &model::Message,
+        file: &tdlib::types::File,
+        kind: Option<model::AutoDownloadKind>,
+    ) {
         let imp = self.imp();
         let chat = message.chat_();
         imp.set_message(Some(message));
-        imp.download_policy.set(
-            model::AutoDownloadKind::for_content(&message.content().0)
-                .map(|kind| (model::AutoDownloadScope::for_chat(&chat), kind)),
-        );
+        imp.download_policy
+            .set(kind.map(|kind| (model::AutoDownloadScope::for_chat(&chat), kind)));
         let settings = imp
             .settings
             .get_or_init(|| gio::Settings::new(config::APP_ID));

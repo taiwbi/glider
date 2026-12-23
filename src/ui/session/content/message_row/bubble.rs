@@ -18,6 +18,7 @@ use crate::ui;
 use crate::utils;
 
 const MAX_WIDTH: i32 = 400;
+const RICH_MAX_WIDTH: i32 = 560;
 const SENDER_COLOR_CLASSES: &[&str] = &[
     "sender-text-red",
     "sender-text-orange",
@@ -183,19 +184,25 @@ mod imp {
 
     impl WidgetImpl for MessageBubble {
         fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let max_width = if self.obj().has_css_class("rich-message") {
+                RICH_MAX_WIDTH
+            } else {
+                MAX_WIDTH
+            };
+
             // Limit the widget width
             if orientation == gtk::Orientation::Horizontal {
                 let (minimum, natural, minimum_baseline, natural_baseline) =
                     self.container.measure(orientation, for_size);
 
                 (
-                    minimum.min(MAX_WIDTH),
-                    natural.min(MAX_WIDTH),
+                    minimum.min(max_width),
+                    natural.min(max_width),
                     minimum_baseline,
                     natural_baseline,
                 )
             } else {
-                let adjusted_for_size = for_size.min(MAX_WIDTH);
+                let adjusted_for_size = for_size.min(max_width);
                 self.container.measure(orientation, adjusted_for_size)
             }
         }
@@ -423,6 +430,7 @@ impl MessageBubble {
 
     pub(crate) fn set_label(&self, label: String) {
         let imp = self.imp();
+        self.remove_css_class("rich-message");
 
         if label.is_empty() {
             imp.message_label.set_label(String::new());
@@ -441,6 +449,7 @@ impl MessageBubble {
 
     pub(crate) fn set_formatted_text(&self, text: tdlib::types::FormattedText) {
         let imp = self.imp();
+        self.remove_css_class("rich-message");
         if text.text.is_empty() {
             imp.message_label.set_formatted_text(text);
             imp.message_label.set_visible(false);
@@ -449,6 +458,32 @@ impl MessageBubble {
             imp.message_label.set_formatted_text(text);
             imp.message_label.set_visible(true);
             self.add_css_class("with-label");
+        }
+
+        self.update_indicators_position();
+    }
+
+    pub(crate) fn set_rich_message(
+        &self,
+        message: tdlib::types::RichMessage,
+        session: Option<&model::ClientStateSession>,
+        source_message: Option<&model::Message>,
+        chat_id: i64,
+        message_id: i64,
+    ) {
+        let imp = self.imp();
+        let has_blocks = !message.blocks.is_empty();
+        imp.message_label
+            .set_rich_message(message, session, source_message, chat_id, message_id);
+
+        if has_blocks {
+            imp.message_label.set_visible(true);
+            self.add_css_class("with-label");
+            self.add_css_class("rich-message");
+        } else {
+            imp.message_label.set_visible(false);
+            self.remove_css_class("with-label");
+            self.remove_css_class("rich-message");
         }
 
         self.update_indicators_position();
@@ -501,7 +536,7 @@ impl MessageBubble {
         if has_reactions {
             imp.indicators_bin.set_child(Some(&*imp.indicators));
             imp.indicators_bin.set_visible(true);
-        } else if imp.message_label.label().is_empty() {
+        } else if !imp.message_label.has_content() {
             imp.overlay.add_overlay(&*imp.indicators);
             imp.indicators_bin.set_visible(false);
         } else {

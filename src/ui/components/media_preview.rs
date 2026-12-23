@@ -159,6 +159,10 @@ impl MediaPreview {
         self.set_downloaded(false);
     }
 
+    pub(crate) fn set_content_fit(&self, fit: gtk::ContentFit) {
+        self.imp().picture.set_content_fit(fit);
+    }
+
     pub(crate) fn set_downloaded(&self, downloaded: bool) {
         self.imp().available.set(downloaded);
         self.update_blur();

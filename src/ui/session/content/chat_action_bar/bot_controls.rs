@@ -210,6 +210,7 @@ impl ChatActionBar {
                 message_id: reply_id,
                 quote: None,
                 checklist_task_id: 0,
+                poll_option_id: String::new(),
             })
         });
         self.update_send_enabled();

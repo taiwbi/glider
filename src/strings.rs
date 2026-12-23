@@ -452,13 +452,9 @@ pub(crate) fn message_content(message: &model::Message) -> String {
 
     match message.content().0 {
         MessageText(data) => data.text.text,
-        MessageLocation(data) => {
-            if data.live_period > 0 {
-                gettext("Live Location")
-            } else {
-                gettext("Location")
-            }
-        }
+        MessageRichMessage(data) => rich_message_preview(&data.message),
+        MessageLiveLocation(_) => gettext("Live Location"),
+        MessageLocation(_) => gettext("Location"),
         MessageAnimation(data) => message_animation(&data.caption.text),
         MessageAudio(data) => {
             message_audio(&data.audio.title, &data.audio.performer, &data.caption.text)
@@ -531,6 +527,10 @@ pub(crate) fn message_content(message: &model::Message) -> String {
         }
         _ => gettext("Unsupported Message"),
     }
+}
+
+pub(crate) fn rich_message_preview(message: &tdlib::types::RichMessage) -> String {
+    crate::ui::RichTextView::rich_message_preview(message)
 }
 
 fn message_animation(caption: &str) -> String {
@@ -860,6 +860,13 @@ fn message_pin_message(id: MessageId, chat: &model::Chat, sender: &model::Messag
                     .text
                     .as_str()
                     .truncate_ellipse_with(TEXT_LENGTH, "…");
+
+                gettext_f("{sender} pinned \"{text}\"", &[("text", &text)])
+            }
+            MessageRichMessage(data) => {
+                const TEXT_LENGTH: usize = 32;
+                let preview = rich_message_preview(&data.message);
+                let text = preview.as_str().truncate_ellipse_with(TEXT_LENGTH, "…");
 
                 gettext_f("{sender} pinned \"{text}\"", &[("text", &text)])
             }
