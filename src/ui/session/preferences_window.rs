@@ -48,6 +48,8 @@ mod imp {
         #[template_child]
         pub(super) dark_theme_switch: TemplateChild<gtk::Switch>,
         #[template_child]
+        pub(super) run_in_background_switch: TemplateChild<gtk::Switch>,
+        #[template_child]
         pub(super) cache_size_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) private_downloads: TemplateChild<adw::PreferencesGroup>,
@@ -303,6 +305,11 @@ impl PreferencesWindow {
                 split_view.set_show_content(true);
             }
         ));
+
+        // 'Run in background' switch
+        gio::Settings::new(config::APP_ID)
+            .bind("run-in-background", &*imp.run_in_background_switch, "active")
+            .build();
 
         // 'Follow system colors' switch state handling
         imp.follow_system_colors_switch

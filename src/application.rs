@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::cell::OnceCell;
+use std::cell::RefCell;
 
 use adw::subclass::prelude::*;
 use gettextrs::gettext;
@@ -6,9 +8,12 @@ use glib::clone;
 use gtk::gio;
 use gtk::glib;
 use gtk::prelude::*;
+use ksni::TrayMethods;
 
 use crate::config;
+use crate::tray;
 use crate::ui;
+use crate::utils;
 
 mod imp {
     use super::*;
@@ -16,6 +21,11 @@ mod imp {
     #[derive(Debug, Default)]
     pub(crate) struct Application {
         pub(super) window: OnceCell<glib::WeakRef<ui::Window>>,
+        pub(super) quitting: Cell<bool>,
+        pub(super) background_hold: RefCell<Option<gio::ApplicationHoldGuard>>,
+        pub(super) tray: RefCell<Option<tray::TrayHandle>>,
+        pub(super) tray_starting: Cell<bool>,
+        pub(super) tray_sender: OnceCell<async_channel::Sender<tray::TrayEvent>>,
     }
 
     #[glib::object_subclass]
@@ -34,6 +44,7 @@ mod imp {
             let obj = self.obj();
 
             if let Some(window) = self.window.get() {
+                obj.release_background_hold();
                 window.upgrade().unwrap().present();
                 return;
             }
@@ -63,6 +74,7 @@ mod imp {
             obj.setup_gactions();
             obj.setup_accels();
             obj.load_color_scheme();
+            obj.setup_background();
         }
     }
 
@@ -101,6 +113,8 @@ impl Application {
             #[weak(rename_to = app)]
             self,
             move |_, _| {
+                // Closing the window must not be turned into "hide to background"
+                app.imp().quitting.set(true);
                 // This is needed to trigger the delete event and saving the window state
                 app.main_window().close();
                 app.quit();
@@ -127,6 +141,8 @@ impl Application {
             self,
             move |_, data| {
                 let (client_id, chat_id) = data.unwrap().get().unwrap();
+                app.release_background_hold();
+                app.main_window().present();
                 app.main_window().select_chat(client_id, chat_id);
             }
         ));
@@ -156,6 +172,140 @@ impl Application {
             }
         ));
         self.add_action(&action_new_login_test_server);
+    }
+
+    /// Whether closing the window should keep the app running in the background.
+    pub(crate) fn should_run_in_background(&self) -> bool {
+        !self.imp().quitting.get()
+            && gio::Settings::new(config::APP_ID).boolean("run-in-background")
+    }
+
+    /// Keeps the application alive while its window is hidden.
+    pub(crate) fn hold_for_background(&self) {
+        let mut hold = self.imp().background_hold.borrow_mut();
+        if hold.is_none() {
+            *hold = Some(self.hold());
+        }
+    }
+
+    fn release_background_hold(&self) {
+        self.imp().background_hold.borrow_mut().take();
+    }
+
+    fn setup_background(&self) {
+        let settings = gio::Settings::new(config::APP_ID);
+
+        // Handle the requests coming from the tray icon
+        let (sender, receiver) = async_channel::unbounded();
+        utils::spawn(clone!(
+            #[weak(rename_to = app)]
+            self,
+            async move {
+                while let Ok(event) = receiver.recv().await {
+                    match event {
+                        tray::TrayEvent::Show => app.activate(),
+                        tray::TrayEvent::Quit => app.activate_action("quit", None),
+                    }
+                }
+            }
+        ));
+        self.imp().tray_sender.set(sender).unwrap();
+
+        if settings.boolean("run-in-background") {
+            self.request_background_portal();
+        }
+        self.sync_tray();
+
+        settings.connect_changed(
+            Some("run-in-background"),
+            clone!(
+                #[weak(rename_to = app)]
+                self,
+                move |settings, _| {
+                    if settings.boolean("run-in-background") {
+                        app.request_background_portal();
+                    }
+                    app.sync_tray();
+                }
+            ),
+        );
+    }
+
+    /// Shows the tray icon while the "run in background" option is enabled, removes it otherwise.
+    fn sync_tray(&self) {
+        let imp = self.imp();
+
+        if !gio::Settings::new(config::APP_ID).boolean("run-in-background") {
+            if let Some(handle) = imp.tray.borrow_mut().take() {
+                let _ = handle.0.shutdown();
+            }
+            return;
+        }
+
+        if imp.tray.borrow().is_some() || imp.tray_starting.replace(true) {
+            return;
+        }
+
+        let sender = imp.tray_sender.get().unwrap().clone();
+        utils::spawn(clone!(
+            #[weak(rename_to = app)]
+            self,
+            async move {
+                // Inside a sandbox the well-known D-Bus name can't be owned
+                let sandboxed = std::path::Path::new("/.flatpak-info").exists();
+                let result = tray::GliderTray::new(sender)
+                    .disable_dbus_name(sandboxed)
+                    .assume_sni_available(true)
+                    .spawn()
+                    .await;
+                app.imp().tray_starting.set(false);
+
+                match result {
+                    Ok(handle) => {
+                        // The option may have been turned off while the tray was starting
+                        if gio::Settings::new(config::APP_ID).boolean("run-in-background") {
+                            *app.imp().tray.borrow_mut() = Some(tray::TrayHandle(handle));
+                        } else {
+                            let _ = handle.shutdown();
+                        }
+                    }
+                    Err(err) => log::warn!("Failed to create the tray icon: {}", err),
+                }
+            }
+        ));
+    }
+
+    /// Tells the desktop (through the Background portal) that the app is allowed to run
+    /// without a window, so that it shows up in the list of background apps.
+    fn request_background_portal(&self) {
+        utils::spawn(async {
+            let result = async {
+                let connection = gio::bus_get_future(gio::BusType::Session).await?;
+                let options = glib::VariantDict::new(None);
+                options.insert("reason", gettext("Receive message notifications"));
+                options.insert("autostart", false);
+                options.insert("dbus-activatable", false);
+                let parameters =
+                    glib::Variant::tuple_from_iter(["".to_variant(), options.end()]);
+                connection
+                    .call_future(
+                        Some("org.freedesktop.portal.Desktop"),
+                        "/org/freedesktop/portal/desktop",
+                        "org.freedesktop.portal.Background",
+                        "RequestBackground",
+                        Some(&parameters),
+                        None,
+                        gio::DBusCallFlags::NONE,
+                        -1,
+                    )
+                    .await
+            }
+            .await;
+
+            if let Err(err) = result {
+                log::warn!("Failed to request background permission: {}", err);
+            }
+        });
     }
 
     // Sets up keyboard shortcuts
