@@ -11,11 +11,11 @@ messagesticker.needs-repainting > overlay > widget > widget {
   filter: invert(1);
 }
 
-messagebubble:not(.outgoing) {
+messagebubble:not(.outgoing):not(.video-note) {
   background: #262626;
 }
 
-messagebubble.outgoing {
+messagebubble.outgoing:not(.video-note) {
   background-color: mix(@view_bg_color, @accent_bg_color, 0.55);
 }
 
@@ -64,7 +64,7 @@ messagebubble.document.outgoing .file > overlay > button.file-transfer {
 }
 
 /* Values for the cairo renderer */
-.fallback messagebubble:not(.outgoing) {
+.fallback messagebubble:not(.outgoing):not(.video-note) {
   background: #303030;
 }
 /* End of values for cairo renderer */

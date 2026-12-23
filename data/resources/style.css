@@ -166,7 +166,7 @@ chathistoryrow.highlight {
   background: @view_bg_color;
 }
 
-.fallback messagebubble:not(.outgoing) {
+.fallback messagebubble:not(.outgoing):not(.video-note) {
   background: #f0f0f0;
 }
 
@@ -188,13 +188,13 @@ button.scroll-to-bottom {
   padding: 4px 8px;
 }
 
-messagebubble {
+messagebubble:not(.video-note) {
   background: white;
   border-radius: 15px;
   box-shadow: 0 1px alpha(black, 0.1);
 }
 
-messagebubble.outgoing {
+messagebubble.outgoing:not(.video-note) {
   background-color: mix(@view_bg_color, @accent_bg_color, 0.16);
 }
 
@@ -712,7 +712,7 @@ messagebubble.video-note,
 messagebubble.outgoing.video-note {
   background: transparent;
   box-shadow: none;
-  border-radius: 9999px;
+  border-radius: 0;
 }
 
 messagebubble.video-note .message-bubble-content {
