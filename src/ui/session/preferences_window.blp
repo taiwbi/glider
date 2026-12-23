@@ -88,6 +88,29 @@ template $PaplPreferencesWindow : Adw.Window {
                   }
 
                   Adw.ViewStackPage {
+                    name: "background";
+                    title: _("Background");
+                    icon-name: "system-run-symbolic";
+
+                    child: Adw.PreferencesPage {
+                      title: _("Background");
+
+                      Adw.PreferencesGroup {
+                        description: _("Keep Glider running after the window is closed, so that notifications keep arriving. Use Quit (Ctrl+Q) to exit completely.");
+
+                        Adw.ActionRow {
+                          title: _("Run in Background");
+                          activatable-widget: run_in_background_switch;
+
+                          Switch run_in_background_switch {
+                            valign: center;
+                          }
+                        }
+                      }
+                    };
+                  }
+
+                  Adw.ViewStackPage {
                     name: "automatic-downloads";
                     title: _("Automatic Downloads");
                     icon-name: "folder-download-symbolic";
