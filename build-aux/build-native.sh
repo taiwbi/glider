@@ -12,9 +12,9 @@ PRIVATE_LIBDIR="$STAGE_DIR/usr/lib/glider"
 PKGCONFIG_DIR="$WORK_DIR/pkgconfig"
 mkdir -p "$PRIVATE_LIBDIR" "$PKGCONFIG_DIR"
 
-echo "==> [1/4] Fetching prebuilt TDLib 1.8.61"
-TDLIB_URL="https://github.com/taiwbi/tdlib-rs/releases/download/v1.4.1/tdlib-1.8.61-linux-x86_64.zip"
-TDLIB_SHA256="7c7bd5f7a553c979c507b6add4ed1ed0629ac34fa035e55570b946f6a8d14f1b"
+echo "==> [1/4] Fetching prebuilt TDLib 1.8.72"
+TDLIB_URL="https://github.com/taiwbi/tdlib-rs/releases/download/v1.5.0/tdlib-1.8.72-linux-x86_64.zip"
+TDLIB_SHA256="a6bdbe7974244389caaba9f9076e9726030ea534c9a445cc941b10630ebf7740"
 curl -fsSL "$TDLIB_URL" -o "$WORK_DIR/tdlib.zip"
 echo "$TDLIB_SHA256  $WORK_DIR/tdlib.zip" | sha256sum -c -
 rm -rf "$WORK_DIR/tdlib-zip"
@@ -30,7 +30,7 @@ includedir=$WORK_DIR/tdlib-zip/tdlib/include
 
 Name: tdjson
 Description: Telegram Database Library (JSON interface)
-Version: 1.8.61
+Version: 1.8.72
 Libs: -L\${libdir} -ltdjson
 Cflags: -I\${includedir}
 EOF

@@ -1687,8 +1687,8 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "tdlib-rs"
-version = "1.4.0"
-source = "git+https://github.com/FedericoBruzzone/tdlib-rs?tag=v1.4.0#73f220ae28dfd612e1e6ca6f9adfb4b69d411477"
+version = "1.5.0"
+source = "git+https://github.com/taiwbi/tdlib-rs?tag=v1.5.0#ca4ae780041199b40691974b2b4631da91a4e6e0"
 dependencies = [
  "dirs",
  "futures-channel",
@@ -1704,16 +1704,16 @@ dependencies = [
 
 [[package]]
 name = "tdlib-rs-gen"
-version = "1.4.0"
-source = "git+https://github.com/FedericoBruzzone/tdlib-rs?tag=v1.4.0#73f220ae28dfd612e1e6ca6f9adfb4b69d411477"
+version = "1.5.0"
+source = "git+https://github.com/taiwbi/tdlib-rs?tag=v1.5.0#ca4ae780041199b40691974b2b4631da91a4e6e0"
 dependencies = [
  "tdlib-rs-parser",
 ]
 
 [[package]]
 name = "tdlib-rs-parser"
-version = "1.4.0"
-source = "git+https://github.com/FedericoBruzzone/tdlib-rs?tag=v1.4.0#73f220ae28dfd612e1e6ca6f9adfb4b69d411477"
+version = "1.5.0"
+source = "git+https://github.com/taiwbi/tdlib-rs?tag=v1.5.0#ca4ae780041199b40691974b2b4631da91a4e6e0"
 
 [[package]]
 name = "temp-dir"

@@ -103,8 +103,8 @@
             "x86_64"
           ],
           "type": "archive",
-          "url": "https://github.com/taiwbi/tdlib-rs/releases/download/v1.4.1/tdlib-1.8.61-linux-x86_64.zip",
-          "sha256": "7c7bd5f7a553c979c507b6add4ed1ed0629ac34fa035e55570b946f6a8d14f1b",
+          "url": "https://github.com/taiwbi/tdlib-rs/releases/download/v1.5.0/tdlib-1.8.72-linux-x86_64.zip",
+          "sha256": "a6bdbe7974244389caaba9f9076e9726030ea534c9a445cc941b10630ebf7740",
           "strip-components": 0
         },
         {
@@ -112,8 +112,8 @@
             "aarch64"
           ],
           "type": "archive",
-          "url": "https://github.com/taiwbi/tdlib-rs/releases/download/v1.4.1/tdlib-1.8.61-linux-aarch64.zip",
-          "sha256": "c88de0ea115645b6ae83b51c642b2a3ff13c6d8c9ede7e5f60183ea418098a76",
+          "url": "https://github.com/taiwbi/tdlib-rs/releases/download/v1.5.0/tdlib-1.8.72-linux-aarch64.zip",
+          "sha256": "38eaf0829d9605c7b0a6da931a3a83bf5741d1fbf7e2b993c53c550882e4008a",
           "strip-components": 0
         }
       ]
@@ -133,7 +133,7 @@
         {
           "type": "git",
           "url": "https://github.com/tdlib/td.git",
-          "commit": "6d509061574d684117f74133056aa43df89022fc"
+          "commit": "efc8bd090f5e26358dab9019714202c79ce5723e"
         }
       ]
     },

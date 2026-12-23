@@ -24,7 +24,7 @@ qrcode-generator = { version = "4", default-features = false }
 regex = "1"
 rlt = { package = "gtk-rlottie", path = "vendor/gtk-rlottie" }
 shumate = { version = "0.7", package = "libshumate" }
-tdlib = { package = "tdlib-rs", git = "https://github.com/FedericoBruzzone/tdlib-rs", tag = "v1.4.0", default-features = false, features = ["pkg-config"] }
+tdlib = { package = "tdlib-rs", git = "https://github.com/taiwbi/tdlib-rs", tag = "v1.5.0", default-features = false, features = ["pkg-config"] }
 temp-dir = "0.1"
 thiserror = "1"
 

@@ -16,7 +16,7 @@ dependency('fontconfig', version: '>= 2.12.5')
 dependency('gtk4', version: '>= 4.20')
 dependency('libadwaita-1', version: '>= 1.9')
 dependency('shumate-1.0', version: '>= 1')
-dependency('tdjson', version: '== 1.8.61')
+dependency('tdjson', version: '== 1.8.72')
 
 glib_compile_resources = find_program('glib-compile-resources', required: true)
 glib_compile_schemas = find_program('glib-compile-schemas', required: true)

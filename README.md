@@ -115,7 +115,7 @@ The following packages are required to build Glider:
 - libshumate >= 1.0.0
 - Fontconfig >= 2.12.5
 - Blueprint compiler (the Flatpak manifests use 0.20.4)
-- [TDLib 1.8.61](https://github.com/tdlib/td/commit/6d509061574d684117f74133056aa43df89022fc)
+- [TDLib 1.8.72](https://github.com/tdlib/td/commit/efc8bd090f5e26358dab9019714202c79ce5723e)
 - [Telegram API Credentials](https://my.telegram.org/) (optional, but recommended)
 
 Additionally, Glider requires the following GStreamer plugins installed in your system to correctly show all media files:
