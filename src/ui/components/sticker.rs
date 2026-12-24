@@ -11,6 +11,7 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use crate::model;
+use crate::ui;
 use crate::utils;
 
 mod imp {
@@ -28,7 +29,7 @@ mod imp {
         pub(super) is_video: Cell<bool>,
         pub(super) video_path: RefCell<Option<String>>,
         pub(super) thumbnail: RefCell<Option<gdk::Texture>>,
-        pub(super) media: RefCell<Option<gtk::MediaFile>>,
+        pub(super) player: RefCell<Option<ui::SoftwareVideoPlayer>>,
 
         #[property(get, set = Self::set_longer_side_size)]
         pub(super) longer_side_size: Cell<i32>,
@@ -55,6 +56,7 @@ mod imp {
         }
 
         fn dispose(&self) {
+            self.obj().clear_player();
             if let Some(child) = self.child.replace(None) {
                 child.unparent()
             }
@@ -138,7 +140,7 @@ impl Sticker {
 
         imp.session.set(Some(&session));
         imp.is_video.set(true);
-        imp.media.take();
+        self.clear_player();
         imp.thumbnail.replace(None);
         imp.video_path.replace(
             (sticker.sticker.local.is_downloading_completed
@@ -192,7 +194,7 @@ impl Sticker {
 
         imp.session.set(Some(&session));
         imp.is_video.set(false);
-        imp.media.take();
+        self.clear_player();
         imp.thumbnail.replace(None);
         imp.video_path.replace(None);
 
@@ -247,13 +249,11 @@ impl Sticker {
                 } else if animation.is_playing() {
                     animation.pause();
                 }
-            } else if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
-                if let Some(media) = picture.paintable().and_downcast::<gtk::MediaFile>() {
-                    if hovered {
-                        media.play();
-                    } else {
-                        media.pause();
-                    }
+            } else if let Some(player) = imp.player.borrow().as_ref() {
+                if hovered {
+                    player.play();
+                } else {
+                    player.pause();
                 }
             }
         }
@@ -262,15 +262,8 @@ impl Sticker {
     fn start_video(&self) {
         let imp = self.imp();
 
-        if let Some(media) = imp.media.borrow().clone() {
-            media.play();
-            if media.is_prepared() {
-                if let Some(child) = &*imp.child.borrow() {
-                    if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
-                        picture.set_paintable(Some(&media));
-                    }
-                }
-            }
+        if let Some(player) = imp.player.borrow().as_ref() {
+            player.play();
             return;
         }
 
@@ -310,43 +303,66 @@ impl Sticker {
         ));
     }
 
+    fn clear_player(&self) -> bool {
+        if let Some(player) = self.imp().player.take() {
+            player.shutdown();
+            true
+        } else {
+            false
+        }
+    }
+
     fn play_video(&self, path: &str) {
+        self.clear_player();
         let imp = self.imp();
 
-        let media = gtk::MediaFile::for_filename(path);
-        media.set_muted(true);
-        media.set_loop(true);
-        media.play();
-
-        // Keep the thumbnail on screen until the first frame is decoded, so
-        // that the sticker doesn't briefly go blank when the hover starts
-        media.connect_prepared_notify(clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |media| {
-                if !media.is_prepared() {
-                    return;
-                }
-
-                let imp = obj.imp();
-                if imp.media.borrow().as_ref() != Some(media) {
-                    return;
-                }
-                if let Some(child) = &*imp.child.borrow() {
-                    if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
-                        picture.set_paintable(Some(media));
+        let player = match ui::SoftwareVideoPlayer::new(
+            path,
+            true,
+            // Keep the thumbnail on screen until the first frame is decoded, so
+            // that the sticker doesn't briefly go blank when the hover starts
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |texture| {
+                    let imp = obj.imp();
+                    if !imp.hovered.get() {
+                        return;
                     }
-                };
+                    if let Some(child) = &*imp.child.borrow() {
+                        if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
+                            picture.set_paintable(Some(texture));
+                        }
+                    };
+                }
+            ),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |error| {
+                    log::warn!("Failed to play a sticker video: {error}");
+                    obj.stop_video();
+                }
+            ),
+        ) {
+            Ok(player) => player,
+            Err(e) => {
+                log::warn!("Failed to create a sticker video player: {e:?}");
+                return;
             }
-        ));
+        };
 
-        imp.media.replace(Some(media));
+        if !player.play() {
+            return;
+        }
+
+        imp.player.replace(Some(player));
     }
 
     fn stop_video(&self) {
         let imp = self.imp();
 
-        if imp.media.take().is_some() {
+        if self.clear_player() {
             let thumbnail = imp.thumbnail.borrow().clone();
             if let Some(child) = &*imp.child.borrow() {
                 if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
@@ -362,12 +378,8 @@ impl Sticker {
                 if !animation.is_playing() {
                     animation.play();
                 }
-            } else if let Some(picture) = child.downcast_ref::<gtk::Picture>() {
-                if let Some(paintable) = picture.paintable() {
-                    if let Ok(media) = paintable.downcast::<gtk::MediaFile>() {
-                        media.play();
-                    }
-                }
+            } else if let Some(player) = self.imp().player.borrow().as_ref() {
+                player.play();
             }
         }
     }
@@ -397,6 +409,11 @@ impl Sticker {
         looped: bool,
         format: tdlib::enums::StickerFormat,
     ) {
+        // Skip before allocating animation or media resources if widget was recycled
+        if self.imp().file_id.get() != file_id {
+            return;
+        }
+
         let widget: gtk::Widget = match format {
             tdlib::enums::StickerFormat::Tgs => {
                 let animation = rlt::Animation::from_filename(&path);
@@ -437,22 +454,46 @@ impl Sticker {
                 }
             }
             tdlib::enums::StickerFormat::Webm => {
-                let media = gtk::MediaFile::for_filename(&path);
-                media.set_muted(true);
-                if self.imp().hover_play.get() {
-                    // GStreamer prerolls the first frame of a never-played
-                    // media file, so it works as a static preview
-                    media.set_loop(true);
+                let picture = gtk::Picture::new();
+                let hover_play = self.imp().hover_play.get();
+                let player = match ui::SoftwareVideoPlayer::new(
+                    &path,
+                    hover_play || looped,
+                    clone!(
+                        #[weak]
+                        picture,
+                        move |texture| {
+                            picture.set_paintable(Some(texture));
+                        }
+                    ),
+                    clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        move |error| {
+                            log::warn!("Failed to play a WebM sticker: {error}");
+                            obj.clear_player();
+                        }
+                    ),
+                ) {
+                    Ok(player) => player,
+                    Err(e) => {
+                        log::warn!("Failed to create a WebM sticker player: {e:?}");
+                        return;
+                    }
+                };
+                if hover_play {
+                    // Preroll the first frame for unhovered static previews
                     if self.imp().hovered.get() {
-                        media.play();
+                        player.play();
+                    } else {
+                        player.preroll();
                     }
                 } else {
-                    media.set_loop(looped);
-                    media.play();
+                    player.play();
                 }
-                let picture = gtk::Picture::new();
-                picture.set_paintable(Some(&media));
-                picture.upcast()
+                self.set_child(Some(picture.upcast()));
+                self.imp().player.replace(Some(player));
+                return;
             }
             _ => unimplemented!(),
         };
@@ -465,6 +506,7 @@ impl Sticker {
 
     fn set_child(&self, child: Option<gtk::Widget>) {
         let imp = self.imp();
+        self.clear_player();
 
         if let Some(ref child) = child {
             child.set_parent(self);

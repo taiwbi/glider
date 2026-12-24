@@ -10,6 +10,7 @@ use gtk::prelude::*;
 use gtk::subclass::prelude::*;
 
 use crate::model;
+use crate::ui;
 use crate::utils;
 
 const ITEM_SIZE: i32 = 104;
@@ -24,7 +25,7 @@ mod imp {
         pub(super) animation_path: RefCell<Option<String>>,
         pub(super) minithumbnail: RefCell<Option<gdk::Texture>>,
         pub(super) thumbnail: RefCell<Option<gdk::Paintable>>,
-        pub(super) media: RefCell<Option<gtk::MediaFile>>,
+        pub(super) player: RefCell<Option<ui::SoftwareVideoPlayer>>,
         pub(super) hovered: Cell<bool>,
         pub(super) picture: RefCell<Option<gtk::Picture>>,
     }
@@ -65,7 +66,9 @@ mod imp {
         }
 
         fn dispose(&self) {
-            self.media.take();
+            if let Some(player) = self.player.take() {
+                player.shutdown();
+            }
             if let Some(picture) = self.picture.take() {
                 picture.unparent();
             }
@@ -105,7 +108,9 @@ impl GifItem {
         }
 
         imp.session.set(Some(&session));
-        imp.media.take();
+        if let Some(player) = imp.player.take() {
+            player.shutdown();
+        }
         imp.thumbnail.take();
         imp.animation_path.replace(
             animation
@@ -183,7 +188,7 @@ impl GifItem {
         }
 
         imp.thumbnail.replace(Some(thumbnail.clone()));
-        if imp.media.borrow().is_none() {
+        if imp.player.borrow().is_none() {
             if let Some(picture) = imp.picture.borrow().clone() {
                 picture.set_paintable(Some(&thumbnail));
             }
@@ -194,8 +199,8 @@ impl GifItem {
         let imp = self.imp();
         imp.hovered.set(true);
 
-        if let Some(media) = &*imp.media.borrow() {
-            media.play();
+        if let Some(player) = imp.player.borrow().as_ref() {
+            player.play();
             return;
         }
 
@@ -243,7 +248,8 @@ impl GifItem {
         let imp = self.imp();
         imp.hovered.set(false);
 
-        if imp.media.take().is_some() {
+        if let Some(player) = imp.player.take() {
+            player.shutdown();
             let thumbnail = imp
                 .thumbnail
                 .borrow()
@@ -257,44 +263,49 @@ impl GifItem {
 
     fn load_media(&self, path: &str) {
         let imp = self.imp();
+        if let Some(player) = imp.player.take() {
+            player.shutdown();
+        }
 
-        let media = gtk::MediaFile::for_filename(path);
-        media.set_muted(true);
-        media.set_loop(true);
-        media.play();
-
-        media.connect_prepared_notify(clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |media| {
-                if !media.is_prepared() {
-                    return;
-                }
-
-                let imp = obj.imp();
-                if imp.media.borrow().as_ref() == Some(media) {
-                    if let Some(picture) = imp.picture.borrow().clone() {
-                        picture.set_paintable(Some(media));
+        let player = match ui::SoftwareVideoPlayer::new(
+            path,
+            true,
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |texture| {
+                    let imp = obj.imp();
+                    if !imp.hovered.get() {
+                        return;
                     }
+                    if let Some(picture) = imp.picture.borrow().clone() {
+                        picture.set_paintable(Some(texture));
+                    };
                 }
-            }
-        ));
-
-        media.connect_error_notify(clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |media| {
-                let imp = obj.imp();
-                if imp.media.borrow().as_ref() != Some(media) {
-                    return;
+            ),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |error| {
+                    log::warn!("Failed to play a GIF: {error}");
+                    obj.imp().animation_path.take();
+                    obj.stop_playback();
                 }
-
-                log::warn!("Failed to play a GIF: {:?}", media.error());
+            ),
+        ) {
+            Ok(player) => player,
+            Err(e) => {
+                log::warn!("Failed to create a GIF player: {e:?}");
                 imp.animation_path.take();
-                obj.stop_playback();
+                return;
             }
-        ));
+        };
 
-        imp.media.replace(Some(media));
+        if !player.play() {
+            imp.animation_path.take();
+            return;
+        }
+
+        imp.player.replace(Some(player));
     }
 }

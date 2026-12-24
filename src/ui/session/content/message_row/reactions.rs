@@ -143,7 +143,7 @@ impl MessageReactionPill {
                             matches!(&r.r#type, tdlib::enums::ReactionType::CustomEmoji(cur) if cur.custom_emoji_id == custom_emoji_id)
                         });
                             if still_same {
-                                imp.sticker.update_sticker(sticker, false, session);
+                                imp.sticker.update_sticker_thumbnail(sticker, session);
                             }
                         }
                     }
@@ -541,19 +541,20 @@ impl MessageReactionsMenu {
         session: &model::ClientStateSession,
     ) {
         let client_id = session.client_().id();
+        let sticker_widget = sticker_widget.downgrade();
         utils::spawn(clone!(
             #[strong]
             session,
-            #[strong]
-            sticker_widget,
             async move {
                 match tdlib::functions::get_custom_emoji_stickers(vec![custom_emoji_id], client_id)
                     .await
                 {
                     Ok(stickers) => {
                         let tdlib::enums::Stickers::Stickers(s) = stickers;
-                        if let Some(sticker) = s.stickers.into_iter().next() {
-                            sticker_widget.update_sticker(sticker, false, session);
+                        if let (Some(sticker_widget), Some(sticker)) =
+                            (sticker_widget.upgrade(), s.stickers.into_iter().next())
+                        {
+                            sticker_widget.update_sticker_thumbnail(sticker, session);
                         }
                     }
                     Err(e) => log::warn!("Failed to load custom emoji sticker: {:?}", e),
@@ -803,19 +804,20 @@ impl MessageAllReactionsMenu {
         session: &model::ClientStateSession,
     ) {
         let client_id = session.client_().id();
+        let sticker_widget = sticker_widget.downgrade();
         utils::spawn(clone!(
             #[strong]
             session,
-            #[strong]
-            sticker_widget,
             async move {
                 match tdlib::functions::get_custom_emoji_stickers(vec![custom_emoji_id], client_id)
                     .await
                 {
                     Ok(stickers) => {
                         let tdlib::enums::Stickers::Stickers(s) = stickers;
-                        if let Some(sticker) = s.stickers.into_iter().next() {
-                            sticker_widget.update_sticker(sticker, false, session);
+                        if let (Some(sticker_widget), Some(sticker)) =
+                            (sticker_widget.upgrade(), s.stickers.into_iter().next())
+                        {
+                            sticker_widget.update_sticker_thumbnail(sticker, session);
                         }
                     }
                     Err(e) => log::warn!("Failed to load custom emoji sticker: {:?}", e),

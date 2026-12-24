@@ -31,6 +31,7 @@ pub(crate) use self::components::MessageEntry;
 pub(crate) use self::components::PhoneNumberInput;
 pub(crate) use self::components::RichTextView;
 pub(crate) use self::components::Snow;
+pub(crate) use self::components::SoftwareVideoPlayer;
 pub(crate) use self::components::SpoilerBin;
 pub(crate) use self::components::Sticker;
 pub(crate) use self::components::StickerPackDialog;
