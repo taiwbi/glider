@@ -114,7 +114,9 @@ fn main() -> glib::ExitCode {
         }
     }
 
-    app.run()
+    let exit_code = app.run();
+    model::ClientManager::shutdown_tdlib_thread();
+    exit_code
 }
 
 /// Global options for the application

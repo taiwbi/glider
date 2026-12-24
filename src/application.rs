@@ -8,6 +8,7 @@ use gtk::glib;
 use gtk::prelude::*;
 
 use crate::config;
+use crate::model;
 use crate::ui;
 
 mod imp {
@@ -63,6 +64,13 @@ mod imp {
             obj.setup_gactions();
             obj.setup_accels();
             obj.load_color_scheme();
+        }
+
+        fn shutdown(&self) {
+            log::debug!("GtkApplication<Application>::shutdown");
+
+            model::ClientManager::request_tdlib_shutdown();
+            self.parent_shutdown();
         }
     }
 

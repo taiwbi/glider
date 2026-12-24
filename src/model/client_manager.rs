@@ -1,5 +1,9 @@
 use std::cell::RefCell;
 use std::fs;
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::thread;
 use std::time::SystemTime;
@@ -18,6 +22,13 @@ use crate::model;
 use crate::types::ClientId;
 use crate::utils;
 use crate::APPLICATION_OPTS;
+
+struct TdlibThread {
+    stop: Arc<AtomicBool>,
+    handle: thread::JoinHandle<()>,
+}
+
+static TDLIB_THREADS: Mutex<Vec<TdlibThread>> = Mutex::new(Vec::new());
 
 mod imp {
     use super::*;
@@ -265,6 +276,29 @@ impl ClientManager {
         }
     }
 
+    pub(crate) fn request_tdlib_shutdown() {
+        let threads = TDLIB_THREADS.lock().unwrap_or_else(|e| e.into_inner());
+        for thread in &*threads {
+            thread.stop.store(true, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn shutdown_tdlib_thread() {
+        let to_join = {
+            let mut threads = TDLIB_THREADS.lock().unwrap_or_else(|e| e.into_inner());
+            for thread in &*threads {
+                thread.stop.store(true, Ordering::Release);
+            }
+            std::mem::take(&mut *threads)
+        };
+
+        for thread in to_join {
+            if let Err(err) = thread.handle.join() {
+                log::warn!("TDLib receive thread panicked during shutdown: {err:?}");
+            }
+        }
+    }
+
     fn start_tdlib_thread(&self) {
         let (sender, receiver) = async_channel::unbounded();
         glib::spawn_future_local(clone!(
@@ -277,17 +311,29 @@ impl ClientManager {
             }
         ));
 
-        thread::spawn(move || loop {
-            if let Some((update, client_id)) = tdlib::receive() {
-                glib::spawn_future(clone!(
-                    #[strong]
-                    sender,
-                    async move {
-                        _ = sender.send((update, client_id)).await;
+        let stop = Arc::new(AtomicBool::new(false));
+        let thread_stop = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            while !thread_stop.load(Ordering::Acquire) {
+                if let Some((update, client_id)) = tdlib::receive() {
+                    if thread_stop.load(Ordering::Acquire) {
+                        break;
                     }
-                ));
+                    glib::spawn_future(clone!(
+                        #[strong]
+                        sender,
+                        async move {
+                            _ = sender.send((update, client_id)).await;
+                        }
+                    ));
+                }
             }
         });
+
+        TDLIB_THREADS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(TdlibThread { stop, handle });
     }
 }
 
