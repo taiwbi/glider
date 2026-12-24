@@ -74,7 +74,7 @@ mod imp {
 
                 (min_height.min(nat_height), nat_height, -1, -1)
             } else {
-                let height = layout(&self.obj().aspect_ratios(), for_size)
+                let height = layout(&self.obj().aspect_ratios(), for_size.min(max_width))
                     .last()
                     .map(|(_, y, _, h)| y + h)
                     .unwrap_or_default();
@@ -175,7 +175,8 @@ fn layout(ratios: &[f64], width: i32) -> Vec<(i32, i32, i32, i32)> {
         let row = &ratios[index..index + count];
         let available = width - GAP * (count as i32 - 1);
         let sum: f64 = row.iter().sum();
-        let height = ((available as f64 / sum) as i32).clamp(width / 4, MAX_ROW_HEIGHT);
+        let min_height = (width / 4).min(MAX_ROW_HEIGHT);
+        let height = ((available as f64 / sum) as i32).clamp(min_height, MAX_ROW_HEIGHT);
 
         let mut x = 0;
         for (i, ratio) in row.iter().enumerate() {
