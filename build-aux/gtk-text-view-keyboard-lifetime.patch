@@ -1,0 +1,32 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Glider <glider@local>
+Date: Thu, 24 Dec 2026 16:20:00 +0330
+Subject: [PATCH] textview: Bind keyboard notify::direction handler to widget lifetime
+
+If a GtkTextView is destroyed before GtkEventControllerFocus::leave runs,
+the keyboard device retains a dangling pointer to the text view and
+subsequent keymap modifier or layout changes crash inside
+gtk_text_view_check_keymap_direction().
+
+Disconnect any existing handler before connecting and use
+g_signal_connect_object() so the handler is automatically disconnected
+when the text view is disposed.
+
+diff --git a/gtk/gtktextview.c b/gtk/gtktextview.c
+--- a/gtk/gtktextview.c
++++ b/gtk/gtktextview.c
+@@ -5929,8 +5929,12 @@ gtk_text_view_focus_in (GtkWidget *widget)
+     keyboard = NULL;
+ 
+   if (keyboard)
+-    g_signal_connect (keyboard, "notify::direction",
+-                      G_CALLBACK (direction_changed), text_view);
++    {
++      g_signal_handlers_disconnect_by_func (keyboard, direction_changed, text_view);
++      g_signal_connect_object (keyboard, "notify::direction",
++                               G_CALLBACK (direction_changed), text_view,
++                               0);
++    }
+   gtk_text_view_check_keymap_direction (text_view);
+ 
+   if (priv->editable)

@@ -59,7 +59,7 @@ Libs: -L\${libdir} -lrlottie
 Cflags: -I\${includedir}
 EOF
 
-echo "==> [3/4] Building patched GTK4 (with gtk-reversed-list.patch)"
+echo "==> [3/4] Building patched GTK4 (with gtk-reversed-list.patch and gtk-text-view-keyboard-lifetime.patch)"
 GTK_VER="$(pkg-config --modversion gtk4)"
 echo "System GTK4 version: $GTK_VER"
 rm -rf "$WORK_DIR/gtk" "$WORK_DIR/gtk-build"
@@ -68,6 +68,7 @@ if ! git clone --depth 1 --branch "$GTK_VER" https://gitlab.gnome.org/GNOME/gtk.
   git clone --depth 1 --branch 4.22.4 https://gitlab.gnome.org/GNOME/gtk.git "$WORK_DIR/gtk"
 fi
 patch -d "$WORK_DIR/gtk" -p1 < "$SOURCE_DIR/build-aux/gtk-reversed-list.patch"
+patch -d "$WORK_DIR/gtk" -p1 < "$SOURCE_DIR/build-aux/gtk-text-view-keyboard-lifetime.patch"
 meson setup "$WORK_DIR/gtk-build" "$WORK_DIR/gtk" \
   --prefix=/usr \
   --libdir=lib/glider \

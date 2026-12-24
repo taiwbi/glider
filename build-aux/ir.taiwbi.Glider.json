@@ -81,6 +81,10 @@
         {
           "type": "patch",
           "path": "gtk-reversed-list.patch"
+        },
+        {
+          "type": "patch",
+          "path": "gtk-text-view-keyboard-lifetime.patch"
         }
       ]
     },
