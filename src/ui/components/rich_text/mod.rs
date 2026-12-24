@@ -489,6 +489,7 @@ impl RichTextView {
     pub(super) fn build_remote_image(&self, alt: &str, url: &str) -> gtk::Widget {
         let overlay = gtk::Overlay::new();
         overlay.add_css_class("rich-text-image");
+        overlay.set_overflow(gtk::Overflow::Hidden);
         overlay.set_tooltip_text((!alt.is_empty()).then_some(alt));
 
         let picture = gtk::Picture::builder()
@@ -581,6 +582,7 @@ impl RichTextView {
             .height_request(height.clamp(48, 240))
             .build();
         picture.add_css_class("rich-text-image");
+        picture.set_overflow(gtk::Overflow::Hidden);
 
         if let Some(minithumbnail) = &document.minithumbnail {
             if let Ok(texture) = gdk::Texture::from_bytes(&glib::Bytes::from_owned(

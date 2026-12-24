@@ -230,7 +230,6 @@ richtext label {
 richtext link {
   color: @accent_color;
   text-decoration-line: underline;
-  text-decoration-style: dotted;
 }
 
 .rich-text-quote {
@@ -265,7 +264,6 @@ label.rich-text-equation {
   background-color: alpha(currentColor, 0.06);
   border-radius: 9px;
   min-width: 180px;
-  overflow: hidden;
 }
 
 .rich-text-title {
@@ -325,7 +323,6 @@ label.rich-text-equation {
   background-color: alpha(black, 0.35);
   border: 1px solid alpha(currentColor, 0.09);
   border-radius: 9px;
-  overflow: hidden;
 }
 
 .rich-text-code-header {
@@ -415,7 +412,6 @@ button.rich-btn-default {
 .rich-text-slideshow {
   background-color: alpha(black, 0.2);
   border-radius: 10px;
-  overflow: hidden;
 }
 
 .rich-text-collage {
@@ -481,7 +477,6 @@ button.rich-text-slide-nav {
 
 .rich-text-thumb {
   border-radius: 6px;
-  overflow: hidden;
 }
 
 button.rich-text-inline-button {
@@ -1186,4 +1181,107 @@ messagebubble.media.with-comments:not(.video-note) .media-frame,
 messagebubble.media.with-comments albummosaic {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  #new-login-icon {
+    background-color: @dark_2;
+  }
+
+  button.scroll-to-bottom {
+    box-shadow: 0 1px 3px 0 alpha(black, 0.6);
+  }
+
+  /* sticker must be repainted to a text color in messages */
+  messagesticker.needs-repainting > overlay > widget > widget {
+    filter: invert(1);
+  }
+
+  messagebubble:not(.outgoing):not(.video-note) {
+    background: #262626;
+  }
+
+  messagebubble.outgoing:not(.video-note) {
+    background-color: mix(@view_bg_color, @accent_bg_color, 0.55);
+  }
+
+  messagebubble.outgoing.location circularprogressbar {
+    color: @accent_fg_color;
+  }
+
+  messagebubble.document.outgoing .file > overlay > button.file-transfer {
+    color: white;
+  }
+
+  .event-row {
+    background-color: alpha(#404040, 0.8);
+  }
+
+  .chat-list row .unread-count-muted {
+    background-color: @dark_2;
+  }
+
+  .sender-text-red {
+    color: #fb6169;
+  }
+
+  .sender-text-orange {
+    color: #faa357;
+  }
+
+  .sender-text-violet {
+    color: #b48bf2;
+  }
+
+  .sender-text-green {
+    color: #85de85;
+  }
+
+  .sender-text-cyan {
+    color: #62d4e3;
+  }
+
+  .sender-text-blue {
+    color: #65bdf3;
+  }
+
+  .sender-text-pink {
+    color: #ff5694;
+  }
+
+  /* Values for the cairo renderer */
+  .fallback messagebubble:not(.outgoing):not(.video-note) {
+    background: #303030;
+  }
+  /* End of values for cairo renderer */
+}
+
+@media (prefers-contrast: more) {
+  .qr-code:disabled {
+    filter: opacity(0.4);
+  }
+
+  messagebubble:not(.video-note) {
+    box-shadow: inset 0 0 0 1px @borders;
+  }
+
+  .rich-text-quote,
+  label.rich-text-code,
+  label.rich-text-equation,
+  .rich-text-image {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
+  }
+
+  messagesticker > overlay > messageindicators {
+    box-shadow: 0 0 0 1px @borders;
+  }
+
+  .event-row {
+    box-shadow: 0 0 0 1px @borders;
+  }
+
+  .scroll-to-bottom {
+    box-shadow: 0 0 0 1px @borders;
+  }
 }
