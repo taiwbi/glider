@@ -442,6 +442,7 @@ mod imp {
                 }
                 if let Some(handler) = self.chat_pinned_handler.take() {
                     chat.disconnect(handler);
+                    chat.unwatch_pinned_message();
                 }
                 if let Some(handler) = self.chat_send_handler.take() {
                     chat.disconnect(handler);
@@ -1028,6 +1029,7 @@ impl ChatHistory {
             }
             if let Some(handler) = imp.chat_pinned_handler.replace(None) {
                 chat.disconnect(handler);
+                chat.unwatch_pinned_message();
             }
             perform_chat_action(chat.as_ref(), tdlib::functions::close_chat);
         }
@@ -1172,14 +1174,17 @@ impl ChatHistory {
             ));
             imp.chat_send_handler.replace(Some(handler));
 
-            let pinned_handler = chat.connect_pinned_message_id_notify(clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |chat| {
-                    obj.update_pinned_bar(chat);
-                }
-            ));
-            imp.chat_pinned_handler.replace(Some(pinned_handler));
+            if imp.thread_source.borrow().is_none() && self.forum_topic().is_none() {
+                let pinned_handler = chat.connect_pinned_message_id_notify(clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move |chat| {
+                        obj.update_pinned_bar(chat);
+                    }
+                ));
+                imp.chat_pinned_handler.replace(Some(pinned_handler));
+                chat.watch_pinned_message();
+            }
 
             self.update_pinned_bar(chat);
 

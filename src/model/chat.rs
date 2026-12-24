@@ -117,6 +117,10 @@ mod imp {
         pub(super) permissions: RefCell<model::BoxedChatPermissions>,
         #[property(get)]
         pub(super) pinned_message_id: Cell<MessageId>,
+        pub(super) pinned_message_dirty: Cell<bool>,
+        pub(super) pinned_message_watchers: Cell<u32>,
+        pub(super) pinned_message_refresh_in_flight: Cell<bool>,
+        pub(super) pinned_message_refresh_pending: Cell<bool>,
         #[property(get)]
         pub(super) reply_markup_message_id: Cell<MessageId>,
     }
@@ -236,23 +240,9 @@ impl Chat {
         imp.direct_messages_topics
             .set(gio::ListStore::new::<model::DirectMessagesChatTopic>())
             .unwrap();
-
-        let client_id = session.client_().id();
-        glib::spawn_future_local(glib::clone!(
-            #[weak]
-            obj,
-            async move {
-                let chat_id = obj.id();
-                if let Ok(message) =
-                    tdlib::functions::get_chat_pinned_message(chat_id, client_id).await
-                {
-                    let msg_id = match message {
-                        tdlib::enums::Message::Message(m) => m.id,
-                    };
-                    obj.set_pinned_message_id(msg_id);
-                }
-            }
-        ));
+        // Lazily fetched when the chat is opened in ChatHistory to avoid flooding
+        // Telegram with getFullChannel requests during initial chat list load.
+        imp.pinned_message_dirty.set(true);
 
         obj
     }
@@ -294,25 +284,10 @@ impl Chat {
                 self.set_permissions(model::BoxedChatPermissions(update.permissions))
             }
             MessageIsPinned(_) => {
-                self.notify_pinned_message_id();
-                let client_id = self.session_().client_().id();
-                glib::spawn_future_local(glib::clone!(
-                    #[weak(rename_to = obj)]
-                    self,
-                    async move {
-                        let chat_id = obj.id();
-                        let pinned_msg_id =
-                            match tdlib::functions::get_chat_pinned_message(chat_id, client_id)
-                                .await
-                            {
-                                Ok(message) => match message {
-                                    tdlib::enums::Message::Message(m) => m.id,
-                                },
-                                Err(_) => 0,
-                            };
-                        obj.set_pinned_message_id(pinned_msg_id);
-                    }
-                ));
+                imp.pinned_message_dirty.set(true);
+                if imp.pinned_message_watchers.get() > 0 {
+                    self.refresh_pinned_message();
+                }
             }
             ChatPhoto(update) => self.set_avatar(update.photo.map(Into::into)),
             ChatReadInbox(update) => self.set_unread_count(update.unread_count),
@@ -804,6 +779,64 @@ impl Chat {
             self.session_().client_().id(),
         )
         .await
+    }
+
+    pub(crate) fn watch_pinned_message(&self) {
+        let imp = self.imp();
+        imp.pinned_message_watchers
+            .set(imp.pinned_message_watchers.get().saturating_add(1));
+        if imp.pinned_message_dirty.get() {
+            self.refresh_pinned_message();
+        }
+    }
+
+    pub(crate) fn unwatch_pinned_message(&self) {
+        let imp = self.imp();
+        imp.pinned_message_watchers
+            .set(imp.pinned_message_watchers.get().saturating_sub(1));
+    }
+
+    fn refresh_pinned_message(&self) {
+        let imp = self.imp();
+        if imp.pinned_message_refresh_in_flight.get() {
+            imp.pinned_message_refresh_pending.set(true);
+            return;
+        }
+        imp.pinned_message_refresh_in_flight.set(true);
+
+        let client_id = self.session_().client_().id();
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                loop {
+                    obj.imp().pinned_message_refresh_pending.set(false);
+                    let chat_id = obj.id();
+                    match tdlib::functions::get_chat_pinned_message(chat_id, client_id).await {
+                        Ok(tdlib::enums::Message::Message(message)) => {
+                            obj.imp().pinned_message_dirty.set(false);
+                            obj.set_pinned_message_id(message.id);
+                        }
+                        Err(err) if err.code == 404 => {
+                            obj.imp().pinned_message_dirty.set(false);
+                            obj.set_pinned_message_id(0);
+                        }
+                        Err(err) => {
+                            log::warn!("Failed to get pinned message for chat {chat_id}: {err:?}");
+                        }
+                    }
+
+                    if !obj.imp().pinned_message_refresh_pending.get() {
+                        break;
+                    }
+                    if obj.imp().pinned_message_watchers.get() == 0 {
+                        obj.imp().pinned_message_dirty.set(true);
+                        break;
+                    }
+                }
+                obj.imp().pinned_message_refresh_in_flight.set(false);
+            }
+        ));
     }
 
     fn set_pinned_message_id(&self, id: MessageId) {
