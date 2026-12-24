@@ -55,9 +55,14 @@ pub(super) fn append_page_blocks(
             }
         }
 
-        if let Some(widget) =
-            build_page_block(view, &blocks[i], session, source_message, is_rtl, spoiler_id)
-        {
+        if let Some(widget) = build_page_block(
+            view,
+            &blocks[i],
+            session,
+            source_message,
+            is_rtl,
+            spoiler_id,
+        ) {
             container.append(&widget);
         }
         i += 1;
@@ -544,7 +549,10 @@ fn with_rtl_mark(markup: &str, is_rtl: bool, plain: &str) -> String {
     }
 }
 
-fn button_style_class(style: &tdlib::enums::ButtonStyle, action: &tdlib::enums::InlineKeyboardButtonType) -> &'static str {
+fn button_style_class(
+    style: &tdlib::enums::ButtonStyle,
+    action: &tdlib::enums::InlineKeyboardButtonType,
+) -> &'static str {
     match (style, action) {
         (tdlib::enums::ButtonStyle::Primary, _) => "rich-btn-primary",
         (tdlib::enums::ButtonStyle::Success, _) => "rich-btn-success",
@@ -1021,9 +1029,14 @@ fn build_quote_blocks(
         .build();
 
     if expandable && blocks.len() > 1 {
-        if let Some(first) =
-            build_page_block(view, &blocks[0], session, source_message, is_rtl, spoiler_id)
-        {
+        if let Some(first) = build_page_block(
+            view,
+            &blocks[0],
+            session,
+            source_message,
+            is_rtl,
+            spoiler_id,
+        ) {
             content.append(&first);
         }
         let rest_box = gtk::Box::builder()
@@ -1157,7 +1170,11 @@ fn build_table(
     let col_count = data
         .cells
         .iter()
-        .map(|row| row.iter().map(|cell| cell.colspan.max(1) as usize).sum::<usize>())
+        .map(|row| {
+            row.iter()
+                .map(|cell| cell.colspan.max(1) as usize)
+                .sum::<usize>()
+        })
         .max()
         .unwrap_or(0);
     let max_row_chars = data
@@ -1409,9 +1426,14 @@ fn build_collage_tile(
                     preview.show_minithumbnail(video.minithumbnail.clone());
                 }
                 preview.set_source_file(&video.video);
-                let badge = (video.duration > 0)
-                    .then(|| utils::human_friendly_duration(video.duration));
-                (Some(&video.video), model::AutoDownloadKind::Video, None, badge)
+                let badge =
+                    (video.duration > 0).then(|| utils::human_friendly_duration(video.duration));
+                (
+                    Some(&video.video),
+                    model::AutoDownloadKind::Video,
+                    None,
+                    badge,
+                )
             } else {
                 (None, model::AutoDownloadKind::Video, None, None)
             }
@@ -1615,17 +1637,12 @@ fn build_slideshow(
                 spoiler_id,
                 Some(slider_height),
             ),
-            other => match build_page_block(
-                view,
-                other,
-                session,
-                source_message,
-                is_rtl,
-                spoiler_id,
-            ) {
-                Some(w) => w,
-                None => continue,
-            },
+            other => {
+                match build_page_block(view, other, session, source_message, is_rtl, spoiler_id) {
+                    Some(w) => w,
+                    None => continue,
+                }
+            }
         };
         let slide = adw::Bin::builder()
             .hexpand(true)
@@ -2281,8 +2298,7 @@ mod table_container {
                 // widths and causing horizontal GtkBox ancestors (like
                 // PaplMessageRow) to leave empty space at the bottom of the row.
                 if orientation == gtk::Orientation::Vertical && for_size < 0 {
-                    let (_, nat_width, _, _) =
-                        child.measure(gtk::Orientation::Horizontal, -1);
+                    let (_, nat_width, _, _) = child.measure(gtk::Orientation::Horizontal, -1);
                     return child.measure(gtk::Orientation::Vertical, nat_width.max(1));
                 }
                 child.measure(orientation, for_size)

@@ -171,9 +171,13 @@ impl MessageLabel {
         chat_id: i64,
         message_id: i64,
     ) {
-        self.imp()
-            .rich_text
-            .set_rich_message(message, session, source_message, chat_id, message_id);
+        self.imp().rich_text.set_rich_message(
+            message,
+            session,
+            source_message,
+            chat_id,
+            message_id,
+        );
         self.notify("label");
     }
 

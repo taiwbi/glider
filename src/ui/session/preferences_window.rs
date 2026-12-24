@@ -308,7 +308,11 @@ impl PreferencesWindow {
 
         // 'Run in background' switch
         gio::Settings::new(config::APP_ID)
-            .bind("run-in-background", &*imp.run_in_background_switch, "active")
+            .bind(
+                "run-in-background",
+                &*imp.run_in_background_switch,
+                "active",
+            )
             .build();
 
         // 'Follow system colors' switch state handling

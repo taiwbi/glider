@@ -1906,11 +1906,7 @@ impl ChatHistory {
     }
 
     /// Distance from having the row vertically aligned as requested.
-    fn alignment_delta(
-        &self,
-        row: &ui::ChatHistoryRow,
-        alignment: ScrollAlignment,
-    ) -> Option<f64> {
+    fn alignment_delta(&self, row: &ui::ChatHistoryRow, alignment: ScrollAlignment) -> Option<f64> {
         let imp = self.imp();
         let adj = imp.list_view.vadjustment().unwrap();
 
@@ -1930,11 +1926,7 @@ impl ChatHistory {
         ))
     }
 
-    fn is_row_settled_at_edge(
-        &self,
-        row: &ui::ChatHistoryRow,
-        alignment: ScrollAlignment,
-    ) -> bool {
+    fn is_row_settled_at_edge(&self, row: &ui::ChatHistoryRow, alignment: ScrollAlignment) -> bool {
         let imp = self.imp();
         let adj = imp.list_view.vadjustment().unwrap();
 

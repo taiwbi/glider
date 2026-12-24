@@ -190,7 +190,10 @@ async fn open_chat_invite(
             utils::show_toast(widget, gettext("Join request sent."));
         }
         Ok(tdlib::enums::ChatJoinResult::GuardBotApprovalRequired(_)) => {
-            utils::show_toast(widget, gettext("Additional approval is required to join this chat."));
+            utils::show_toast(
+                widget,
+                gettext("Additional approval is required to join this chat."),
+            );
         }
         Ok(tdlib::enums::ChatJoinResult::Declined) => {
             utils::show_toast(widget, gettext("Your request to join was declined."));

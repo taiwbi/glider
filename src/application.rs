@@ -226,8 +226,7 @@ impl Application {
                 options.insert("reason", gettext("Receive message notifications"));
                 options.insert("autostart", false);
                 options.insert("dbus-activatable", false);
-                let parameters =
-                    glib::Variant::tuple_from_iter(["".to_variant(), options.end()]);
+                let parameters = glib::Variant::tuple_from_iter(["".to_variant(), options.end()]);
                 connection
                     .call_future(
                         Some("org.freedesktop.portal.Desktop"),

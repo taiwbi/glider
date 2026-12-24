@@ -367,8 +367,10 @@ impl ChatHistoryModel {
         self.clear();
         self.append(messages);
 
-        let at_end =
-            reached_end || self.last_message_id().is_some_and(|id| newest_loaded_id >= id);
+        let at_end = reached_end
+            || self
+                .last_message_id()
+                .is_some_and(|id| newest_loaded_id >= id);
         imp.is_at_end.set(at_end);
 
         Ok(Some(first_unread_id))

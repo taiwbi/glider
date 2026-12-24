@@ -307,9 +307,7 @@ impl Chat {
                     .reply_markup_message
                     .map(|message| message.id)
                     .unwrap_or(0);
-                if imp
-                    .reply_markup_message_id
-                    .replace(reply_markup_message_id)
+                if imp.reply_markup_message_id.replace(reply_markup_message_id)
                     != reply_markup_message_id
                 {
                     self.notify_reply_markup_message_id();

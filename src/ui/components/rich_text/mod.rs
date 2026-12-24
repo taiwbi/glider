@@ -162,7 +162,9 @@ impl RichTextView {
         match self.imp().content.borrow().as_ref() {
             Some(Content::Formatted(text)) => text.text.clone(),
             Some(Content::Telegram { text, .. }) => render::rich_text_plain(text),
-            Some(Content::RichMessage { message, .. }) => blocks::page_block_preview(&message.blocks),
+            Some(Content::RichMessage { message, .. }) => {
+                blocks::page_block_preview(&message.blocks)
+            }
             None => String::new(),
         }
     }
@@ -282,9 +284,7 @@ impl RichTextView {
                                             return;
                                         }
                                         match tdlib::functions::get_full_rich_message(
-                                            chat_id,
-                                            message_id,
-                                            client_id,
+                                            chat_id, message_id, client_id,
                                         )
                                         .await
                                         {

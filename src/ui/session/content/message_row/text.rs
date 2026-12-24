@@ -118,7 +118,8 @@ impl ui::MessageBaseExt for MessageText {
                     move |message, _| obj.update_bubble_content(message)
                 ),
             );
-            imp.content_handler.replace(Some((message.clone(), handler)));
+            imp.content_handler
+                .replace(Some((message.clone(), handler)));
         } else if let Some(sponsored_message) = message.downcast_ref::<model::SponsoredMessage>() {
             imp.message_bubble
                 .update_from_sponsored_message(sponsored_message);

@@ -218,9 +218,7 @@ pub(super) fn contains_inline_button(text: &tdlib::enums::RichText) -> bool {
         Reference(data) => contains_inline_button(&data.text),
         ReferenceLink(data) => contains_inline_button(&data.text),
         AnchorLink(data) => contains_inline_button(&data.text),
-        Diff(data) => {
-            contains_inline_button(&data.text) || contains_inline_button(&data.old_text)
-        }
+        Diff(data) => contains_inline_button(&data.text) || contains_inline_button(&data.old_text),
         Plain(_) | CustomEmoji(_) | MathematicalExpression(_) | Icon(_) | Anchor(_) => false,
     }
 }
@@ -825,9 +823,13 @@ fn flatten_telegram_text(
         Bold(data) => with_style(&data.text, styles, TelegramStyle::Bold, ctx, output),
         Italic(data) => with_style(&data.text, styles, TelegramStyle::Italic, ctx, output),
         Underline(data) => with_style(&data.text, styles, TelegramStyle::Underline, ctx, output),
-        Strikethrough(data) => {
-            with_style(&data.text, styles, TelegramStyle::Strikethrough, ctx, output)
-        }
+        Strikethrough(data) => with_style(
+            &data.text,
+            styles,
+            TelegramStyle::Strikethrough,
+            ctx,
+            output,
+        ),
         Spoiler(data) => {
             let id = *ctx.next_spoiler_id;
             *ctx.next_spoiler_id += 1;

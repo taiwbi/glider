@@ -204,7 +204,8 @@ impl Search {
         }
 
         // Search chats locally (or get the recently found chats if the query is empty)
-        match tdlib::functions::search_chats(query.clone(), None, 30, session.client_().id()).await {
+        match tdlib::functions::search_chats(query.clone(), None, 30, session.client_().id()).await
+        {
             Ok(tdlib::enums::Chats::Chats(mut data)) if !data.chat_ids.is_empty() => {
                 list.append(&Section::new(if query.is_empty() {
                     SectionType::Recent
