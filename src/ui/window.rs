@@ -256,6 +256,8 @@ impl Window {
                             }
                         ));
                     }
+                } else {
+                    app.send_notification(Some(&notification_id.to_string()), &notification);
                 }
             }
         }
