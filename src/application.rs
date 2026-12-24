@@ -20,6 +20,7 @@ mod imp {
     #[derive(Debug, Default)]
     pub(crate) struct Application {
         pub(super) window: OnceCell<glib::WeakRef<ui::Window>>,
+        pub(super) settings: utils::PaperPlaneSettings,
         pub(super) quitting: Cell<bool>,
         pub(super) background_hold: RefCell<Option<gio::ApplicationHoldGuard>>,
     }
@@ -179,8 +180,7 @@ impl Application {
 
     /// Whether closing the window should keep the app running in the background.
     pub(crate) fn should_run_in_background(&self) -> bool {
-        !self.imp().quitting.get()
-            && gio::Settings::new(config::APP_ID).boolean("run-in-background")
+        !self.imp().quitting.get() && self.imp().settings.boolean("run-in-background")
     }
 
     /// Keeps the application alive while its window is hidden.
@@ -196,7 +196,7 @@ impl Application {
     }
 
     fn setup_background(&self) {
-        let settings = gio::Settings::new(config::APP_ID);
+        let settings = &self.imp().settings;
 
         if settings.boolean("run-in-background") {
             self.request_background_portal();
