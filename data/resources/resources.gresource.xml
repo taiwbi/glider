@@ -44,6 +44,7 @@
     <file preprocess="xml-stripblanks">icons/scalable/actions/media-playback-pause-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/media-playback-start-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/process-stop-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/system-run-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/view-refresh-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/places/folder-documents-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/places/folder-download-symbolic.svg</file>
