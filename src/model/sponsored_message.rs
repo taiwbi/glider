@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::cell::OnceCell;
+use std::cell::RefCell;
 
 use glib::Properties;
 use gtk::glib;
@@ -21,7 +23,23 @@ mod imp {
         #[property(get, set, construct_only)]
         pub(super) content: OnceCell<model::BoxedMessageContent>,
         #[property(get, set, construct_only)]
+        pub(super) is_recommended: Cell<bool>,
+        #[property(get, set, construct_only)]
+        pub(super) can_be_reported: Cell<bool>,
+        #[property(get, set, construct_only)]
         pub(super) sponsor_label: OnceCell<String>,
+        #[property(get, set, construct_only)]
+        pub(super) button_text: OnceCell<String>,
+        #[property(get, set, construct_only)]
+        pub(super) sponsor_url: OnceCell<String>,
+        #[property(get, set, construct_only)]
+        pub(super) sponsor_info: OnceCell<String>,
+        #[property(get, set, construct_only, nullable)]
+        pub(super) sponsor_photo: RefCell<Option<model::BoxedPhoto>>,
+        #[property(get, set, construct_only)]
+        pub(super) accent_color_id: Cell<i32>,
+        #[property(get, set, construct_only)]
+        pub(super) additional_info: OnceCell<String>,
     }
 
     #[glib::object_subclass]
@@ -56,10 +74,51 @@ impl SponsoredMessage {
             .property("message-id", sponsored_message.message_id)
             .property(
                 "content",
-                model::BoxedMessageContent(sponsored_message.clone().content),
+                model::BoxedMessageContent(sponsored_message.content),
             )
-            .property("sponsor-label", sponsored_message.title.clone())
+            .property("is-recommended", sponsored_message.is_recommended)
+            .property("can-be-reported", sponsored_message.can_be_reported)
+            .property("sponsor-label", sponsored_message.title)
+            .property("button-text", sponsored_message.button_text)
+            .property("sponsor-url", sponsored_message.sponsor.url)
+            .property("sponsor-info", sponsored_message.sponsor.info)
+            .property(
+                "sponsor-photo",
+                sponsored_message.sponsor.photo.map(model::BoxedPhoto),
+            )
+            .property("accent-color-id", sponsored_message.accent_color_id)
+            .property("additional-info", sponsored_message.additional_info)
             .build()
+    }
+
+    pub(crate) async fn click(
+        &self,
+        is_media_click: bool,
+        from_fullscreen: bool,
+    ) -> Result<(), tdlib::types::Error> {
+        let chat = self.chat();
+        tdlib::functions::click_chat_sponsored_message(
+            chat.id(),
+            self.message_id(),
+            is_media_click,
+            from_fullscreen,
+            chat.session_().client_().id(),
+        )
+        .await
+    }
+
+    pub(crate) async fn report(
+        &self,
+        option_id: String,
+    ) -> Result<tdlib::enums::ReportSponsoredResult, tdlib::types::Error> {
+        let chat = self.chat();
+        tdlib::functions::report_chat_sponsored_message(
+            chat.id(),
+            self.message_id(),
+            option_id,
+            chat.session_().client_().id(),
+        )
+        .await
     }
 
     pub(crate) async fn request(chat: &model::Chat) -> Result<Option<Self>, tdlib::types::Error> {

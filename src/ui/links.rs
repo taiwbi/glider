@@ -233,13 +233,24 @@ async fn show_invited_chat(
     let _ = widget.activate_action("session.show-chat", Some(&chat_id.to_variant()));
 }
 
+pub(crate) fn is_supported_uri(uri: &str) -> bool {
+    let Some((scheme, rest)) = uri.split_once(':') else {
+        return false;
+    };
+    !rest.is_empty()
+        && matches!(
+            scheme.to_ascii_lowercase().as_str(),
+            "http" | "https" | "mailto" | "tel" | "tg"
+        )
+}
+
 pub(crate) fn open_external_uri(widget: &impl IsA<gtk::Widget>, uri: &str) {
-    let scheme = uri
-        .split(':')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if !matches!(scheme.as_str(), "http" | "https" | "mailto" | "tel" | "tg") {
+    if !is_supported_uri(uri) {
+        let scheme = uri
+            .split(':')
+            .next()
+            .unwrap_or_default()
+            .to_ascii_lowercase();
         log::warn!("Refusing unsupported rich-text URI scheme: {scheme}");
         return;
     }
@@ -420,5 +431,22 @@ mod tests {
         }
 
         assert_eq!(chat_invite_link_from_uri("https://t.me/publicchat"), None);
+    }
+
+    #[test]
+    fn validates_supported_uri_schemes() {
+        for uri in [
+            "https://t.me/example",
+            "http://example.com",
+            "tg://resolve?domain=example",
+            "mailto:test@example.com",
+            "tel:+1234567890",
+        ] {
+            assert!(is_supported_uri(uri), "{uri}");
+        }
+
+        for uri in ["", "https", "https:", "javascript:alert(1)", "example.com"] {
+            assert!(!is_supported_uri(uri), "{uri}");
+        }
     }
 }

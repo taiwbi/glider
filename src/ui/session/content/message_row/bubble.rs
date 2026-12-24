@@ -41,14 +41,24 @@ mod imp {
         pub(super) sender_color_class: RefCell<Option<String>>,
         pub(super) sender_binding: RefCell<Option<gtk::ExpressionWatch>>,
         pub(super) forward_binding: RefCell<Option<gtk::ExpressionWatch>>,
+        pub(super) sponsored_message: RefCell<Option<model::SponsoredMessage>>,
+        pub(super) sponsor_avatar_generation: Cell<u64>,
         #[template_child]
         pub(super) container: TemplateChild<gtk::Box>,
         #[template_child]
         pub(super) comments: TemplateChild<ui::MessageComments>,
         #[template_child]
+        pub(super) sponsor_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub(super) sponsor_button_label: TemplateChild<gtk::Label>,
+        #[template_child]
         pub(super) overlay: TemplateChild<gtk::Overlay>,
         #[template_child]
         pub(super) forward_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub(super) sender_box: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub(super) sponsor_avatar: TemplateChild<ui::MediaPreview>,
         #[template_child]
         pub(super) sender_label: TemplateChild<gtk::Label>,
         #[template_child]
@@ -136,10 +146,22 @@ mod imp {
                 #[weak]
                 obj,
                 move |label| {
+                    obj.imp().sender_box.set_visible(label.is_visible());
                     if label.is_visible() {
                         obj.add_css_class("with-sender");
                     } else {
                         obj.remove_css_class("with-sender");
+                    }
+                }
+            ));
+            self.sponsor_button.connect_visible_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |button| {
+                    if button.is_visible() {
+                        obj.add_css_class("with-sponsor-button");
+                    } else {
+                        obj.remove_css_class("with-sponsor-button");
                     }
                 }
             ));
@@ -171,13 +193,22 @@ mod imp {
                     obj.open_sender_profile();
                 }
             ));
-            self.sender_label.add_controller(click);
+            self.sender_box.add_controller(click);
+            self.sponsor_button.connect_clicked(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.open_sponsor_link();
+                }
+            ));
         }
 
         fn dispose(&self) {
             if let Some(signals) = self.metadata_signals.get() {
                 signals.set_target(glib::Object::NONE);
             }
+            self.sponsored_message.take();
+            self.obj().clear_sponsor_avatar();
             utils::unparent_children(&*self.obj());
         }
     }
@@ -237,6 +268,9 @@ impl MessageBubble {
             .set_target(Some(message));
 
         self.set_comments_item(message.upcast_ref());
+        self.set_sponsor_message(None);
+        self.clear_sponsor_avatar();
+        imp.sender_box.set_tooltip_text(None);
         imp.indicators.set_message(message.upcast_ref());
         imp.reactions_bar.set_message(Some(message));
 
@@ -338,7 +372,7 @@ impl MessageBubble {
             None
         };
         imp.sender_user.replace(sender_user.clone());
-        imp.sender_label
+        imp.sender_box
             .set_cursor_from_name(sender_user.as_ref().map(|_| "pointer"));
 
         // Handle MessageReply
@@ -391,8 +425,8 @@ impl MessageBubble {
             .set_target(glib::Object::NONE);
 
         self.set_comments_item(sponsored_message.upcast_ref());
+        self.set_sponsor_message(Some(sponsored_message));
         imp.sender_user.replace(None);
-        imp.sender_label.set_cursor_from_name(None);
 
         imp.indicators.set_message(sponsored_message.upcast_ref());
         imp.reactions_bar.set_message(None);
@@ -400,16 +434,35 @@ impl MessageBubble {
 
         self.remove_css_class("outgoing");
 
+        if let Some(binding) = imp.forward_binding.take() {
+            binding.unwatch();
+        }
+        imp.forward_label.set_visible(false);
+        self.remove_css_class("with-forward");
+
+        imp.message_reply_bin.set_child(gtk::Widget::NONE);
+        self.remove_css_class("with-reply");
+
         if let Some(binding) = imp.sender_binding.take() {
             binding.unwatch();
         }
 
+        let url = sponsor_url(sponsored_message);
+        imp.sender_box
+            .set_cursor_from_name(url.as_ref().map(|_| "pointer"));
+        imp.sender_box.set_tooltip_text(url.as_deref());
+
+        self.update_sponsor_avatar(sponsored_message);
+
         imp.sender_label
             .set_label(&sponsored_message.sponsor_label());
 
-        let label_hash = hash_label(&sponsored_message.sponsor_label());
-
-        self.update_sender_color(Some(label_hash));
+        let color_key = if sponsored_message.accent_color_id() >= 0 {
+            i64::from(sponsored_message.accent_color_id())
+        } else {
+            hash_label(&sponsored_message.sponsor_label())
+        };
+        self.update_sender_color(Some(color_key));
 
         imp.sender_label.set_visible(true);
     }
@@ -418,14 +471,117 @@ impl MessageBubble {
         self.imp().prefix_bin.set_child(prefix);
     }
 
-    fn open_sender_profile(&self) {
-        let Some(user) = self.imp().sender_user.borrow().clone() else {
+    fn clear_sponsor_avatar(&self) {
+        let imp = self.imp();
+        imp.sponsor_avatar_generation
+            .set(imp.sponsor_avatar_generation.get().wrapping_add(1));
+        imp.sponsor_avatar.reset();
+        imp.sponsor_avatar.set_visible(false);
+    }
+
+    fn update_sponsor_avatar(&self, sponsored_message: &model::SponsoredMessage) {
+        self.clear_sponsor_avatar();
+        let Some(model::BoxedPhoto(photo)) = sponsored_message.sponsor_photo() else {
             return;
         };
-        let parent_window = self
-            .root()
-            .and_then(|root| root.downcast::<gtk::Window>().ok());
-        ui::ChatInfoWindow::show_user_profile(parent_window, &user);
+        let target_px = 20 * self.scale_factor().max(1);
+        let Some(photo_size) = photo
+            .sizes
+            .iter()
+            .filter(|size| size.width >= target_px && size.height >= target_px)
+            .min_by_key(|size| i64::from(size.width) * i64::from(size.height))
+            .or_else(|| {
+                photo
+                    .sizes
+                    .iter()
+                    .max_by_key(|size| i64::from(size.width) * i64::from(size.height))
+            })
+            .cloned()
+        else {
+            return;
+        };
+
+        let imp = self.imp();
+        imp.sponsor_avatar.set_visible(true);
+        imp.sponsor_avatar.set_source_file(&photo_size.photo);
+        imp.sponsor_avatar.show_minithumbnail(photo.minithumbnail);
+
+        if photo_size.photo.local.is_downloading_completed
+            && std::path::Path::new(&photo_size.photo.local.path).exists()
+        {
+            imp.sponsor_avatar.set_downloaded(true);
+            imp.sponsor_avatar
+                .load_file(photo_size.photo.local.path, false);
+            return;
+        }
+
+        let session = sponsored_message.chat().session_();
+        let generation = imp.sponsor_avatar_generation.get();
+        let file_id = photo_size.photo.id;
+        utils::spawn(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[weak]
+            session,
+            async move {
+                if let Ok(file) = session.download_file(file_id).await {
+                    if obj.imp().sponsor_avatar_generation.get() == generation {
+                        obj.imp().sponsor_avatar.set_downloaded(true);
+                        obj.imp().sponsor_avatar.load_file(file.local.path, false);
+                    }
+                }
+            }
+        ));
+    }
+
+    fn set_sponsor_message(&self, sponsored_message: Option<&model::SponsoredMessage>) {
+        let imp = self.imp();
+        imp.sponsored_message.replace(sponsored_message.cloned());
+        let url = sponsored_message.and_then(sponsor_url);
+
+        if let (Some(message), Some(url)) = (sponsored_message, url) {
+            let text = message.button_text();
+            let text = text.trim();
+            let label = if text.is_empty() {
+                gettext("Open Link")
+            } else {
+                text.to_owned()
+            };
+            imp.sponsor_button_label.set_label(&label);
+            imp.sponsor_button.set_tooltip_text(Some(&url));
+            imp.sponsor_button.set_visible(true);
+        } else {
+            imp.sponsor_button_label.set_label("");
+            imp.sponsor_button.set_tooltip_text(None);
+            imp.sponsor_button.set_visible(false);
+        }
+    }
+
+    fn open_sponsor_link(&self) {
+        let Some(sponsored_message) = self.imp().sponsored_message.borrow().clone() else {
+            return;
+        };
+        let Some(url) = sponsor_url(&sponsored_message) else {
+            return;
+        };
+
+        utils::spawn(async move {
+            if let Err(error) = sponsored_message.click(false, false).await {
+                log::warn!("Failed to record sponsored message click: {error:?}");
+            }
+        });
+        ui::links::open_link(self, &url);
+    }
+
+    fn open_sender_profile(&self) {
+        if let Some(user) = self.imp().sender_user.borrow().clone() {
+            let parent_window = self
+                .root()
+                .and_then(|root| root.downcast::<gtk::Window>().ok());
+            ui::ChatInfoWindow::show_user_profile(parent_window, &user);
+        } else {
+            self.open_sponsor_link();
+        }
     }
 
     pub(crate) fn set_label(&self, label: String) {
@@ -545,6 +701,12 @@ impl MessageBubble {
             imp.indicators_bin.set_visible(false);
         }
     }
+}
+
+fn sponsor_url(sponsored_message: &model::SponsoredMessage) -> Option<String> {
+    let url = sponsored_message.sponsor_url();
+    let url = url.trim();
+    ui::links::is_supported_uri(url).then(|| url.to_owned())
 }
 
 fn hash_label(label: &str) -> i64 {

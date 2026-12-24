@@ -67,6 +67,17 @@ mod imp {
                     {
                         all_reactions_menu.set_message(&message);
                     }
+                } else {
+                    if let Some(reactions_menu) =
+                        find_child_by_type::<ui::MessageReactionsMenu>(menu)
+                    {
+                        reactions_menu.clear_message();
+                    }
+                    if let Some(all_reactions_menu) =
+                        find_child_by_type::<ui::MessageAllReactionsMenu>(menu)
+                    {
+                        all_reactions_menu.clear_message();
+                    }
                 }
             }
 

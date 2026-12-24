@@ -1169,7 +1169,8 @@ button.big-button {
   background: none;
 }
 
-.comments-button {
+.comments-button,
+.sponsor-button {
   margin: 0;
   padding: 8px 9px;
   color: var(--accent-color);
@@ -1177,8 +1178,15 @@ button.big-button {
   border-radius: 0 0 15px 15px;
 }
 
+.sponsor-avatar {
+  border-radius: 9999px;
+  min-width: 20px;
+  min-height: 20px;
+}
+
 messagebubble.media.with-comments:not(.video-note) .media-frame,
-messagebubble.media.with-comments albummosaic {
+messagebubble.media.with-comments albummosaic,
+messagebubble.media.with-sponsor-button:not(.video-note) .media-frame {
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }

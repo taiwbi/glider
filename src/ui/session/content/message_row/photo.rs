@@ -22,7 +22,7 @@ mod imp {
     pub(crate) struct MessagePhoto {
         pub(super) binding: RefCell<Option<gtk::ExpressionWatch>>,
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
-        pub(super) message: glib::WeakRef<model::Message>,
+        pub(super) message: glib::WeakRef<glib::Object>,
         #[template_child]
         pub(super) message_bubble: TemplateChild<ui::MessageBubble>,
         #[template_child]
@@ -54,7 +54,7 @@ mod imp {
         fn properties() -> &'static [glib::ParamSpec] {
             static PROPERTIES: OnceLock<Vec<glib::ParamSpec>> = OnceLock::new();
             PROPERTIES.get_or_init(|| {
-                vec![glib::ParamSpecObject::builder::<model::Message>("message")
+                vec![glib::ParamSpecObject::builder::<glib::Object>("message")
                     .explicit_notify()
                     .build()]
             })
@@ -138,7 +138,7 @@ glib::wrapper! {
 }
 
 impl ui::MessageBaseExt for MessagePhoto {
-    type Message = model::Message;
+    type Message = glib::Object;
 
     fn set_message(&self, message: &Self::Message) {
         let imp = self.imp();
@@ -153,41 +153,53 @@ impl ui::MessageBaseExt for MessagePhoto {
         }
 
         if let Some(old_message) = old_message {
-            let handler_id = imp.handler_id.take().unwrap();
-            old_message.disconnect(handler_id);
+            if let Some(handler_id) = imp.handler_id.take() {
+                old_message.disconnect(handler_id);
+            }
         }
 
         imp.message.set(Some(message));
         imp.download_button
             .set_transfer(None::<&model::FileTransfer>);
         imp.picture.preview().reset();
-        imp.spoiler.set_message(Some(message));
 
-        imp.message_bubble.update_from_message(message, true);
+        if let Some(msg) = message.downcast_ref::<model::Message>() {
+            imp.spoiler.set_message(Some(msg));
+            imp.message_bubble.update_from_message(msg, true);
 
-        // Setup caption expression
-        let caption_binding = model::Message::this_expression("content")
-            .chain_closure::<model::BoxedFormattedText>(closure!(
-                |_: model::Message, content: model::BoxedMessageContent| {
-                    if let tdlib::enums::MessageContent::MessagePhoto(data) = content.0 {
-                        model::BoxedFormattedText(data.caption)
-                    } else {
-                        unreachable!();
+            let caption_binding = model::Message::this_expression("content")
+                .chain_closure::<model::BoxedFormattedText>(closure!(
+                    |_: model::Message, content: model::BoxedMessageContent| {
+                        photo_caption(content.0)
                     }
-                }
-            ))
-            .bind(&*imp.message_bubble, "formatted-text", Some(message));
-        imp.binding.replace(Some(caption_binding));
+                ))
+                .bind(&*imp.message_bubble, "formatted-text", Some(msg));
+            imp.binding.replace(Some(caption_binding));
 
-        // Load photo
-        let handler_id = message.connect_content_notify(clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |message| {
-                obj.update_photo(message);
-            }
-        ));
-        imp.handler_id.replace(Some(handler_id));
+            let handler_id = msg.connect_content_notify(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |msg| {
+                    obj.update_photo(msg.upcast_ref());
+                }
+            ));
+            imp.handler_id.replace(Some(handler_id));
+        } else if let Some(sponsored) = message.downcast_ref::<model::SponsoredMessage>() {
+            imp.spoiler.set_message(None);
+            imp.message_bubble.update_from_sponsored_message(sponsored);
+
+            let caption_binding = model::SponsoredMessage::this_expression("content")
+                .chain_closure::<model::BoxedFormattedText>(closure!(
+                    |_: model::SponsoredMessage, content: model::BoxedMessageContent| {
+                        photo_caption(content.0)
+                    }
+                ))
+                .bind(&*imp.message_bubble, "formatted-text", Some(sponsored));
+            imp.binding.replace(Some(caption_binding));
+        } else {
+            unreachable!("Unexpected message type: {:?}", message);
+        }
+
         self.update_photo(message);
 
         self.notify("message");
@@ -195,8 +207,17 @@ impl ui::MessageBaseExt for MessagePhoto {
 }
 
 impl MessagePhoto {
-    fn update_photo(&self, message: &model::Message) {
-        if let tdlib::enums::MessageContent::MessagePhoto(data) = message.content().0 {
+    fn update_photo(&self, message: &glib::Object) {
+        let content = if let Some(msg) = message.downcast_ref::<model::Message>() {
+            msg.content().0
+        } else if let Some(sponsored) = message.downcast_ref::<model::SponsoredMessage>() {
+            sponsored.content().0
+        } else {
+            return;
+        };
+        let auto_download_kind = model::AutoDownloadKind::for_content(&content);
+
+        if let tdlib::enums::MessageContent::MessagePhoto(data) = content {
             let imp = self.imp();
             let photo_size = utils::select_photo_size(data.photo.sizes, self.scale_factor());
             if let Some(size) = &photo_size {
@@ -213,10 +234,22 @@ impl MessagePhoto {
                 return;
             };
 
-            imp.picture
-                .set_aspect_ratio(photo_size.width as f64 / photo_size.height as f64);
+            let aspect_ratio = if photo_size.height > 0 {
+                photo_size.width as f64 / photo_size.height as f64
+            } else {
+                1.0
+            };
+            imp.picture.set_aspect_ratio(aspect_ratio);
             imp.download_button.set_visible(true);
-            imp.download_button.set_file(message, &photo_size.photo);
+            if let Some(msg) = message.downcast_ref::<model::Message>() {
+                imp.download_button.set_file(msg, &photo_size.photo);
+            } else if let Some(sponsored) = message.downcast_ref::<model::SponsoredMessage>() {
+                imp.download_button.set_sponsored_file(
+                    &sponsored.chat(),
+                    auto_download_kind,
+                    &photo_size.photo,
+                );
+            }
             self.sync_transfer();
         }
     }
@@ -241,12 +274,39 @@ impl MessagePhoto {
             return;
         };
 
-        if let Some(window) = self.root().and_downcast::<ui::Window>() {
-            window.media_viewer().show_message(&message);
-        } else if let Some(path) = self.imp().download_button.ready_path().as_ref() {
+        if let Some(msg) = message.downcast_ref::<model::Message>() {
+            if let Some(window) = self.root().and_downcast::<ui::Window>() {
+                window.media_viewer().show_message(msg);
+                return;
+            }
+        } else if let Some(sponsored) = message.downcast_ref::<model::SponsoredMessage>() {
+            let sponsored_click = sponsored.clone();
+            utils::spawn(async move {
+                if let Err(error) = sponsored_click.click(true, false).await {
+                    log::warn!("Failed to record sponsored media click: {error:?}");
+                }
+            });
+            if let Some(window) = self.root().and_downcast::<ui::Window>() {
+                window.media_viewer().show_sponsored_message(sponsored);
+                return;
+            }
+        }
+
+        if let Some(path) = self.imp().download_button.ready_path().as_ref() {
             let file = gio::File::for_path(path);
             let launcher = gtk::FileLauncher::new(Some(&file));
             launcher.launch(gtk::Window::NONE, gio::Cancellable::NONE, |_| {});
         }
+    }
+}
+
+fn photo_caption(content: tdlib::enums::MessageContent) -> model::BoxedFormattedText {
+    if let tdlib::enums::MessageContent::MessagePhoto(data) = content {
+        model::BoxedFormattedText(data.caption)
+    } else {
+        model::BoxedFormattedText(tdlib::types::FormattedText {
+            text: String::new(),
+            entities: Vec::new(),
+        })
     }
 }

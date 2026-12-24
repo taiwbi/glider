@@ -199,6 +199,10 @@ impl Default for BoxedMessageContent {
 }
 
 #[derive(Clone, Debug, PartialEq, glib::Boxed)]
+#[boxed_type(name = "BoxedPhoto", nullable)]
+pub(crate) struct BoxedPhoto(pub(crate) tdlib::types::Photo);
+
+#[derive(Clone, Debug, PartialEq, glib::Boxed)]
 #[boxed_type(name = "BoxedReplyMarkup", nullable)]
 pub(crate) struct BoxedReplyMarkup(pub(crate) tdlib::enums::ReplyMarkup);
 

@@ -23,6 +23,7 @@ mod imp {
     pub(crate) struct MediaViewer {
         /// Messages in chronological order, populated as neighbors are fetched.
         pub(super) messages: RefCell<Vec<model::Message>>,
+        pub(super) sponsored_message: RefCell<Option<model::SponsoredMessage>>,
         pub(super) current: Cell<usize>,
         pub(super) chat_handler: RefCell<Option<(model::Chat, glib::SignalHandlerId)>>,
         /// Bumped on every navigation/close so stale async loads are dropped.
@@ -142,6 +143,7 @@ impl MediaViewer {
         ));
         imp.chat_handler.replace(Some((chat, handler)));
 
+        imp.sponsored_message.replace(None);
         imp.messages.replace(vec![message.clone()]);
         imp.current.set(0);
 
@@ -150,6 +152,21 @@ impl MediaViewer {
         self.update_navigation();
         self.display_current();
         self.fetch_neighbors(message);
+    }
+
+    /// Shows a sponsored message photo, video, or animation without neighbor navigation.
+    pub(crate) fn show_sponsored_message(&self, message: &model::SponsoredMessage) {
+        let imp = self.imp();
+        self.disconnect_chat();
+
+        imp.messages.replace(Vec::new());
+        imp.sponsored_message.replace(Some(message.clone()));
+        imp.current.set(0);
+
+        self.set_visible(true);
+        self.grab_focus();
+        self.update_navigation();
+        self.display_current();
     }
 
     fn disconnect_chat(&self) {
@@ -167,6 +184,7 @@ impl MediaViewer {
         imp.picture.set_paintable(gdk::Paintable::NONE);
         imp.spoiler.set_message(None);
         imp.messages.replace(Vec::new());
+        imp.sponsored_message.replace(None);
         self.set_visible(false);
     }
 
@@ -219,14 +237,18 @@ impl MediaViewer {
 
         self.stop_video();
 
-        let Some(message) = self.current_message() else {
+        let (content, session) = if let Some(message) = self.current_message() {
+            imp.spoiler.set_message(Some(&message));
+            (message.content().0, message.chat_().session_())
+        } else if let Some(sponsored) = imp.sponsored_message.borrow().clone() {
+            imp.spoiler.set_message(None);
+            (sponsored.content().0, sponsored.chat().session_())
+        } else {
             return;
         };
-        let session = message.chat_().session_();
         imp.picture.set_paintable(gdk::Paintable::NONE);
-        imp.spoiler.set_message(Some(&message));
 
-        match message.content().0 {
+        match content {
             MessagePhoto(data) => {
                 let photo_size = utils::select_photo_size(data.photo.sizes, self.scale_factor());
                 self.show_minithumbnail(data.photo.minithumbnail);

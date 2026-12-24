@@ -294,11 +294,14 @@ impl MessageIndicators {
             } else {
                 datetime.into()
             }
-        } else if message
-            .and_downcast_ref::<model::SponsoredMessage>()
-            .is_some()
+        } else if let Some(sponsored_message) =
+            message.and_downcast_ref::<model::SponsoredMessage>()
         {
-            gettext("sponsored")
+            if sponsored_message.is_recommended() {
+                gettext("recommended")
+            } else {
+                gettext("sponsored")
+            }
         } else {
             unreachable!()
         };

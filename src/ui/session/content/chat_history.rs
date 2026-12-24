@@ -61,6 +61,7 @@ mod imp {
         pub(super) chat_send_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) chat_pinned_handler: RefCell<Option<glib::SignalHandlerId>>,
         pub(super) model: RefCell<Option<model::ChatHistoryModel>>,
+        pub(super) sponsored_message_list: RefCell<Option<gio::ListStore>>,
         pub(super) message_menu: OnceCell<gtk::PopoverMenu>,
         pub(super) focus_after_menu: Cell<bool>,
         pub(super) is_auto_scrolling: Cell<bool>,
@@ -433,6 +434,7 @@ mod imp {
             if let Some(binding) = self.title_binding.take() {
                 binding.unwatch();
             }
+            self.sponsored_message_list.take();
             if let Some(chat) = self.obj().chat() {
                 if let Some(handler) = self.chat_details_handler.take() {
                     chat.disconnect(handler);
@@ -808,6 +810,12 @@ impl ChatHistory {
         ));
     }
 
+    pub(crate) fn clear_sponsored_messages(&self) {
+        if let Some(list) = self.imp().sponsored_message_list.borrow().as_ref() {
+            list.remove_all();
+        }
+    }
+
     pub(crate) fn add_to_viewed_message_ids(&self, message_id: i64) {
         let imp = self.imp();
         if imp.viewed_message_ids.borrow_mut().insert(message_id) {
@@ -1010,6 +1018,7 @@ impl ChatHistory {
         imp.viewed_message_ids_changed.set(false);
         imp.is_loading_messages.set(false);
         imp.model.take();
+        imp.sponsored_message_list.take();
         imp.thread_error.set(false);
         imp.thread_status.set_visible(false);
         imp.displayed_pinned_id.set(0);
@@ -1110,6 +1119,8 @@ impl ChatHistory {
                 // We need to create a list here so that we can append the sponsored message
                 // to the chat history in the GtkListView using a GtkFlattenListModel
                 let sponsored_message_list = gio::ListStore::new::<model::SponsoredMessage>();
+                imp.sponsored_message_list
+                    .replace(Some(sponsored_message_list.clone()));
                 list.append(&sponsored_message_list);
                 self.request_sponsored_message(chat, &sponsored_message_list);
 

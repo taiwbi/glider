@@ -68,6 +68,20 @@ menu model {
       hidden-when: "action-disabled";
     }
   }
+
+  section {
+    item {
+      label: _("About This Ad");
+      action: "message-row.sponsored-info";
+      hidden-when: "action-disabled";
+    }
+
+    item {
+      label: _("Report Ad");
+      action: "message-row.report-sponsored";
+      hidden-when: "action-disabled";
+    }
+  }
 }
 
 PopoverMenu menu {

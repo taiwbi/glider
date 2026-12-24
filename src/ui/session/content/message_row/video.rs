@@ -14,6 +14,7 @@ use crate::expressions;
 use crate::model;
 use crate::ui;
 use crate::ui::MessageBaseExt;
+use crate::utils;
 
 mod imp {
     use super::*;
@@ -22,7 +23,7 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/session/content/message_row/video.ui")]
     pub(crate) struct MessageVideo {
         pub(super) handler_id: RefCell<Option<glib::SignalHandlerId>>,
-        pub(super) message: glib::WeakRef<model::Message>,
+        pub(super) message: glib::WeakRef<glib::Object>,
         pub(super) is_animation: Cell<bool>,
         pub(super) file_id: Cell<i32>,
         pub(super) content_kind: Cell<u8>,
@@ -63,7 +64,7 @@ mod imp {
         fn properties() -> &'static [glib::ParamSpec] {
             static PROPERTIES: OnceLock<Vec<glib::ParamSpec>> = OnceLock::new();
             PROPERTIES.get_or_init(|| {
-                vec![glib::ParamSpecObject::builder::<model::Message>("message")
+                vec![glib::ParamSpecObject::builder::<glib::Object>("message")
                     .explicit_notify()
                     .build()]
             })
@@ -131,7 +132,7 @@ glib::wrapper! {
 }
 
 impl ui::MessageBaseExt for MessageVideo {
-    type Message = model::Message;
+    type Message = glib::Object;
 
     fn set_message(&self, message: &Self::Message) {
         let imp = self.imp();
@@ -142,8 +143,9 @@ impl ui::MessageBaseExt for MessageVideo {
         }
 
         if let Some(old_message) = old_message {
-            let handler_id = imp.handler_id.take().unwrap();
-            old_message.disconnect(handler_id);
+            if let Some(handler_id) = imp.handler_id.take() {
+                old_message.disconnect(handler_id);
+            }
         }
 
         self.stop_video();
@@ -153,18 +155,25 @@ impl ui::MessageBaseExt for MessageVideo {
         imp.download_button
             .set_transfer(None::<&model::FileTransfer>);
         imp.message.set(Some(message));
-        imp.message_bubble.update_from_message(message, true);
 
-        let handler_id = message.connect_content_notify(clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |message| {
-                obj.update_content(message);
-            }
-        ));
-        imp.handler_id.replace(Some(handler_id));
+        if let Some(msg) = message.downcast_ref::<model::Message>() {
+            imp.message_bubble.update_from_message(msg, true);
 
-        self.update_video_note_forward_label(message);
+            let handler_id = msg.connect_content_notify(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |msg| {
+                    obj.update_content(msg.upcast_ref());
+                }
+            ));
+            imp.handler_id.replace(Some(handler_id));
+            self.update_video_note_forward_label(Some(msg));
+        } else if let Some(sponsored) = message.downcast_ref::<model::SponsoredMessage>() {
+            imp.message_bubble.update_from_sponsored_message(sponsored);
+            self.update_video_note_forward_label(None);
+        } else {
+            unreachable!("Unexpected message type: {:?}", message);
+        }
 
         self.update_content(message);
 
@@ -173,12 +182,17 @@ impl ui::MessageBaseExt for MessageVideo {
 }
 
 impl MessageVideo {
-    fn update_video_note_forward_label(&self, message: &model::Message) {
+    fn update_video_note_forward_label(&self, message: Option<&model::Message>) {
         let imp = self.imp();
 
         if let Some(binding) = imp.forward_binding.take() {
             binding.unwatch();
         }
+
+        let Some(message) = message else {
+            imp.video_note_forward_label.set_visible(false);
+            return;
+        };
 
         let is_video_note = matches!(
             message.content().0,
@@ -232,9 +246,16 @@ impl MessageVideo {
         }
     }
 
-    fn update_content(&self, message: &model::Message) {
-        let content = message.content().0;
-        let session = message.chat_().session_();
+    fn update_content(&self, message: &glib::Object) {
+        let (content, chat) = if let Some(msg) = message.downcast_ref::<model::Message>() {
+            (msg.content().0, msg.chat_())
+        } else if let Some(sponsored) = message.downcast_ref::<model::SponsoredMessage>() {
+            (sponsored.content().0, sponsored.chat())
+        } else {
+            return;
+        };
+        let session = chat.session_();
+        let auto_download_kind = model::AutoDownloadKind::for_content(&content);
         let imp = self.imp();
         let kind = match &content {
             tdlib::enums::MessageContent::MessageAnimation(_) => 1,
@@ -254,20 +275,30 @@ impl MessageVideo {
             if let tdlib::enums::MessageContent::MessageAnimation(data) = content {
                 imp.indicator.set_label("GIF");
                 imp.is_animation.set(true);
+                let aspect_ratio = if data.animation.height > 0 {
+                    data.animation.width as f64 / data.animation.height as f64
+                } else {
+                    1.0
+                };
                 (
                     data.caption,
                     data.animation.animation,
-                    data.animation.width as f64 / data.animation.height as f64,
+                    aspect_ratio,
                     data.animation.minithumbnail,
                     data.animation.thumbnail,
                 )
             } else if let tdlib::enums::MessageContent::MessageVideo(data) = content {
                 self.update_remaining_time(data.video.duration as i64);
                 imp.is_animation.set(false);
+                let aspect_ratio = if data.video.height > 0 {
+                    data.video.width as f64 / data.video.height as f64
+                } else {
+                    1.0
+                };
                 (
                     data.caption,
                     data.video.video,
-                    data.video.width as f64 / data.video.height as f64,
+                    aspect_ratio,
                     data.video.minithumbnail,
                     data.video.thumbnail,
                 )
@@ -299,7 +330,7 @@ impl MessageVideo {
         }
         imp.file_id.set(file.id);
         imp.picture.preview().set_source_file(&file);
-        self.update_video_note_forward_label(message);
+        self.update_video_note_forward_label(message.downcast_ref::<model::Message>());
         imp.message_bubble.set_formatted_text(caption);
 
         imp.picture.set_aspect_ratio(aspect_ratio);
@@ -307,7 +338,12 @@ impl MessageVideo {
         imp.picture
             .preview()
             .show_thumbnail(thumbnail, minithumbnail, &session);
-        imp.download_button.set_file(message, &file);
+        if let Some(msg) = message.downcast_ref::<model::Message>() {
+            imp.download_button.set_file(msg, &file);
+        } else {
+            imp.download_button
+                .set_sponsored_file(&chat, auto_download_kind, &file);
+        }
         self.sync_transfer();
     }
 
@@ -410,9 +446,22 @@ impl MessageVideo {
             return;
         };
 
-        if let Some(window) = self.root().and_downcast::<ui::Window>() {
-            window.media_viewer().show_message(&message);
-            return;
+        if let Some(msg) = message.downcast_ref::<model::Message>() {
+            if let Some(window) = self.root().and_downcast::<ui::Window>() {
+                window.media_viewer().show_message(msg);
+                return;
+            }
+        } else if let Some(sponsored) = message.downcast_ref::<model::SponsoredMessage>() {
+            let sponsored_click = sponsored.clone();
+            utils::spawn(async move {
+                if let Err(error) = sponsored_click.click(true, false).await {
+                    log::warn!("Failed to record sponsored media click: {error:?}");
+                }
+            });
+            if let Some(window) = self.root().and_downcast::<ui::Window>() {
+                window.media_viewer().show_sponsored_message(sponsored);
+                return;
+            }
         }
 
         if self.imp().is_animation.get() {

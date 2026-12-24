@@ -369,6 +369,12 @@ impl MessageReactionsMenu {
         self.load_available_reactions();
     }
 
+    pub(crate) fn clear_message(&self) {
+        self.imp().message.take();
+        self.clear();
+        self.set_visible(false);
+    }
+
     fn load_available_reactions(&self) {
         let message = match self.imp().message.borrow().as_ref() {
             Some(m) => m.clone(),
@@ -399,7 +405,11 @@ impl MessageReactionsMenu {
                 )
                 .await
                 {
-                    Ok(available) => obj.populate(available, &message, &session),
+                    Ok(available) => {
+                        if obj.imp().message.borrow().as_ref() == Some(&message) {
+                            obj.populate(available, &message, &session);
+                        }
+                    }
                     Err(e) => log::warn!("Failed to load available reactions: {:?}", e),
                 }
             }
@@ -638,6 +648,12 @@ impl MessageAllReactionsMenu {
         self.load_available_reactions();
     }
 
+    pub(crate) fn clear_message(&self) {
+        self.imp().message.take();
+        self.clear();
+        self.set_visible(false);
+    }
+
     fn load_available_reactions(&self) {
         let message = match self.imp().message.borrow().as_ref() {
             Some(m) => m.clone(),
@@ -668,7 +684,11 @@ impl MessageAllReactionsMenu {
                 )
                 .await
                 {
-                    Ok(available) => obj.populate(available, &message, &session),
+                    Ok(available) => {
+                        if obj.imp().message.borrow().as_ref() == Some(&message) {
+                            obj.populate(available, &message, &session);
+                        }
+                    }
                     Err(e) => log::warn!("Failed to load available reactions: {:?}", e),
                 }
             }
