@@ -32,6 +32,7 @@ mod imp {
         pub(super) file_transfers: RefCell<HashMap<i32, glib::WeakRef<model::FileTransfer>>>,
         pub(super) active_file_transfers: RefCell<HashMap<i32, model::FileTransfer>>,
         pub(super) automatic_downloads: RefCell<HashSet<i32>>,
+        pub(super) notification_group_chats: RefCell<HashMap<i32, ChatId>>,
 
         #[property(get, set, construct_only)]
         pub(super) client: glib::WeakRef<model::Client>,
@@ -76,30 +77,7 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
 
-            let obj = &*self.obj();
-
-            utils::spawn(clone!(
-                #[weak]
-                obj,
-                async move {
-                    if let Err(e) = tdlib::functions::set_option(
-                        "notification_group_count_max".to_string(),
-                        Some(tdlib::enums::OptionValue::Integer(
-                            tdlib::types::OptionValueInteger { value: 5 },
-                        )),
-                        obj.client_().id(),
-                    )
-                    .await
-                    {
-                        log::warn!(
-                            "Error setting the notification_group_count_max option: {:?}",
-                            e
-                        );
-                    }
-
-                    obj.fetch_chats();
-                }
-            ));
+            self.obj().fetch_chats();
         }
     }
 
@@ -536,10 +514,62 @@ impl ClientStateSession {
             File(update) => {
                 self.handle_file_update(update.file);
             }
+            ActiveNotifications(update) => {
+                let client_id = self.client_().id();
+                for group in update.groups {
+                    let Some(max_notification_id) = group.notifications.iter().map(|n| n.id).max()
+                    else {
+                        continue;
+                    };
+                    let group_id = group.id;
+                    utils::spawn(async move {
+                        if let Err(e) = tdlib::functions::remove_notification_group(
+                            group_id,
+                            max_notification_id,
+                            client_id,
+                        )
+                        .await
+                        {
+                            log::warn!(
+                                "Failed to remove stale notification group {group_id}: {e:?}"
+                            );
+                        }
+                    });
+                }
+            }
             NotificationGroup(group) => {
+                {
+                    let mut group_chats = self.imp().notification_group_chats.borrow_mut();
+                    if group.total_count == 0 {
+                        group_chats.remove(&group.notification_group_id);
+                    } else {
+                        group_chats.insert(group.notification_group_id, group.chat_id);
+                    }
+                }
                 self.client_()
                     .client_manager_()
                     .emit_update_notification_group(group, self);
+            }
+            Notification(update) => {
+                let chat_id = self
+                    .imp()
+                    .notification_group_chats
+                    .borrow()
+                    .get(&update.notification_group_id)
+                    .copied();
+                if let Some(chat_id) = chat_id {
+                    self.client_().client_manager_().emit_update_notification(
+                        chat_id,
+                        update.notification,
+                        self,
+                    );
+                } else {
+                    log::warn!(
+                        "Skipping notification update {} for unknown group {}",
+                        update.notification.id,
+                        update.notification_group_id
+                    );
+                }
             }
             ScopeNotificationSettings(update) => {
                 use tdlib::enums::NotificationSettingsScope::*;

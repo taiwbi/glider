@@ -53,15 +53,21 @@ mod imp {
 
             let obj = &*self.obj();
 
-            obj.client_manager_view()
-                .client_manager()
-                .connect_update_notification_group(clone!(
-                    #[weak]
-                    obj,
-                    move |_, notification_group, session| {
-                        obj.handle_notifications(notification_group, session);
-                    }
-                ));
+            let client_manager = obj.client_manager_view().client_manager();
+            client_manager.connect_update_notification_group(clone!(
+                #[weak]
+                obj,
+                move |_, notification_group, session| {
+                    obj.handle_notifications(notification_group, session);
+                }
+            ));
+            client_manager.connect_update_notification(clone!(
+                #[weak]
+                obj,
+                move |_, chat_id, notification, session| {
+                    obj.handle_notification_update(chat_id, notification, session);
+                }
+            ));
 
             // Devel profile
             if config::PROFILE == "Devel" {
@@ -190,95 +196,124 @@ impl Window {
         };
 
         for notification in notification_group.0.added_notifications {
-            let notification_id = notification.id;
-
-            let notification = match notification.r#type {
-                tdlib::enums::NotificationType::NewMessage(data) => {
-                    let message = chat.cache_message(data.message);
-                    let mut body = strings::message_content(&message);
-
-                    // Add the sender's name to the body if the chat is a group
-                    if matches!(chat.chat_type(), model::ChatType::BasicGroup(_))
-                        || matches!(chat.chat_type(), model::ChatType::Supergroup(s) if !s.is_channel())
-                    {
-                        let sender_name = strings::message_sender(&message.sender(), true);
-                        body.insert_str(0, &(sender_name + ": "));
-                    }
-
-                    let notification = gio::Notification::new(&chat.title());
-                    notification.set_body(Some(&body));
-
-                    Some(notification)
-                }
-                tdlib::enums::NotificationType::NewCall(_) => {
-                    let body = gettext("Incoming call");
-                    let notification = gio::Notification::new(&chat.title());
-                    notification.set_body(Some(&body));
-
-                    Some(notification)
-                }
-                _ => None,
-            };
-
-            if let Some(notification) = notification {
-                notification.set_default_action_and_target_value(
-                    "app.select-chat",
-                    Some(&(session.client_().id(), chat.id()).to_variant()),
-                );
-
-                if let Some(avatar) = chat.avatar() {
-                    let avatar_file = &avatar.0;
-                    if avatar_file.local.is_downloading_completed {
-                        if let Ok(texture) = gdk::Texture::from_filename(&avatar_file.local.path) {
-                            notification.set_icon(&texture);
-                        }
-                        app.send_notification(Some(&notification_id.to_string()), &notification);
-                    } else {
-                        app.send_notification(Some(&notification_id.to_string()), &notification);
-
-                        let file_id = avatar_file.id;
-                        utils::spawn(clone!(
-                            #[weak(rename_to = _obj)]
-                            self,
-                            #[weak]
-                            session,
-                            #[weak]
-                            app,
-                            async move {
-                                match session.download_file(file_id).await {
-                                    Ok(file) => {
-                                        match gdk::Texture::from_filename(&file.local.path) {
-                                            Ok(texture) => {
-                                                notification.set_icon(&texture);
-
-                                                app.send_notification(
-                                                    Some(&notification_id.to_string()),
-                                                    &notification,
-                                                );
-                                            }
-                                            Err(e) => {
-                                                log::warn!(
-                                                    "Failed to load downloaded avatar '{}': {e:?}",
-                                                    file.local.path
-                                                );
-                                            }
-                                        }
-                                    }
-                                    Err(e) => {
-                                        log::warn!("Failed to download an avatar: {e:?}");
-                                    }
-                                }
-                            }
-                        ));
-                    }
-                } else {
-                    app.send_notification(Some(&notification_id.to_string()), &notification);
-                }
-            }
+            self.send_notification(&app, session, &chat, notification);
         }
 
         for notification_id in notification_group.0.removed_notification_ids {
             app.withdraw_notification(&notification_id.to_string());
+        }
+    }
+
+    fn handle_notification_update(
+        &self,
+        chat_id: ChatId,
+        notification: model::BoxedNotification,
+        session: &model::ClientStateSession,
+    ) {
+        let Some(chat) = session.try_chat(chat_id) else {
+            log::warn!(
+                "Skipping notification update {} for unknown chat {}",
+                notification.0.id,
+                chat_id
+            );
+            return;
+        };
+
+        let app = self.application().unwrap();
+        self.send_notification(&app, session, &chat, notification.0);
+    }
+
+    fn send_notification(
+        &self,
+        app: &gtk::Application,
+        session: &model::ClientStateSession,
+        chat: &model::Chat,
+        notification: tdlib::types::Notification,
+    ) {
+        let notification_id = notification.id;
+
+        let notification = match notification.r#type {
+            tdlib::enums::NotificationType::NewMessage(data) => {
+                let message = chat.cache_message(data.message);
+                let mut body = strings::message_content(&message);
+
+                // Add the sender's name to the body if the chat is a group
+                if matches!(chat.chat_type(), model::ChatType::BasicGroup(_))
+                    || matches!(chat.chat_type(), model::ChatType::Supergroup(s) if !s.is_channel())
+                {
+                    let sender_name = strings::message_sender(&message.sender(), true);
+                    body.insert_str(0, &(sender_name + ": "));
+                }
+
+                let notification = gio::Notification::new(&chat.title());
+                notification.set_body(Some(&body));
+
+                Some(notification)
+            }
+            tdlib::enums::NotificationType::NewCall(_) => {
+                let body = gettext("Incoming call");
+                let notification = gio::Notification::new(&chat.title());
+                notification.set_body(Some(&body));
+
+                Some(notification)
+            }
+            _ => None,
+        };
+
+        if let Some(notification) = notification {
+            notification.set_default_action_and_target_value(
+                "app.select-chat",
+                Some(&(session.client_().id(), chat.id()).to_variant()),
+            );
+
+            if let Some(avatar) = chat.avatar() {
+                let avatar_file = &avatar.0;
+                if avatar_file.local.is_downloading_completed {
+                    if let Ok(texture) = gdk::Texture::from_filename(&avatar_file.local.path) {
+                        notification.set_icon(&texture);
+                    }
+                    app.send_notification(Some(&notification_id.to_string()), &notification);
+                } else {
+                    app.send_notification(Some(&notification_id.to_string()), &notification);
+
+                    let file_id = avatar_file.id;
+                    utils::spawn(clone!(
+                        #[weak(rename_to = _obj)]
+                        self,
+                        #[weak]
+                        session,
+                        #[weak]
+                        app,
+                        async move {
+                            match session.download_file(file_id).await {
+                                Ok(file) => {
+                                    match gdk::Texture::from_filename(&file.local.path) {
+                                        Ok(texture) => {
+                                            notification.set_icon(&texture);
+
+                                            app.send_notification(
+                                                Some(&notification_id.to_string()),
+                                                &notification,
+                                            );
+                                        }
+                                        Err(e) => {
+                                            log::warn!(
+                                                "Failed to load downloaded avatar '{}': {e:?}",
+                                                file.local.path
+                                            );
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    log::warn!("Failed to download an avatar: {e:?}");
+                                }
+                            }
+                        }
+                    ));
+                }
+            } else {
+                app.send_notification(Some(&notification_id.to_string()), &notification);
+            }
         }
     }
 

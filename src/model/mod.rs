@@ -52,6 +52,7 @@ use tdlib::types::ChatNotificationSettings;
 use tdlib::types::ChatPermissions;
 use tdlib::types::DraftMessage;
 use tdlib::types::FormattedText;
+use tdlib::types::Notification;
 use tdlib::types::ScopeNotificationSettings;
 use tdlib::types::UpdateNotificationGroup;
 
@@ -124,6 +125,10 @@ impl BoxedChatListType {
         }
     }
 }
+
+#[derive(Clone, Debug, glib::Boxed)]
+#[boxed_type(name = "BoxedNotification")]
+pub(crate) struct BoxedNotification(pub(crate) Notification);
 
 #[derive(Clone, Debug, glib::Boxed)]
 #[boxed_type(name = "BoxedUpdateNotificationGroup")]

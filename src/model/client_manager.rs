@@ -60,6 +60,13 @@ mod imp {
                             model::ClientStateSession::static_type(),
                         ])
                         .build(),
+                    Signal::builder("update-notification")
+                        .param_types([
+                            i64::static_type(),
+                            model::BoxedNotification::static_type(),
+                            model::ClientStateSession::static_type(),
+                        ])
+                        .build(),
                 ]
             })
         }
@@ -204,6 +211,18 @@ impl ClientManager {
         );
     }
 
+    pub(super) fn emit_update_notification(
+        &self,
+        chat_id: i64,
+        notification: tdlib::types::Notification,
+        session: &model::ClientStateSession,
+    ) {
+        self.emit_by_name::<()>(
+            "update-notification",
+            &[&chat_id, &model::BoxedNotification(notification), session],
+        );
+    }
+
     pub(crate) fn connect_client_removed<F: Fn(&Self, &model::Client) + 'static>(
         &self,
         f: F,
@@ -242,6 +261,24 @@ impl ClientManager {
             let session: &model::ClientStateSession = values[2].get().unwrap();
 
             f(obj, notification_group, session);
+
+            None
+        })
+    }
+
+    pub(crate) fn connect_update_notification<
+        F: Fn(&Self, i64, model::BoxedNotification, &model::ClientStateSession) + 'static,
+    >(
+        &self,
+        f: F,
+    ) -> glib::SignalHandlerId {
+        self.connect_local("update-notification", true, move |values| {
+            let obj: &Self = values[0].get().unwrap();
+            let chat_id: i64 = values[1].get().unwrap();
+            let notification: model::BoxedNotification = values[2].get().unwrap();
+            let session: &model::ClientStateSession = values[3].get().unwrap();
+
+            f(obj, chat_id, notification, session);
 
             None
         })

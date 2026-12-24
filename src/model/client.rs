@@ -124,7 +124,7 @@ impl Client {
         if let Err(e) = tdlib::functions::set_option(
             "notification_group_count_max".to_string(),
             Some(tdlib::enums::OptionValue::Integer(
-                tdlib::types::OptionValueInteger { value: 5 },
+                tdlib::types::OptionValueInteger { value: 25 },
             )),
             self.id(),
         )
@@ -132,6 +132,21 @@ impl Client {
         {
             log::warn!(
                 "Error setting the notification_group_count_max option: {:?}",
+                e
+            );
+        }
+
+        if let Err(e) = tdlib::functions::set_option(
+            "notification_group_size_max".to_string(),
+            Some(tdlib::enums::OptionValue::Integer(
+                tdlib::types::OptionValueInteger { value: 10 },
+            )),
+            self.id(),
+        )
+        .await
+        {
+            log::warn!(
+                "Error setting the notification_group_size_max option: {:?}",
                 e
             );
         }
