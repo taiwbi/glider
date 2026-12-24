@@ -536,6 +536,11 @@ impl ClientStateSession {
             File(update) => {
                 self.handle_file_update(update.file);
             }
+            NotificationGroup(group) => {
+                self.client_()
+                    .client_manager_()
+                    .emit_update_notification_group(group, self);
+            }
             ScopeNotificationSettings(update) => {
                 use tdlib::enums::NotificationSettingsScope::*;
 

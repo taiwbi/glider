@@ -193,6 +193,17 @@ impl ClientManager {
         self.emit_by_name::<()>("client-logged-in", &[&client]);
     }
 
+    pub(super) fn emit_update_notification_group(
+        &self,
+        group: tdlib::types::UpdateNotificationGroup,
+        session: &model::ClientStateSession,
+    ) {
+        self.emit_by_name::<()>(
+            "update-notification-group",
+            &[&model::BoxedUpdateNotificationGroup(group), session],
+        );
+    }
+
     pub(crate) fn connect_client_removed<F: Fn(&Self, &model::Client) + 'static>(
         &self,
         f: F,
@@ -248,30 +259,17 @@ impl ClientManager {
     pub(crate) fn handle_update(&self, update: tdlib::enums::Update, id: ClientId) {
         let mut list = self.imp().0.borrow_mut();
         if let Entry::Occupied(entry) = list.entry(id) {
-            if let tdlib::enums::Update::NotificationGroup(group) = update {
-                let session = entry
-                    .get()
-                    .state()
-                    .and_downcast::<model::ClientStateSession>()
-                    .unwrap();
+            let client = entry.get().to_owned();
+            drop(list);
 
-                self.emit_by_name::<()>(
-                    "update-notification-group",
-                    &[&model::BoxedUpdateNotificationGroup(group), &session],
-                );
+            if matches!(
+                &update,
+                tdlib::enums::Update::AuthorizationState(state)
+                    if state.authorization_state == tdlib::enums::AuthorizationState::Closed)
+            {
+                client.remove();
             } else {
-                let client = entry.get().to_owned();
-                drop(list);
-
-                if matches!(
-                    &update,
-                    tdlib::enums::Update::AuthorizationState(state)
-                        if state.authorization_state == tdlib::enums::AuthorizationState::Closed)
-                {
-                    client.remove();
-                } else {
-                    client.handle_update(update);
-                }
+                client.handle_update(update);
             }
         }
     }

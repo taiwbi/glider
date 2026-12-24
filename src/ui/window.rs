@@ -180,7 +180,14 @@ impl Window {
     ) {
         let app = self.application().unwrap();
 
-        let chat = session.chat(notification_group.0.chat_id);
+        let Some(chat) = session.try_chat(notification_group.0.chat_id) else {
+            log::warn!(
+                "Skipping notification group {} for unknown chat {}",
+                notification_group.0.notification_group_id,
+                notification_group.0.chat_id
+            );
+            return;
+        };
 
         for notification in notification_group.0.added_notifications {
             let notification_id = notification.id;
@@ -240,14 +247,22 @@ impl Window {
                             async move {
                                 match session.download_file(file_id).await {
                                     Ok(file) => {
-                                        let texture =
-                                            gdk::Texture::from_filename(file.local.path).unwrap();
-                                        notification.set_icon(&texture);
+                                        match gdk::Texture::from_filename(&file.local.path) {
+                                            Ok(texture) => {
+                                                notification.set_icon(&texture);
 
-                                        app.send_notification(
-                                            Some(&notification_id.to_string()),
-                                            &notification,
-                                        );
+                                                app.send_notification(
+                                                    Some(&notification_id.to_string()),
+                                                    &notification,
+                                                );
+                                            }
+                                            Err(e) => {
+                                                log::warn!(
+                                                    "Failed to load downloaded avatar '{}': {e:?}",
+                                                    file.local.path
+                                                );
+                                            }
+                                        }
                                     }
                                     Err(e) => {
                                         log::warn!("Failed to download an avatar: {e:?}");
