@@ -95,8 +95,10 @@ fi
 
 if [[ "$PROFILE" == "development" ]]; then
   MESON_BUILDTYPE="debug"
+  APP_ID="ir.taiwbi.Glider.Devel"
 else
   MESON_BUILDTYPE="release"
+  APP_ID="ir.taiwbi.Glider"
 fi
 
 BUILD_DIR="$WORK_DIR/glider-build-$PROFILE"
@@ -297,6 +299,33 @@ fi
 meson compile -C "$BUILD_DIR"
 meson install -C "$BUILD_DIR"
 glib-compile-schemas "$PREFIX/share/glib-2.0/schemas"
+
+# Register the dev desktop entry and icons with the user's desktop environment so
+# GNOME Shell recognizes the app ID and accepts GNotifications.
+if [[ "$PROFILE" == "development" ]]; then
+  USER_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+  USER_APPS_DIR="$USER_DATA_DIR/applications"
+  USER_ICONS_SCALABLE="$USER_DATA_DIR/icons/hicolor/scalable/apps"
+  USER_ICONS_SYMBOLIC="$USER_DATA_DIR/icons/hicolor/symbolic/apps"
+  mkdir -p "$USER_APPS_DIR" "$USER_ICONS_SCALABLE" "$USER_ICONS_SYMBOLIC"
+
+  if [[ -f "$PREFIX/share/applications/$APP_ID.desktop" ]]; then
+    sed "s|^Exec=.*|Exec=\"$SOURCE_DIR/build-aux/run-native.sh\" --dev --run-only|" \
+      "$PREFIX/share/applications/$APP_ID.desktop" > "$USER_APPS_DIR/$APP_ID.desktop"
+    if command -v update-desktop-database >/dev/null 2>&1; then
+      update-desktop-database -q "$USER_APPS_DIR" || true
+    fi
+  fi
+  if [[ -f "$PREFIX/share/icons/hicolor/scalable/apps/$APP_ID.svg" ]]; then
+    cp -f "$PREFIX/share/icons/hicolor/scalable/apps/$APP_ID.svg" "$USER_ICONS_SCALABLE/"
+  fi
+  if [[ -f "$PREFIX/share/icons/hicolor/symbolic/apps/$APP_ID-symbolic.svg" ]]; then
+    cp -f "$PREFIX/share/icons/hicolor/symbolic/apps/$APP_ID-symbolic.svg" "$USER_ICONS_SYMBOLIC/"
+  fi
+  if command -v gtk4-update-icon-cache >/dev/null 2>&1; then
+    gtk4-update-icon-cache -q -t -f "$USER_DATA_DIR/icons/hicolor" || true
+  fi
+fi
 
 echo "==> Built native binary: $BIN_PATH"
 
