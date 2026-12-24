@@ -98,6 +98,8 @@ mod imp {
         #[property(get)]
         pub(super) avatar: RefCell<Option<model::Avatar>>,
         #[property(get)]
+        pub(super) last_read_inbox_message_id: Cell<MessageId>,
+        #[property(get)]
         pub(super) last_read_outbox_message_id: Cell<MessageId>,
         #[property(get)]
         pub(super) is_marked_as_unread: Cell<bool>,
@@ -217,6 +219,8 @@ impl Chat {
             .replace(td_chat.block_list.map(model::BoxedBlockList));
         imp.title.replace(td_chat.title);
         imp.avatar.replace(td_chat.photo.map(model::Avatar::from));
+        imp.last_read_inbox_message_id
+            .set(td_chat.last_read_inbox_message_id);
         imp.last_read_outbox_message_id
             .set(td_chat.last_read_outbox_message_id);
         imp.is_marked_as_unread.set(td_chat.is_marked_as_unread);
@@ -290,7 +294,10 @@ impl Chat {
                 }
             }
             ChatPhoto(update) => self.set_avatar(update.photo.map(Into::into)),
-            ChatReadInbox(update) => self.set_unread_count(update.unread_count),
+            ChatReadInbox(update) => {
+                self.set_last_read_inbox_message_id(update.last_read_inbox_message_id);
+                self.set_unread_count(update.unread_count);
+            }
             ChatReadOutbox(update) => {
                 self.set_last_read_outbox_message_id(update.last_read_outbox_message_id);
             }
@@ -399,6 +406,14 @@ impl Chat {
         }
         self.imp().avatar.replace(avatar);
         self.notify_avatar();
+    }
+
+    fn set_last_read_inbox_message_id(&self, id: MessageId) {
+        if self.last_read_inbox_message_id() == id {
+            return;
+        }
+        self.imp().last_read_inbox_message_id.set(id);
+        self.notify_last_read_inbox_message_id();
     }
 
     fn set_last_read_outbox_message_id(&self, id: MessageId) {
@@ -1201,6 +1216,20 @@ pub(crate) mod tests {
         chat.update_sent_message(100, td_message(2));
         assert_eq!(chat.message(2), Some(original.clone()));
         assert_eq!(chat.last_message(), Some(original));
+    }
+
+    #[test]
+    fn read_inbox_update_tracks_last_read_id_and_unread_count() {
+        let chat = chat();
+        chat.handle_update(tdlib::enums::Update::ChatReadInbox(
+            tdlib::types::UpdateChatReadInbox {
+                chat_id: 7,
+                last_read_inbox_message_id: 500,
+                unread_count: 42,
+            },
+        ));
+        assert_eq!(chat.last_read_inbox_message_id(), 500);
+        assert_eq!(chat.unread_count(), 42);
     }
 
     #[test]

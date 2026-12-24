@@ -274,6 +274,7 @@ impl ForumTopicList {
                 if let Some(topic) = self.get(data.forum_topic_id) {
                     topic.update_state(
                         data.is_pinned,
+                        data.last_read_inbox_message_id,
                         data.last_read_outbox_message_id,
                         data.unread_mention_count,
                         data.notification_settings.clone(),

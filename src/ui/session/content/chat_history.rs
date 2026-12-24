@@ -3,6 +3,7 @@ use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -18,6 +19,15 @@ use crate::model;
 use crate::strings;
 use crate::ui;
 use crate::utils;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScrollAlignment {
+    Center,
+    Top,
+}
+
+const UNREAD_TOP_MARGIN: f64 = 6.0;
+const VIEW_MESSAGES_DEBOUNCE_MS: u64 = 120;
 
 mod imp {
     use super::*;
@@ -65,11 +75,12 @@ mod imp {
         pub(super) message_menu: OnceCell<gtk::PopoverMenu>,
         pub(super) focus_after_menu: Cell<bool>,
         pub(super) is_auto_scrolling: Cell<bool>,
+        pub(super) is_initializing_history: Cell<bool>,
         pub(super) is_loading_messages: Cell<bool>,
         pub(super) sticky: Cell<bool>,
         pub(super) root_page: Cell<bool>,
-        pub(super) viewed_message_ids: RefCell<HashSet<i64>>,
-        pub(super) viewed_message_ids_changed: Cell<bool>,
+        pub(super) reported_viewed_message_ids: RefCell<HashSet<i64>>,
+        pub(super) view_messages_source: RefCell<Option<glib::SourceId>>,
         pub(super) target_highlight_message_id: RefCell<Option<i64>>,
         pub(super) pending_scroll_message_id: Cell<Option<i64>>,
         pub(super) centering_generation: Cell<u64>,
@@ -250,11 +261,14 @@ mod imp {
                 #[weak]
                 obj,
                 move |adj| {
-                    obj.view_messages();
+                    obj.schedule_view_messages();
 
                     let imp = obj.imp();
 
-                    if !obj.is_active_page() || imp.is_loading_messages.get() {
+                    if !obj.is_active_page()
+                        || imp.is_initializing_history.get()
+                        || imp.is_loading_messages.get()
+                    {
                         return;
                     }
 
@@ -274,65 +288,16 @@ mod imp {
                         }
                     } else {
                         obj.set_sticky(is_at_end && is_at_bottom);
-
-                        let Some(model) = model else {
-                            return;
-                        };
-
-                        // Load newer messages when nearing the bottom of a history with a gap
-                        if !is_at_end && adj.value() + adj.page_size() * 2.0 >= adj.upper() {
-                            imp.is_loading_messages.set(true);
-
-                            utils::spawn(clone!(
-                                #[weak]
-                                obj,
-                                #[weak]
-                                model,
-                                async move {
-                                    let result = model.load_newer_messages(10).await;
-                                    if obj.imp().model.borrow().as_ref() != Some(&model) {
-                                        return;
-                                    }
-                                    obj.imp().is_loading_messages.set(false);
-                                    if let Err(model::ChatHistoryError::Tdlib(e)) = result {
-                                        log::warn!("Couldn't load newer chat messages: {:?}", e);
-                                        obj.comments_load_error();
-                                    } else {
-                                        obj.update_comments_empty();
-                                    }
-                                }
-                            ));
-                            return;
-                        }
-
-                        if adj.value() >= adj.page_size() * 2.0
-                            && adj.upper() > adj.page_size() * 2.0
-                        {
-                            return;
-                        }
-
-                        imp.is_loading_messages.set(true);
-
-                        utils::spawn(clone!(
-                            #[weak]
-                            obj,
-                            #[weak]
-                            model,
-                            async move {
-                                let result = model.load_older_messages(2).await;
-                                if obj.imp().model.borrow().as_ref() != Some(&model) {
-                                    return;
-                                }
-                                obj.imp().is_loading_messages.set(false);
-                                if let Err(model::ChatHistoryError::Tdlib(e)) = result {
-                                    log::warn!("Couldn't load more chat messages: {:?}", e);
-                                    obj.comments_load_error();
-                                } else {
-                                    obj.update_comments_empty();
-                                }
-                            }
-                        ));
+                        obj.maybe_load_more_messages();
                     }
+                }
+            ));
+
+            adj.connect_page_size_notify(clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.schedule_view_messages();
                 }
             ));
 
@@ -342,8 +307,11 @@ mod imp {
                 move |_| {
                     let imp = obj.imp();
 
-                    // Don't snap to bottom while scroll-to is running, or it'll undo the centering
-                    if !obj.is_active_page() || imp.scroll_to_active.get() {
+                    // Don't snap to bottom while initial load or scroll-to is running
+                    if !obj.is_active_page()
+                        || imp.is_initializing_history.get()
+                        || imp.scroll_to_active.get()
+                    {
                         return;
                     }
 
@@ -426,6 +394,7 @@ mod imp {
         }
 
         fn dispose(&self) {
+            self.obj().cancel_view_messages();
             if let Some(topic) = self.forum_topic.take() {
                 if let Some(handler) = self.forum_handler.take() {
                     topic.disconnect(handler);
@@ -474,12 +443,13 @@ mod imp {
                             .unwrap()
                             .set_value(position);
                     }
-                    obj.view_messages();
+                    obj.schedule_view_messages();
                 }
             ));
         }
 
         fn unmap(&self) {
+            self.obj().cancel_view_messages();
             if self.obj().chat().is_some() {
                 self.saved_scroll_position
                     .set(Some(self.list_view.vadjustment().unwrap().value()));
@@ -580,32 +550,6 @@ impl ChatHistory {
                 }
                 match result {
                     Ok(thread) => {
-                        let read_id = thread.last_read_message_id();
-                        if read_id < thread.last_message_id() {
-                            let anchor = if read_id == 0 { thread.id() } else { read_id };
-                            if let Ok(messages) = thread.history(anchor, -49, 50).await {
-                                if obj.imp().thread_generation.get() != generation
-                                    || !obj.is_active_page()
-                                {
-                                    return;
-                                }
-                                let scope = model::ChatHistoryScope::Thread(thread.clone());
-                                if let Some(id) = messages
-                                    .iter()
-                                    .filter(|message| {
-                                        message.id() > read_id && scope.contains(message)
-                                    })
-                                    .map(|message| message.id())
-                                    .min()
-                                {
-                                    obj.set_pending_scroll_to_message(id);
-                                }
-                            }
-                        }
-                        if obj.imp().thread_generation.get() != generation || !obj.is_active_page()
-                        {
-                            return;
-                        }
                         let chat = thread.chat();
                         obj.imp().thread.replace(Some(thread));
                         obj.set_chat(Some(&chat));
@@ -696,7 +640,7 @@ impl ChatHistory {
                 #[weak(rename_to = obj)]
                 self,
                 async move {
-                    obj.load_initial_history(&model).await;
+                    obj.load_opening_history(&model).await;
                 }
             ));
         } else if let Some(source) = self.comments_source() {
@@ -816,17 +760,34 @@ impl ChatHistory {
         }
     }
 
-    pub(crate) fn add_to_viewed_message_ids(&self, message_id: i64) {
+    pub(crate) fn schedule_view_messages(&self) {
         let imp = self.imp();
-        if imp.viewed_message_ids.borrow_mut().insert(message_id) {
-            imp.viewed_message_ids_changed.set(true);
+        if !self.is_active_page()
+            || !self.is_mapped()
+            || imp.is_initializing_history.get()
+            || imp.scroll_to_active.get()
+            || imp.is_auto_scrolling.get()
+            || imp.view_messages_source.borrow().is_some()
+        {
+            return;
         }
+        let source_id = glib::timeout_add_local_once(
+            Duration::from_millis(VIEW_MESSAGES_DEBOUNCE_MS),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move || {
+                    obj.imp().view_messages_source.replace(None);
+                    obj.view_messages();
+                }
+            ),
+        );
+        imp.view_messages_source.replace(Some(source_id));
     }
 
-    pub(crate) fn remove_from_viewed_message_ids(&self, message_id: i64) {
-        let imp = self.imp();
-        if imp.viewed_message_ids.borrow_mut().remove(&message_id) {
-            imp.viewed_message_ids_changed.set(true);
+    fn cancel_view_messages(&self) {
+        if let Some(source_id) = self.imp().view_messages_source.take() {
+            source_id.remove();
         }
     }
 
@@ -1014,9 +975,11 @@ impl ChatHistory {
 
         imp.pinned_generation
             .set(imp.pinned_generation.get().wrapping_add(1));
-        imp.viewed_message_ids.borrow_mut().clear();
-        imp.viewed_message_ids_changed.set(false);
+        self.cancel_view_messages();
+        imp.reported_viewed_message_ids.borrow_mut().clear();
+        imp.is_initializing_history.set(false);
         imp.is_loading_messages.set(false);
+        imp.scrolled_window.vscrollbar().set_visible(true);
         imp.model.take();
         imp.sponsored_message_list.take();
         imp.thread_error.set(false);
@@ -1082,7 +1045,10 @@ impl ChatHistory {
             model.connect_items_changed(clone!(
                 #[weak(rename_to = obj)]
                 self,
-                move |_, _, _, _| obj.update_comments_empty()
+                move |_, _, _, _| {
+                    obj.update_comments_empty();
+                    obj.schedule_view_messages();
+                }
             ));
 
             // Request sponsored message, if needed
@@ -1140,9 +1106,8 @@ impl ChatHistory {
                     if let Some(target_message_id) = obj.imp().pending_scroll_message_id.take() {
                         obj.scroll_to_message_inner(target_message_id).await;
                         obj.update_comments_empty();
-                        obj.view_messages();
                     } else {
-                        obj.load_initial_history(&model).await;
+                        obj.load_opening_history(&model).await;
                     }
                 }
             ));
@@ -1166,12 +1131,12 @@ impl ChatHistory {
                 self,
                 move |_, message, old_id| {
                     let imp = obj.imp();
-                    let was_viewed = imp.viewed_message_ids.borrow_mut().remove(&old_id);
-                    if was_viewed {
-                        if obj.scope().contains(&message) {
-                            imp.viewed_message_ids.borrow_mut().insert(message.id());
-                        }
-                        imp.viewed_message_ids_changed.set(true);
+                    if imp.reported_viewed_message_ids.borrow_mut().remove(&old_id)
+                        && obj.scope().contains(&message)
+                    {
+                        imp.reported_viewed_message_ids
+                            .borrow_mut()
+                            .insert(message.id());
                     }
                     if *imp.target_highlight_message_id.borrow() == Some(old_id) {
                         imp.target_highlight_message_id.replace(Some(message.id()));
@@ -1284,15 +1249,223 @@ impl ChatHistory {
             move || {
                 let imp = obj.imp();
                 let adj = imp.list_view.vadjustment().unwrap();
-                adj.set_value(adj.upper() - adj.page_size());
+                let target = (adj.upper() - adj.page_size()).max(adj.lower());
+                adj.set_value(target);
+                if adj.value() + adj.page_size() + 5.0 >= adj.upper() {
+                    imp.is_auto_scrolling.set(false);
+                    obj.update_sticky_state();
+                }
+                obj.schedule_view_messages();
             }
         ));
+    }
+
+    fn update_sticky_state(&self) {
+        let imp = self.imp();
+        let adj = imp.list_view.vadjustment().unwrap();
+        let is_at_end = imp
+            .model
+            .borrow()
+            .as_ref()
+            .map(|m| m.is_at_end())
+            .unwrap_or(true);
+        let is_at_bottom = adj.value() + adj.page_size() + 5.0 >= adj.upper();
+        self.set_sticky(is_at_end && is_at_bottom);
+    }
+
+    fn maybe_load_newer_messages(&self) -> bool {
+        let imp = self.imp();
+        if !self.is_active_page()
+            || imp.is_initializing_history.get()
+            || imp.is_loading_messages.get()
+            || imp.scroll_to_active.get()
+            || imp.is_auto_scrolling.get()
+        {
+            return false;
+        }
+
+        let Some(model) = imp.model.borrow().clone() else {
+            return false;
+        };
+        let adj = imp.list_view.vadjustment().unwrap();
+
+        if !model.is_at_end() && adj.value() + adj.page_size() * 2.0 >= adj.upper() {
+            imp.is_loading_messages.set(true);
+
+            utils::spawn(clone!(
+                #[weak(rename_to = obj)]
+                self,
+                #[weak]
+                model,
+                async move {
+                    let result = model.load_newer_messages(20).await;
+                    if obj.imp().model.borrow().as_ref() != Some(&model) {
+                        return;
+                    }
+                    obj.imp().is_loading_messages.set(false);
+                    if let Err(model::ChatHistoryError::Tdlib(e)) = result {
+                        log::warn!("Couldn't load newer chat messages: {:?}", e);
+                        obj.comments_load_error();
+                    } else {
+                        obj.update_comments_empty();
+                        obj.update_sticky_state();
+                        obj.schedule_view_messages();
+                    }
+                }
+            ));
+            return true;
+        }
+
+        false
+    }
+
+    fn maybe_load_more_messages(&self) {
+        if self.maybe_load_newer_messages() {
+            return;
+        }
+
+        let imp = self.imp();
+        if !self.is_active_page()
+            || imp.is_initializing_history.get()
+            || imp.is_loading_messages.get()
+            || imp.scroll_to_active.get()
+            || imp.is_auto_scrolling.get()
+        {
+            return;
+        }
+
+        let Some(model) = imp.model.borrow().clone() else {
+            return;
+        };
+        let adj = imp.list_view.vadjustment().unwrap();
+
+        if adj.value() >= adj.page_size() * 2.0 && adj.upper() > adj.page_size() * 2.0 {
+            return;
+        }
+
+        imp.is_loading_messages.set(true);
+
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[weak]
+            model,
+            async move {
+                let result = model.load_older_messages(2).await;
+                if obj.imp().model.borrow().as_ref() != Some(&model) {
+                    return;
+                }
+                obj.imp().is_loading_messages.set(false);
+                if let Err(model::ChatHistoryError::Tdlib(e)) = result {
+                    log::warn!("Couldn't load more chat messages: {:?}", e);
+                    obj.comments_load_error();
+                } else {
+                    obj.update_comments_empty();
+                    obj.schedule_view_messages();
+                }
+            }
+        ));
+    }
+
+    /// Opens the chat at the first unread message when unread messages exist,
+    /// otherwise loads from the latest message at the bottom.
+    async fn load_opening_history(&self, model: &model::ChatHistoryModel) {
+        let target = self
+            .chat()
+            .and_then(|chat| self.scope().unread_open_target(&chat));
+        if let Some(target) = target {
+            if self.load_unread_history(model, target).await {
+                return;
+            }
+            if self.imp().model.borrow().as_ref() != Some(model) {
+                return;
+            }
+        }
+        self.load_initial_history(model).await;
+    }
+
+    async fn load_unread_history(
+        &self,
+        model: &model::ChatHistoryModel,
+        target: model::UnreadOpenTarget,
+    ) -> bool {
+        let imp = self.imp();
+
+        self.cancel_view_messages();
+        imp.is_initializing_history.set(true);
+        imp.is_loading_messages.set(true);
+        imp.scroll_to_active.set(true);
+        imp.is_auto_scrolling.set(false);
+        self.set_sticky(false);
+
+        let scrollbar = imp.scrolled_window.vscrollbar();
+        scrollbar.set_visible(false);
+
+        if imp.thread.borrow().is_some() || self.forum_topic().is_some() {
+            self.thread_status(
+                &if self.forum_topic().is_some() {
+                    gettext("Loading messages…")
+                } else {
+                    gettext("Loading comments…")
+                },
+                true,
+                false,
+            );
+        }
+
+        let result = match target {
+            model::UnreadOpenTarget::AfterMessageId(read_id) => {
+                model.load_from_last_read(read_id).await
+            }
+            model::UnreadOpenTarget::OldestUnread(unread_count) => {
+                model.load_from_oldest_unread(unread_count).await
+            }
+        };
+
+        if imp.model.borrow().as_ref() != Some(model) {
+            return true;
+        }
+
+        imp.is_loading_messages.set(false);
+        scrollbar.set_visible(true);
+
+        let first_unread_id = match result {
+            Ok(Some(id)) => id,
+            Ok(None) => {
+                imp.scroll_to_active.set(false);
+                imp.is_initializing_history.set(false);
+                return false;
+            }
+            Err(e) => {
+                log::warn!("Couldn't load unread chat history: {e}");
+                imp.scroll_to_active.set(false);
+                imp.is_initializing_history.set(false);
+                return false;
+            }
+        };
+
+        imp.thread_error.set(false);
+        self.update_comments_empty();
+
+        let Some(position) = self.find_position_by_message_id(first_unread_id) else {
+            model.reset_to_latest();
+            imp.scroll_to_active.set(false);
+            imp.is_initializing_history.set(false);
+            return false;
+        };
+
+        imp.is_initializing_history.set(false);
+        self.jump_to_position(position);
+        self.start_positioning(first_unread_id, ScrollAlignment::Top, false);
+        true
     }
 
     /// Loads history from the chat's last message until the viewport fills, then sticks to bottom.
     async fn load_initial_history(&self, model: &model::ChatHistoryModel) {
         let imp = self.imp();
 
+        self.cancel_view_messages();
+        imp.is_initializing_history.set(true);
         imp.is_loading_messages.set(true);
 
         let scrollbar = imp.scrolled_window.vscrollbar();
@@ -1335,6 +1508,7 @@ impl ChatHistory {
         scrollbar.set_visible(true);
 
         imp.is_loading_messages.set(false);
+        imp.is_initializing_history.set(false);
         self.set_sticky(true);
         self.scroll_down();
 
@@ -1346,67 +1520,114 @@ impl ChatHistory {
                 self.update_comments_empty();
             }
         }
-        self.view_messages();
+        self.schedule_view_messages();
     }
 
     pub(crate) fn view_messages(&self) {
         let imp = self.imp();
 
-        if !self.is_active_page() || !self.is_mapped() {
+        if !self.is_active_page()
+            || !self.is_mapped()
+            || imp.is_initializing_history.get()
+            || imp.scroll_to_active.get()
+            || imp.is_auto_scrolling.get()
+        {
             return;
         }
-        if imp.viewed_message_ids_changed.get() {
-            imp.viewed_message_ids_changed.set(false);
 
-            let chat = self.chat().unwrap();
-            let chat_id = chat.id();
-            let client_id = chat.session_().client_().id();
-            let scope = self.scope();
-            let source = match &scope {
-                model::ChatHistoryScope::Forum(_) => {
-                    Some(tdlib::enums::MessageSource::ForumTopicHistory)
-                }
-                model::ChatHistoryScope::Thread(_) => {
-                    Some(tdlib::enums::MessageSource::MessageThreadHistory)
-                }
-                model::ChatHistoryScope::DirectMessages(_) => {
-                    Some(tdlib::enums::MessageSource::DirectMessagesChatTopicHistory)
-                }
-                model::ChatHistoryScope::Chat => None,
-            };
-            let viewed_message_ids =
-                Vec::from_iter(imp.viewed_message_ids.borrow().iter().copied());
+        let Some(chat) = self.chat() else {
+            return;
+        };
+        let adj = imp.list_view.vadjustment().unwrap();
+        let viewport_height = adj.page_size().min(imp.list_view.height() as f64);
+        if viewport_height <= 0.0 {
+            return;
+        }
 
-            utils::spawn(clone!(
-                #[weak(rename_to = obj)]
-                self,
-                async move {
-                    if !obj.is_active_page()
-                        || !obj.is_mapped()
-                        || obj.chat().as_ref() != Some(&chat)
-                        || obj.scope() != scope
-                    {
-                        return;
+        let scope = self.scope();
+        let mut visible_ids = Vec::new();
+        let mut next_child = imp.list_view.first_child();
+        while let Some(child) = next_child {
+            collect_visible_message_ids(
+                &child,
+                &imp.list_view,
+                viewport_height,
+                &scope,
+                &mut visible_ids,
+            );
+            next_child = child.next_sibling();
+        }
+
+        let new_ids: Vec<i64> = {
+            let mut reported = imp.reported_viewed_message_ids.borrow_mut();
+            visible_ids
+                .into_iter()
+                .filter(|&id| reported.insert(id))
+                .collect()
+        };
+
+        if new_ids.is_empty() {
+            return;
+        }
+
+        let chat_id = chat.id();
+        let client_id = chat.session_().client_().id();
+        let source = match &scope {
+            model::ChatHistoryScope::Forum(_) => {
+                Some(tdlib::enums::MessageSource::ForumTopicHistory)
+            }
+            model::ChatHistoryScope::Thread(_) => {
+                Some(tdlib::enums::MessageSource::MessageThreadHistory)
+            }
+            model::ChatHistoryScope::DirectMessages(_) => {
+                Some(tdlib::enums::MessageSource::DirectMessagesChatTopicHistory)
+            }
+            model::ChatHistoryScope::Chat => None,
+        };
+
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                if !obj.is_active_page()
+                    || !obj.is_mapped()
+                    || obj.chat().as_ref() != Some(&chat)
+                    || obj.scope() != scope
+                {
+                    if obj.chat().as_ref() == Some(&chat) && obj.scope() == scope {
+                        let mut reported = obj.imp().reported_viewed_message_ids.borrow_mut();
+                        for id in &new_ids {
+                            reported.remove(id);
+                        }
                     }
-                    match tdlib::functions::view_messages(
-                        chat_id,
-                        viewed_message_ids,
-                        source,
-                        true,
-                        client_id,
-                    )
-                    .await
-                    {
-                        Ok(_) => {
-                            if let model::ChatHistoryScope::Forum(topic) = scope {
-                                topic.chat_().forum_topics().refresh(topic.id());
+                    return;
+                }
+                match tdlib::functions::view_messages(
+                    chat_id,
+                    new_ids.clone(),
+                    source,
+                    true,
+                    client_id,
+                )
+                .await
+                {
+                    Ok(_) => {
+                        if let model::ChatHistoryScope::Forum(topic) = scope {
+                            topic.chat_().forum_topics().refresh(topic.id());
+                        }
+                    }
+                    Err(error) => {
+                        if obj.chat().as_ref() == Some(&chat) && obj.scope() == scope {
+                            let mut reported = obj.imp().reported_viewed_message_ids.borrow_mut();
+                            for id in &new_ids {
+                                reported.remove(id);
                             }
                         }
-                        Err(error) => log::warn!("Couldn't mark messages as read: {error:?}"),
+                        log::warn!("Couldn't mark messages as read: {error:?}");
                     }
                 }
-            ));
-        }
+            }
+        ));
     }
 
     pub(crate) fn scroll_to_message(&self, message_id: i64) {
@@ -1435,6 +1656,7 @@ impl ChatHistory {
 
         // Take over from any centering operation that is still in progress.
         self.cancel_centering();
+        self.cancel_view_messages();
 
         imp.scroll_to_active.set(true);
         imp.target_highlight_message_id
@@ -1471,6 +1693,8 @@ impl ChatHistory {
                 self.comments_load_error();
                 imp.target_highlight_message_id.replace(None);
                 imp.scroll_to_active.set(false);
+                self.update_sticky_state();
+                self.schedule_view_messages();
                 return;
             }
             imp.thread_error.set(false);
@@ -1480,6 +1704,8 @@ impl ChatHistory {
         let Some(position) = self.find_position_by_message_id(target_message_id) else {
             imp.target_highlight_message_id.replace(None);
             imp.scroll_to_active.set(false);
+            self.update_sticky_state();
+            self.schedule_view_messages();
             return;
         };
 
@@ -1493,6 +1719,8 @@ impl ChatHistory {
                     imp.target_highlight_message_id.replace(None);
                     imp.scroll_to_active.set(false);
                     row.highlight();
+                    self.update_sticky_state();
+                    self.schedule_view_messages();
                     return;
                 }
             }
@@ -1510,7 +1738,7 @@ impl ChatHistory {
             self.jump_to_position(position);
         }
 
-        self.start_centering(target_message_id);
+        self.start_positioning(target_message_id, ScrollAlignment::Center, true);
     }
 
     fn jump_to_position(&self, position: u32) {
@@ -1521,10 +1749,16 @@ impl ChatHistory {
             .scroll_to(position, gtk::ListScrollFlags::empty(), Some(scroll_info));
     }
 
-    /// Keeps nudging the scroll position each frame until the target row is centered,
-    /// then highlights it. Needed because GtkListView uses estimated row sizes and
-    /// keeps correcting them over several frames, so one jump usually overshoots.
-    fn start_centering(&self, target_message_id: i64) {
+    /// Keeps adjusting the scroll position each frame until the target row settles
+    /// at the requested alignment, optionally highlighting it. Needed because
+    /// GtkListView uses estimated row sizes and keeps correcting them over several
+    /// frames, so one jump usually overshoots.
+    fn start_positioning(
+        &self,
+        target_message_id: i64,
+        alignment: ScrollAlignment,
+        highlight: bool,
+    ) {
         let imp = self.imp();
 
         let generation = imp.centering_generation.get().wrapping_add(1);
@@ -1549,26 +1783,30 @@ impl ChatHistory {
 
             let settled = match &row {
                 Some(row) => {
-                    match obj.centering_delta(row) {
+                    match obj.alignment_delta(row, alignment) {
                         Some(delta) if delta.abs() <= 2.0 => {
                             stable_ticks.set(stable_ticks.get() + 1);
                         }
                         Some(delta) => {
-                            // Ease short corrections so they read as a smooth scroll
-                            let step = if delta.abs() <= 12.0 {
-                                delta
-                            } else {
-                                delta * 0.35
+                            let step = match alignment {
+                                ScrollAlignment::Top => delta,
+                                ScrollAlignment::Center => {
+                                    if delta.abs() <= 12.0 {
+                                        delta
+                                    } else {
+                                        delta * 0.35
+                                    }
+                                }
                             };
                             let moved = obj.scroll_by(step);
 
                             if moved.abs() >= 0.5 {
                                 stable_ticks.set(0);
-                            } else if obj.is_row_fully_visible(row) {
-                                // Clamped at the edge of the history: as centered as it gets
+                            } else if obj.is_row_settled_at_edge(row, alignment) {
+                                // Clamped at the edge of the history: as aligned as it gets
                                 stable_ticks.set(stable_ticks.get() + 1);
                             } else {
-                                // Clamped but not fully visible: size estimates are still
+                                // Clamped but not yet visible: size estimates are still
                                 // off, jump to re-anchor
                                 stable_ticks.set(0);
                                 if ticks_since_jump.get() >= 10 {
@@ -1621,11 +1859,16 @@ impl ChatHistory {
             };
 
             if settled || ticks.get() >= 240 {
-                if let Some(row) = row {
-                    row.highlight();
+                if highlight {
+                    if let Some(row) = row {
+                        row.highlight();
+                    }
+                    imp.target_highlight_message_id.replace(None);
                 }
-                imp.target_highlight_message_id.replace(None);
                 imp.scroll_to_active.set(false);
+                obj.update_sticky_state();
+                obj.view_messages();
+                obj.maybe_load_newer_messages();
                 return glib::ControlFlow::Break;
             }
 
@@ -1633,12 +1876,16 @@ impl ChatHistory {
         });
     }
 
-    /// Cancels an ongoing centering operation.
+    /// Cancels an ongoing positioning operation.
     fn cancel_centering(&self) {
         let imp = self.imp();
-        imp.scroll_to_active.set(false);
+        let was_active = imp.scroll_to_active.replace(false);
         imp.centering_generation
             .set(imp.centering_generation.get().wrapping_add(1));
+        if was_active {
+            self.update_sticky_state();
+            self.schedule_view_messages();
+        }
     }
 
     /// Position in the list view model, which may differ from the history model
@@ -1658,9 +1905,12 @@ impl ChatHistory {
         })
     }
 
-    /// Distance from having the row vertically centered. Rows taller than the
-    /// viewport count as centered when their top aligns with the viewport's top.
-    fn centering_delta(&self, row: &ui::ChatHistoryRow) -> Option<f64> {
+    /// Distance from having the row vertically aligned as requested.
+    fn alignment_delta(
+        &self,
+        row: &ui::ChatHistoryRow,
+        alignment: ScrollAlignment,
+    ) -> Option<f64> {
         let imp = self.imp();
         let adj = imp.list_view.vadjustment().unwrap();
 
@@ -1672,15 +1922,44 @@ impl ChatHistory {
             return None;
         }
 
-        let page_size = adj.page_size();
-        let row_top = bounds.y() as f64;
-        let row_height = bounds.height() as f64;
+        Some(compute_alignment_delta(
+            bounds.y() as f64,
+            bounds.height() as f64,
+            adj.page_size(),
+            alignment,
+        ))
+    }
 
-        Some(if row_height >= page_size {
-            row_top
-        } else {
-            row_top + row_height / 2.0 - page_size / 2.0
-        })
+    fn is_row_settled_at_edge(
+        &self,
+        row: &ui::ChatHistoryRow,
+        alignment: ScrollAlignment,
+    ) -> bool {
+        let imp = self.imp();
+        let adj = imp.list_view.vadjustment().unwrap();
+
+        if !row.is_mapped() {
+            return false;
+        }
+
+        let Some(bounds) = row.compute_bounds(&*imp.list_view) else {
+            return false;
+        };
+        let height = bounds.height() as f64;
+        if height <= 0.0 {
+            return false;
+        }
+        let top = bounds.y() as f64;
+        let bottom = top + height;
+        let page_size = adj.page_size();
+
+        if top >= 0.0 && bottom <= page_size {
+            return true;
+        }
+        if top <= 2.0 && bottom >= page_size - 2.0 {
+            return true;
+        }
+        alignment == ScrollAlignment::Top && top >= -2.0 && top < page_size
     }
 
     /// Moves the scroll position by the given amount, clamped to range. Returns the actual delta.
@@ -1897,4 +2176,125 @@ fn find_stack(widget: &gtk::Widget) -> Option<gtk::Stack> {
         child = c.next_sibling();
     }
     None
+}
+
+fn compute_alignment_delta(
+    row_top: f64,
+    row_height: f64,
+    page_size: f64,
+    alignment: ScrollAlignment,
+) -> f64 {
+    match alignment {
+        ScrollAlignment::Top => row_top - UNREAD_TOP_MARGIN,
+        ScrollAlignment::Center => {
+            if row_height >= page_size {
+                row_top
+            } else {
+                row_top + row_height / 2.0 - page_size / 2.0
+            }
+        }
+    }
+}
+
+fn is_row_visible_in_viewport(top: f64, height: f64, viewport_height: f64) -> bool {
+    if height <= 0.0 || viewport_height <= 0.0 {
+        return false;
+    }
+    let bottom = top + height;
+    let overlap = bottom.min(viewport_height) - top.max(0.0);
+    let min_visible = (height * 0.25).min(24.0);
+    overlap > 0.0 && overlap >= min_visible
+}
+
+fn collect_visible_message_ids(
+    widget: &gtk::Widget,
+    list_view: &gtk::ListView,
+    viewport_height: f64,
+    scope: &model::ChatHistoryScope,
+    out: &mut Vec<i64>,
+) {
+    if let Ok(row) = widget.clone().downcast::<ui::ChatHistoryRow>() {
+        if !row.is_mapped() || !row.is_visible() {
+            return;
+        }
+        let Some(bounds) = row.compute_bounds(list_view) else {
+            return;
+        };
+        let top = bounds.y() as f64;
+        let height = bounds.height() as f64;
+        if height <= 0.0 {
+            return;
+        }
+
+        let Some(item) = row.item() else {
+            return;
+        };
+        if let Some(history_item) = item.downcast_ref::<model::ChatHistoryItem>() {
+            if !is_row_visible_in_viewport(top, height, viewport_height) {
+                return;
+            }
+            match history_item.type_() {
+                model::ChatHistoryItemType::Message(message) => {
+                    if scope.contains(message) {
+                        out.push(message.id());
+                    }
+                }
+                model::ChatHistoryItemType::MediaGroup(media_group) => {
+                    for message in media_group.messages() {
+                        if scope.contains(&message) {
+                            out.push(message.id());
+                        }
+                    }
+                }
+                model::ChatHistoryItemType::DayDivider(_) => {}
+            }
+        } else if let Some(sponsored) = item.downcast_ref::<model::SponsoredMessage>() {
+            // TDLib requires sponsored messages to be fully shown on screen.
+            if top >= 0.0 && top + height <= viewport_height {
+                out.push(sponsored.message_id());
+            }
+        }
+        return;
+    }
+
+    let mut next_child = widget.first_child();
+    while let Some(child) = next_child {
+        collect_visible_message_ids(&child, list_view, viewport_height, scope, out);
+        next_child = child.next_sibling();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn row_visibility_excludes_offscreen_and_barely_peeking_rows() {
+        assert!(!is_row_visible_in_viewport(-100.0, 60.0, 600.0));
+        assert!(!is_row_visible_in_viewport(600.0, 60.0, 600.0));
+        assert!(!is_row_visible_in_viewport(595.0, 60.0, 600.0));
+        assert!(is_row_visible_in_viewport(580.0, 60.0, 600.0));
+        assert!(is_row_visible_in_viewport(0.0, 60.0, 600.0));
+        assert!(is_row_visible_in_viewport(-500.0, 2000.0, 600.0));
+        assert!(!is_row_visible_in_viewport(590.0, 2000.0, 600.0));
+        assert!(is_row_visible_in_viewport(570.0, 2000.0, 600.0));
+        assert!(!is_row_visible_in_viewport(0.0, 0.0, 600.0));
+        assert!(!is_row_visible_in_viewport(0.0, 60.0, 0.0));
+    }
+
+    #[test]
+    fn top_alignment_positions_row_near_viewport_top() {
+        assert_eq!(
+            compute_alignment_delta(300.0, 80.0, 600.0, ScrollAlignment::Top),
+            300.0 - UNREAD_TOP_MARGIN
+        );
+        assert_eq!(
+            compute_alignment_delta(300.0, 80.0, 600.0, ScrollAlignment::Center),
+            40.0
+        );
+        assert_eq!(
+            compute_alignment_delta(120.0, 900.0, 600.0, ScrollAlignment::Center),
+            120.0
+        );
+    }
 }

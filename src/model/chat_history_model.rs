@@ -262,6 +262,188 @@ impl ChatHistoryModel {
         Ok(!at_end)
     }
 
+    /// Loads unread messages starting right after `last_read_id`, plus a small
+    /// window of older messages for context above the first unread message.
+    ///
+    /// Returns the ID of the oldest unread message (`id > last_read_id`), or
+    /// `None` if no newer messages exist in this scope.
+    pub(crate) async fn load_from_last_read(
+        &self,
+        last_read_id: i64,
+    ) -> Result<Option<i64>, ChatHistoryError> {
+        const NEWER_LIMIT: i32 = 40;
+        const OLDER_LIMIT: i32 = 10;
+
+        let imp = self.imp();
+
+        if imp.is_loading.get() {
+            return Err(ChatHistoryError::AlreadyLoading);
+        }
+
+        imp.is_loading.set(true);
+
+        let mut newer: Vec<model::Message> = Vec::new();
+        let mut seen = HashSet::new();
+        let mut cursor = last_read_id;
+        let mut empty_retries = 0u8;
+        let mut reached_end = false;
+
+        for _ in 0..5 {
+            let remaining = NEWER_LIMIT - newer.len() as i32;
+            if remaining <= 0 {
+                break;
+            }
+            let result = self.history(cursor, -remaining, remaining + 1).await;
+            let batch = match result {
+                Ok(messages) => messages,
+                Err(e) => {
+                    imp.is_loading.set(false);
+                    return Err(ChatHistoryError::Tdlib(e));
+                }
+            };
+
+            let mut batch_newer: Vec<_> = batch
+                .into_iter()
+                .filter(|m| m.id() > cursor && self.contains(m) && seen.insert(m.id()))
+                .collect();
+
+            if batch_newer.is_empty() {
+                empty_retries += 1;
+                if empty_retries >= 3 {
+                    reached_end = true;
+                    break;
+                }
+                continue;
+            }
+
+            empty_retries = 0;
+            batch_newer.sort_by_key(|m| std::cmp::Reverse(m.id()));
+            let newest_in_batch = batch_newer.first().unwrap().id();
+            batch_newer.append(&mut newer);
+            newer = batch_newer;
+            cursor = newest_in_batch;
+
+            if self.last_message_id().is_some_and(|last| cursor >= last) {
+                reached_end = true;
+                break;
+            }
+        }
+
+        if newer.is_empty() {
+            imp.is_loading.set(false);
+            return Ok(None);
+        }
+
+        let first_unread_id = newer.last().unwrap().id();
+        let newest_loaded_id = newer.first().unwrap().id();
+
+        let mut older = Vec::new();
+        for _ in 0..2 {
+            match self.history(first_unread_id, 0, OLDER_LIMIT + 1).await {
+                Ok(messages) => {
+                    older = messages
+                        .into_iter()
+                        .filter(|m| {
+                            m.id() < first_unread_id && self.contains(m) && seen.insert(m.id())
+                        })
+                        .collect();
+                    if !older.is_empty() {
+                        older.sort_by_key(|m| std::cmp::Reverse(m.id()));
+                        break;
+                    }
+                }
+                Err(e) => {
+                    log::warn!("Couldn't load older context before unread messages: {e:?}");
+                    break;
+                }
+            }
+        }
+
+        imp.is_loading.set(false);
+
+        let mut messages = newer;
+        messages.extend(older);
+
+        self.clear();
+        self.append(messages);
+
+        let at_end =
+            reached_end || self.last_message_id().is_some_and(|id| newest_loaded_id >= id);
+        imp.is_at_end.set(at_end);
+
+        Ok(Some(first_unread_id))
+    }
+
+    /// Loads recent history when no `last_read_inbox_message_id` exists yet and
+    /// returns the oldest unread message ID within the loaded window.
+    pub(crate) async fn load_from_oldest_unread(
+        &self,
+        unread_count: i64,
+    ) -> Result<Option<i64>, ChatHistoryError> {
+        let imp = self.imp();
+
+        if imp.is_loading.get() {
+            return Err(ChatHistoryError::AlreadyLoading);
+        }
+
+        imp.is_loading.set(true);
+
+        let target_unread = unread_count.clamp(1, 100) as usize;
+        let mut messages = Vec::new();
+        let mut seen = HashSet::new();
+        let mut cursor = 0i64;
+        let mut incoming_count = 0usize;
+        let mut reached_start = false;
+
+        for _ in 0..4 {
+            let batch = match self.history(cursor, 0, 50).await {
+                Ok(messages) => messages,
+                Err(e) => {
+                    imp.is_loading.set(false);
+                    return Err(ChatHistoryError::Tdlib(e));
+                }
+            };
+
+            let mut filtered: Vec<_> = batch
+                .into_iter()
+                .filter(|m| {
+                    (cursor == 0 || m.id() < cursor) && self.contains(m) && seen.insert(m.id())
+                })
+                .collect();
+
+            if filtered.is_empty() {
+                reached_start = true;
+                break;
+            }
+
+            filtered.sort_by_key(|m| std::cmp::Reverse(m.id()));
+            for message in &filtered {
+                if !message.is_outgoing() {
+                    incoming_count += 1;
+                }
+            }
+            cursor = filtered.last().unwrap().id();
+            messages.extend(filtered);
+
+            if incoming_count >= target_unread || messages.len() >= 120 {
+                break;
+            }
+        }
+
+        imp.is_loading.set(false);
+
+        let Some(first_unread_id) = first_unread_in_descending(&messages, target_unread) else {
+            return Ok(None);
+        };
+
+        self.clear();
+        self.append(messages);
+        imp.is_at_start.set(reached_start);
+        imp.is_at_end.set(true);
+
+        Ok(Some(first_unread_id))
+    }
+
     /// Replaces the history with the given message plus ~5 older and ~10 newer ones.
     pub(crate) async fn load_around_message(
         &self,
@@ -706,6 +888,21 @@ fn new_item(message: model::Message) -> model::ChatHistoryItem {
     }
 }
 
+fn first_unread_in_descending(messages: &[model::Message], unread_count: usize) -> Option<i64> {
+    let mut seen_incoming = 0usize;
+    let mut last_incoming = None;
+    for message in messages {
+        if !message.is_outgoing() {
+            seen_incoming += 1;
+            last_incoming = Some(message.id());
+            if seen_incoming >= unread_count {
+                return last_incoming;
+            }
+        }
+    }
+    last_incoming.or_else(|| messages.last().map(|message| message.id()))
+}
+
 #[cfg(test)]
 mod tests {
     use std::rc::Rc;
@@ -930,5 +1127,27 @@ mod tests {
         assert_eq!(model.n_items(), 2);
         assert_eq!(model.imp().list.borrow()[0].message(), Some(&newer));
         assert_eq!(changes.borrow().last(), Some(&(2, 2, 0)));
+    }
+
+    #[test]
+    fn first_unread_in_descending_skips_outgoing_and_falls_back_to_oldest() {
+        let chat = model::chat::tests::chat();
+        let make = |id: i64, outgoing: bool| {
+            let mut snapshot = model::chat::tests::td_message(id);
+            snapshot.is_outgoing = outgoing;
+            chat.cache_message(snapshot)
+        };
+        let messages = vec![
+            make(5, false),
+            make(4, true),
+            make(3, false),
+            make(2, false),
+            make(1, true),
+        ];
+        assert_eq!(first_unread_in_descending(&messages, 1), Some(5));
+        assert_eq!(first_unread_in_descending(&messages, 2), Some(3));
+        assert_eq!(first_unread_in_descending(&messages, 5), Some(2));
+        assert_eq!(first_unread_in_descending(&[make(1, true)], 1), Some(1));
+        assert_eq!(first_unread_in_descending(&[], 1), None);
     }
 }

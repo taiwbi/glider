@@ -42,6 +42,8 @@ mod imp {
         #[property(get)]
         pub(super) unread_mention_count: Cell<i32>,
         #[property(get)]
+        pub(super) last_read_inbox_message_id: Cell<i64>,
+        #[property(get)]
         pub(super) last_read_outbox_message_id: Cell<i64>,
         #[property(get)]
         pub(super) last_message: RefCell<Option<model::Message>>,
@@ -118,6 +120,7 @@ impl ForumTopic {
         self.replace_cell("unread-count", &self.imp().unread_count, topic.unread_count);
         self.update_state(
             topic.is_pinned,
+            topic.last_read_inbox_message_id,
             topic.last_read_outbox_message_id,
             topic.unread_mention_count,
             topic.notification_settings,
@@ -133,6 +136,7 @@ impl ForumTopic {
     pub(crate) fn update_state(
         &self,
         is_pinned: bool,
+        last_read_inbox_message_id: i64,
         last_read_outbox_message_id: i64,
         unread_mention_count: i32,
         settings: tdlib::types::ChatNotificationSettings,
@@ -140,6 +144,11 @@ impl ForumTopic {
     ) {
         let _freeze = self.freeze_notify();
         self.replace_cell("is-pinned", &self.imp().is_pinned, is_pinned);
+        self.replace_cell(
+            "last-read-inbox-message-id",
+            &self.imp().last_read_inbox_message_id,
+            last_read_inbox_message_id,
+        );
         self.replace_cell(
             "last-read-outbox-message-id",
             &self.imp().last_read_outbox_message_id,
@@ -344,6 +353,7 @@ pub(crate) mod tests {
             false,
             0,
             0,
+            0,
             model::BoxedChatNotificationSettings::default().0,
             draft("old server draft").map(|draft| draft.0),
         );
@@ -351,6 +361,7 @@ pub(crate) mod tests {
         topic.draft_saved(second);
         topic.update_state(
             false,
+            0,
             0,
             0,
             model::BoxedChatNotificationSettings::default().0,

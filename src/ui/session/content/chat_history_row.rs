@@ -64,46 +64,13 @@ mod imp {
     impl WidgetImpl for ChatHistoryRow {
         fn map(&self) {
             self.parent_map();
-            self.perform_history_action(ui::ChatHistory::add_to_viewed_message_ids);
 
             let chat_history = utils::ancestor::<_, ui::ChatHistory>(&*self.obj());
             chat_history.check_and_highlight(&self.obj());
-        }
-
-        fn unmap(&self) {
-            self.parent_unmap();
-            self.perform_history_action(ui::ChatHistory::remove_from_viewed_message_ids);
+            chat_history.schedule_view_messages();
         }
     }
     impl BinImpl for ChatHistoryRow {}
-
-    impl ChatHistoryRow {
-        fn perform_history_action<F: Fn(&ui::ChatHistory, i64)>(&self, op: F) {
-            let chat_history = utils::ancestor::<_, ui::ChatHistory>(&*self.obj());
-
-            if let Some(item) = &*self.item.borrow() {
-                if let Some(item) = item.downcast_ref::<model::ChatHistoryItem>() {
-                    match item.type_() {
-                        model::ChatHistoryItemType::Message(message) => {
-                            if chat_history.scope().contains(message) {
-                                op(&chat_history, message.id());
-                            }
-                        }
-                        model::ChatHistoryItemType::MediaGroup(media_group) => {
-                            for message in media_group.messages() {
-                                if chat_history.scope().contains(&message) {
-                                    op(&chat_history, message.id());
-                                }
-                            }
-                        }
-                        model::ChatHistoryItemType::DayDivider(_) => {}
-                    }
-                } else if let Some(message) = item.downcast_ref::<model::SponsoredMessage>() {
-                    op(&chat_history, message.message_id());
-                }
-            }
-        }
-    }
 }
 
 glib::wrapper! {
@@ -202,6 +169,10 @@ impl ChatHistoryRow {
 
         self.imp().item.replace(item);
         self.notify("item");
+
+        if self.is_mapped() {
+            utils::ancestor::<_, ui::ChatHistory>(self).schedule_view_messages();
+        }
     }
 
     fn update_or_create_message_row(&self, message: glib::Object) {

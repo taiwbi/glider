@@ -70,6 +70,7 @@ pub(crate) use self::chat_history_item::ChatHistoryItemType;
 pub(crate) use self::chat_history_model::ChatHistoryError;
 pub(crate) use self::chat_history_model::ChatHistoryModel;
 pub(crate) use self::chat_history_scope::ChatHistoryScope;
+pub(crate) use self::chat_history_scope::UnreadOpenTarget;
 pub(crate) use self::chat_list::ChatList;
 pub(crate) use self::chat_list_item::ChatListItem;
 pub(crate) use self::client::Client;

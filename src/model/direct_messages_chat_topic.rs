@@ -25,6 +25,8 @@ mod imp {
         #[property(get)]
         pub(super) unread_count: Cell<i64>,
         #[property(get)]
+        pub(super) last_read_inbox_message_id: Cell<i64>,
+        #[property(get)]
         pub(super) is_marked_as_unread: Cell<bool>,
         #[property(get)]
         pub(super) last_message: RefCell<Option<model::Message>>,
@@ -92,6 +94,12 @@ impl DirectMessagesChatTopic {
         if self.unread_count() != topic.unread_count {
             imp.unread_count.set(topic.unread_count);
             self.notify_unread_count();
+        }
+
+        if self.last_read_inbox_message_id() != topic.last_read_inbox_message_id {
+            imp.last_read_inbox_message_id
+                .set(topic.last_read_inbox_message_id);
+            self.notify_last_read_inbox_message_id();
         }
 
         if self.is_marked_as_unread() != topic.is_marked_as_unread {
