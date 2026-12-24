@@ -82,6 +82,19 @@ mod imp {
                 log::warn!("Failed to save window state, {}", &err);
             }
 
+            // Keep running in the background if requested: hide the window instead of closing it
+            if let Some(app) = self
+                .obj()
+                .application()
+                .and_then(|app| app.downcast::<Application>().ok())
+            {
+                if app.should_run_in_background() {
+                    app.hold_for_background();
+                    self.obj().set_visible(false);
+                    return glib::Propagation::Stop;
+                }
+            }
+
             // Pass close request on to the parent
             self.parent_close_request()
         }
