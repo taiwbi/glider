@@ -889,6 +889,10 @@ messagesticker {
   filter: opacity(0.5);
 }
 
+.proxy-enabled button.proxy-button {
+  color: @accent_color;
+}
+
 contactrow {
   border-spacing: 9px;
   margin: 6px 0;

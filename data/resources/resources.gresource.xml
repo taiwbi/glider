@@ -6,6 +6,7 @@
     <file preprocess="xml-stripblanks">icons/scalable/actions/clear-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/done-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/edit-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/actions/list-add-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/view-more-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/window-close-symbolic.svg</file>
     <file preprocess="xml-stripblanks">icons/scalable/actions/go-previous-symbolic.svg</file>
@@ -51,6 +52,7 @@
     <file preprocess="xml-stripblanks">icons/scalable/status/dialog-error-symbolic.svg</file>
 
     <file preprocess="xml-stripblanks">icons/scalable/status/changes-prevent-symbolic.svg</file>
+    <file preprocess="xml-stripblanks">icons/scalable/status/security-high-symbolic.svg</file>
 
     <file compressed="true">images/pattern.svg</file>
 

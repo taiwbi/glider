@@ -38,6 +38,17 @@ template $PaplSidebarRow {
 
         Image message_status_icon {}
 
+        Label sponsored_label {
+          single-line-mode: true;
+          visible: false;
+          label: _("Sponsored");
+
+          styles [
+            "dim-label",
+            "caption",
+          ]
+        }
+
         Label timestamp_label {
           single-line-mode: true;
 

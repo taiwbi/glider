@@ -1,0 +1,231 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplProxyDialog : Adw.Dialog {
+  title: _("Proxy");
+  content-width: 500;
+  content-height: 640;
+
+  Adw.ToastOverlay toast_overlay {
+    Adw.NavigationView navigation_view {
+      pop-on-escape: true;
+
+      Adw.NavigationPage {
+        tag: "proxies";
+        title: _("Proxy");
+
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {
+            [end]
+            Button refresh_button {
+              icon-name: "view-refresh-symbolic";
+              tooltip-text: _("Refresh Ping");
+              sensitive: false;
+            }
+          }
+
+          content: Stack content_stack {
+            StackPage {
+              name: "loading";
+              child: Adw.Spinner {
+                halign: center;
+                valign: center;
+              };
+            }
+
+            StackPage {
+              name: "content";
+              child: Adw.PreferencesPage {
+                Adw.PreferencesGroup {
+                  Adw.ActionRow enable_row {
+                    title: _("Use Proxy");
+                    activatable-widget: enable_switch;
+
+                    [suffix]
+                    Switch enable_switch {
+                      valign: center;
+                    }
+                  }
+                }
+
+                Adw.PreferencesGroup {
+                  title: _("Add Proxy");
+
+                  Adw.ActionRow add_socks5_row {
+                    title: _("SOCKS5 Proxy");
+                    activatable: true;
+
+                    [suffix]
+                    Image {
+                      icon-name: "go-next-symbolic";
+                      styles ["dim-label"]
+                    }
+                  }
+
+                  Adw.ActionRow add_mtproto_row {
+                    title: _("MTProto Proxy");
+                    activatable: true;
+
+                    [suffix]
+                    Image {
+                      icon-name: "go-next-symbolic";
+                      styles ["dim-label"]
+                    }
+                  }
+                }
+
+                Adw.PreferencesGroup saved_group {
+                  title: _("Saved Proxies");
+                }
+              };
+            }
+
+            StackPage {
+              name: "error";
+              child: Adw.StatusPage {
+                icon-name: "dialog-error-symbolic";
+                title: _("Could Not Load Proxies");
+                description: _("Check your settings and try again.");
+
+                child: Button retry_button {
+                  label: _("Try Again");
+                  halign: center;
+                  styles ["pill"]
+                };
+              };
+            }
+          };
+        };
+      }
+
+      Adw.NavigationPage socks5_page {
+        tag: "socks5";
+        title: _("Add SOCKS5 Proxy");
+
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {}
+
+          content: Adw.PreferencesPage {
+            Adw.PreferencesGroup {
+              title: _("Server");
+
+              Adw.EntryRow socks_server_row {
+                title: _("Server");
+              }
+
+              Adw.EntryRow socks_port_row {
+                title: _("Port");
+                input-purpose: digits;
+              }
+            }
+
+            Adw.PreferencesGroup {
+              title: _("Credentials (Optional)");
+
+              Adw.EntryRow socks_username_row {
+                title: _("Username");
+              }
+
+              Adw.PasswordEntryRow socks_password_row {
+                title: _("Password");
+              }
+            }
+
+            Adw.PreferencesGroup {
+              Adw.ActionRow {
+                title: _("Use Immediately");
+                activatable-widget: socks_enable_switch;
+
+                [suffix]
+                Switch socks_enable_switch {
+                  valign: center;
+                  active: true;
+                }
+              }
+            }
+
+            Adw.PreferencesGroup {
+              Label socks_error_label {
+                visible: false;
+                wrap: true;
+                xalign: 0;
+                margin-bottom: 12;
+                styles ["error", "caption"]
+              }
+
+              Button socks_save_button {
+                label: _("Add Proxy");
+                halign: center;
+                styles ["pill", "suggested-action"]
+              }
+            }
+          };
+        };
+      }
+
+      Adw.NavigationPage mtproto_page {
+        tag: "mtproto";
+        title: _("Add MTProto Proxy");
+
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {}
+
+          content: Adw.PreferencesPage {
+            Adw.PreferencesGroup {
+              title: _("Server");
+
+              Adw.EntryRow mtproto_server_row {
+                title: _("Server");
+              }
+
+              Adw.EntryRow mtproto_port_row {
+                title: _("Port");
+                input-purpose: digits;
+              }
+            }
+
+            Adw.PreferencesGroup {
+              title: _("Security");
+
+              Adw.EntryRow mtproto_secret_row {
+                title: _("Secret");
+              }
+            }
+
+            Adw.PreferencesGroup {
+              Adw.ActionRow {
+                title: _("Use Immediately");
+                activatable-widget: mtproto_enable_switch;
+
+                [suffix]
+                Switch mtproto_enable_switch {
+                  valign: center;
+                  active: true;
+                }
+              }
+            }
+
+            Adw.PreferencesGroup {
+              Label mtproto_error_label {
+                visible: false;
+                wrap: true;
+                xalign: 0;
+                margin-bottom: 12;
+                styles ["error", "caption"]
+              }
+
+              Button mtproto_save_button {
+                label: _("Add Proxy");
+                halign: center;
+                styles ["pill", "suggested-action"]
+              }
+            }
+          };
+        };
+      }
+    }
+  }
+}

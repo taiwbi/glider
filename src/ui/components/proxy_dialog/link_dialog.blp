@@ -1,0 +1,166 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplProxyLinkDialog : Adw.Dialog {
+  title: _("Add Proxy");
+  content-width: 440;
+
+  Adw.ToastOverlay toast_overlay {
+    Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: ScrolledWindow {
+        hscrollbar-policy: never;
+        propagate-natural-height: true;
+
+        child: Adw.Clamp {
+          maximum-size: 460;
+          margin-top: 6;
+          margin-bottom: 12;
+          margin-start: 16;
+          margin-end: 16;
+
+          child: Adw.PreferencesGroup {
+            title: _("Proxy Details");
+
+          Adw.ActionRow type_row {
+            title: _("Type");
+            use-markup: false;
+            activatable: false;
+
+            [suffix]
+            Label type_label {
+              selectable: true;
+              valign: center;
+              styles ["dim-label"]
+            }
+          }
+
+          Adw.ActionRow server_row {
+            title: _("Server");
+            use-markup: false;
+            activatable: false;
+
+            [suffix]
+            Label server_label {
+              selectable: true;
+              ellipsize: end;
+              max-width-chars: 30;
+              valign: center;
+              styles ["dim-label"]
+            }
+          }
+
+          Adw.ActionRow port_row {
+            title: _("Port");
+            use-markup: false;
+            activatable: false;
+
+            [suffix]
+            Label port_label {
+              selectable: true;
+              valign: center;
+              styles ["dim-label"]
+            }
+          }
+
+          Adw.ActionRow secret_row {
+            title: _("Secret");
+            use-markup: false;
+            activatable: false;
+            visible: false;
+
+            [suffix]
+            Label secret_label {
+              selectable: true;
+              ellipsize: middle;
+              max-width-chars: 26;
+              valign: center;
+              styles ["dim-label", "monospace"]
+            }
+          }
+
+          Adw.ActionRow username_row {
+            title: _("Username");
+            use-markup: false;
+            activatable: false;
+            visible: false;
+
+            [suffix]
+            Label username_label {
+              selectable: true;
+              ellipsize: end;
+              max-width-chars: 30;
+              valign: center;
+              styles ["dim-label"]
+            }
+          }
+
+          Adw.ActionRow password_row {
+            title: _("Password");
+            use-markup: false;
+            activatable: false;
+            visible: false;
+
+            [suffix]
+            Label password_label {
+              label: "••••••";
+              valign: center;
+              styles ["dim-label"]
+            }
+          }
+
+          Adw.ActionRow ping_row {
+            title: _("Ping");
+            use-markup: false;
+            activatable: false;
+
+            [suffix]
+            Box {
+              orientation: horizontal;
+              spacing: 6;
+              valign: center;
+
+              Adw.Spinner ping_spinner {
+                width-request: 16;
+                height-request: 16;
+                valign: center;
+              }
+
+              Label ping_label {
+                label: _("pinging...");
+                valign: center;
+                styles ["dim-label"]
+              }
+            }
+          }
+          };
+        };
+      };
+
+      [bottom]
+      Box {
+        orientation: horizontal;
+        halign: center;
+        spacing: 12;
+        margin-top: 12;
+        margin-bottom: 12;
+        margin-start: 12;
+        margin-end: 12;
+
+        Button cancel_button {
+          label: _("_Cancel");
+          use-underline: true;
+          styles ["pill"]
+        }
+
+        Button add_button {
+          label: _("_Add");
+          use-underline: true;
+          styles ["pill", "suggested-action"]
+        }
+      }
+    }
+  }
+}

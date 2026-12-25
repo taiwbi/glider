@@ -17,6 +17,14 @@ template $PaplLoginPhoneNumber {
         icon-name: "go-previous-symbolic";
         visible: bind-property exit_button.sensitive;
       }
+
+      [end]
+      Button {
+        styles ["proxy-button"]
+        action-name: "login.show-proxy";
+        icon-name: "security-high-symbolic";
+        tooltip-text: _("Proxy");
+      }
     }
 
     Adw.StatusPage {

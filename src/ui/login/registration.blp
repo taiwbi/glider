@@ -16,6 +16,14 @@ template $PaplLoginRegistration {
         icon-name: "go-previous-symbolic";
         tooltip-text: _("Phone Number");
       }
+
+      [end]
+      Button {
+        styles ["proxy-button"]
+        action-name: "login.show-proxy";
+        icon-name: "security-high-symbolic";
+        tooltip-text: _("Proxy");
+      }
     }
 
     Adw.StatusPage {

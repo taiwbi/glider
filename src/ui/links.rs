@@ -53,11 +53,35 @@ fn open_telegram_uri(widget: &gtk::Widget, uri: String) {
                 return;
             }
 
-            let invite_link =
-                match tdlib::functions::get_internal_link_type(uri.clone(), client_id).await {
-                    Ok(tdlib::enums::InternalLinkType::ChatInvite(info)) => Some(info.invite_link),
-                    _ => chat_invite_link_from_uri(&uri),
-                };
+            let internal_link =
+                tdlib::functions::get_internal_link_type(uri.clone(), client_id).await;
+            if let Ok(tdlib::enums::InternalLinkType::Proxy(info)) = &internal_link {
+                match info.proxy.clone() {
+                    Some(proxy) if ui::proxy_dialog_helpers::is_supported_proxy(&proxy) => {
+                        ui::ProxyLinkDialog::show(&obj, &session.client_(), proxy);
+                    }
+                    _ => {
+                        utils::show_toast(
+                            &obj,
+                            gettext("Only SOCKS5 and MTProto proxies are supported."),
+                        );
+                    }
+                }
+                return;
+            }
+            if looks_like_proxy_uri(&uri) {
+                if let Some(proxy) = proxy_from_uri(&uri) {
+                    ui::ProxyLinkDialog::show(&obj, &session.client_(), proxy);
+                } else {
+                    utils::show_toast(&obj, gettext("Invalid or unsupported proxy link."));
+                }
+                return;
+            }
+
+            let invite_link = match internal_link {
+                Ok(tdlib::enums::InternalLinkType::ChatInvite(info)) => Some(info.invite_link),
+                _ => chat_invite_link_from_uri(&uri),
+            };
             if let Some(invite_link) = invite_link {
                 open_chat_invite(&obj, &session, invite_link, uri.clone(), client_id).await;
                 return;
@@ -366,6 +390,102 @@ fn looks_like_message_link(uri: &str) -> bool {
     parts.len() >= 2 && parts.last().is_some_and(|part| part.parse::<i64>().is_ok())
 }
 
+fn looks_like_proxy_uri(uri: &str) -> bool {
+    let lower = uri.to_ascii_lowercase();
+    if lower.starts_with("tg://proxy?") || lower.starts_with("tg://socks?") {
+        return true;
+    }
+    let Some(prefix) = TELEGRAM_URL_PREFIXES
+        .iter()
+        .find(|prefix| lower.starts_with(**prefix))
+    else {
+        return false;
+    };
+    let path = uri[prefix.len()..]
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default()
+        .trim_matches('/');
+    path.eq_ignore_ascii_case("proxy") || path.eq_ignore_ascii_case("socks")
+}
+
+fn proxy_from_uri(uri: &str) -> Option<tdlib::types::Proxy> {
+    let lower = uri.to_ascii_lowercase();
+    let (kind, query) = if lower.starts_with("tg://") {
+        let rest = &uri["tg://".len()..];
+        let (path, query) = rest.split_once('?')?;
+        (path.to_ascii_lowercase(), query)
+    } else {
+        let prefix = TELEGRAM_URL_PREFIXES
+            .iter()
+            .find(|prefix| lower.starts_with(**prefix))?;
+        let rest = &uri[prefix.len()..];
+        let (path, query) = rest.split_once('?')?;
+        (path.trim_matches('/').to_ascii_lowercase(), query)
+    };
+    let query = query.split('#').next().unwrap_or(query);
+
+    let server = percent_decode(&query_value(query, "server")?)
+        .trim()
+        .to_owned();
+    if server.is_empty() {
+        return None;
+    }
+    let port_raw = percent_decode(query_value(query, "port")?);
+    let port = ui::proxy_dialog_helpers::validate_port(&port_raw)?;
+
+    let proxy_type = match kind.as_str() {
+        "socks" => {
+            let username = query_value(query, "user")
+                .map(|v| percent_decode(v))
+                .unwrap_or_default();
+            let password = query_value(query, "pass")
+                .map(|v| percent_decode(v))
+                .unwrap_or_default();
+            tdlib::enums::ProxyType::Socks5(tdlib::types::ProxyTypeSocks5 { username, password })
+        }
+        "proxy" => {
+            let raw_secret = percent_decode(query_value(query, "secret")?);
+            let secret = ui::proxy_dialog_helpers::normalize_mtproto_secret(&raw_secret)?;
+            tdlib::enums::ProxyType::Mtproto(tdlib::types::ProxyTypeMtproto { secret })
+        }
+        _ => return None,
+    };
+
+    Some(tdlib::types::Proxy {
+        server,
+        port,
+        r#type: proxy_type,
+    })
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 fn query_value<'a>(query: &'a str, name: &str) -> Option<&'a str> {
     query.split('&').find_map(|item| {
         let (key, value) = item.split_once('=')?;
@@ -451,5 +571,65 @@ mod tests {
         for uri in ["", "https", "https:", "javascript:alert(1)", "example.com"] {
             assert!(!is_supported_uri(uri), "{uri}");
         }
+    }
+
+    #[test]
+    fn parses_proxy_links() {
+        let socks =
+            proxy_from_uri("tg://socks?server=127.0.0.1&port=1080&user=alice%40home&pass=s%3Dcret")
+                .unwrap();
+        assert_eq!(socks.server, "127.0.0.1");
+        assert_eq!(socks.port, 1080);
+        assert_eq!(
+            socks.r#type,
+            tdlib::enums::ProxyType::Socks5(tdlib::types::ProxyTypeSocks5 {
+                username: "alice@home".into(),
+                password: "s=cret".into(),
+            })
+        );
+
+        let socks_http =
+            proxy_from_uri("https://t.me/socks?server=proxy.example&port=1081").unwrap();
+        assert_eq!(socks_http.server, "proxy.example");
+        assert_eq!(socks_http.port, 1081);
+        assert_eq!(
+            socks_http.r#type,
+            tdlib::enums::ProxyType::Socks5(tdlib::types::ProxyTypeSocks5 {
+                username: String::new(),
+                password: String::new(),
+            })
+        );
+
+        let mtproto_hex =
+            proxy_from_uri("https://t.me/proxy?server=mt.example&port=443&secret=EE010203")
+                .unwrap();
+        assert_eq!(mtproto_hex.server, "mt.example");
+        assert_eq!(mtproto_hex.port, 443);
+        assert_eq!(
+            mtproto_hex.r#type,
+            tdlib::enums::ProxyType::Mtproto(tdlib::types::ProxyTypeMtproto {
+                secret: "ee010203".into(),
+            })
+        );
+
+        let mtproto_b64 =
+            proxy_from_uri("tg://proxy?server=mt.example&port=443&secret=7gECAw").unwrap();
+        assert_eq!(
+            mtproto_b64.r#type,
+            tdlib::enums::ProxyType::Mtproto(tdlib::types::ProxyTypeMtproto {
+                secret: "ee010203".into(),
+            })
+        );
+
+        assert!(looks_like_proxy_uri(
+            "tg://proxy?server=mt.example&port=443&secret=ee01"
+        ));
+        assert!(looks_like_proxy_uri(
+            "https://t.me/socks?server=a&port=1080"
+        ));
+        assert!(!looks_like_proxy_uri("https://t.me/example"));
+        assert!(proxy_from_uri("tg://socks?server=&port=1080").is_none());
+        assert!(proxy_from_uri("tg://socks?server=1.2.3.4&port=0").is_none());
+        assert!(proxy_from_uri("tg://proxy?server=1.2.3.4&port=443").is_none());
     }
 }

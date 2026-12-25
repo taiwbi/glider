@@ -21,6 +21,7 @@ pub(crate) use self::phone_number::PhoneNumber;
 pub(crate) use self::registration::Registration;
 use crate::model;
 use crate::ui;
+use crate::utils;
 
 mod imp {
     use super::*;
@@ -46,6 +47,18 @@ mod imp {
 
             klass.install_action("login.reset", None, |widget, _, _| {
                 widget.reset();
+            });
+            klass.install_action("login.show-proxy", None, |widget, _, _| {
+                if let Some(model) = widget.model() {
+                    let dialog = ui::ProxyDialog::show(widget, &model.client_());
+                    dialog.connect_proxy_state_changed(clone!(
+                        #[weak]
+                        widget,
+                        move |_| {
+                            widget.refresh_proxy_status();
+                        }
+                    ));
+                }
             });
         }
 
@@ -94,6 +107,7 @@ mod imp {
 
             self.model.set(Some(model));
             obj.notify_model();
+            obj.refresh_proxy_status();
         }
     }
 }
@@ -113,6 +127,30 @@ impl From<&model::ClientStateAuth> for Login {
 impl Login {
     pub(crate) fn model_(&self) -> model::ClientStateAuth {
         self.model().unwrap()
+    }
+
+    pub(crate) fn refresh_proxy_status(&self) {
+        let Some(model) = self.model() else {
+            return;
+        };
+        let client_id = model.client_().id();
+
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let enabled = matches!(
+                    tdlib::functions::get_proxies(client_id).await,
+                    Ok(tdlib::enums::AddedProxies::AddedProxies(list))
+                        if list.proxies.iter().any(|p| p.is_enabled)
+                );
+                if enabled {
+                    obj.add_css_class("proxy-enabled");
+                } else {
+                    obj.remove_css_class("proxy-enabled");
+                }
+            }
+        ));
     }
 
     pub(crate) fn reset(&self) {

@@ -20,6 +20,8 @@ mod imp {
         pub(super) chat_list_type: OnceCell<model::BoxedChatListType>,
         #[property(get)]
         pub(super) is_pinned: Cell<bool>,
+        #[property(get)]
+        pub(super) is_sponsored: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -58,6 +60,7 @@ impl ChatListItem {
             .build();
 
         obj.imp().is_pinned.set(position.is_pinned);
+        obj.imp().is_sponsored.set(is_proxy_sponsored(position));
 
         obj
     }
@@ -74,6 +77,14 @@ impl ChatListItem {
         self.notify_is_pinned();
     }
 
+    fn set_is_sponsored(&self, is_sponsored: bool) {
+        if self.is_sponsored() == is_sponsored {
+            return;
+        }
+        self.imp().is_sponsored.set(is_sponsored);
+        self.notify_is_sponsored();
+    }
+
     pub(crate) async fn toggle_is_pinned(&self) -> Result<(), tdlib::types::Error> {
         let chat = self.chat_();
 
@@ -88,5 +99,13 @@ impl ChatListItem {
 
     pub(crate) fn update(&self, position: &tdlib::types::ChatPosition) {
         self.set_is_pinned(position.is_pinned);
+        self.set_is_sponsored(is_proxy_sponsored(position));
     }
+}
+
+fn is_proxy_sponsored(position: &tdlib::types::ChatPosition) -> bool {
+    matches!(
+        position.source,
+        Some(tdlib::enums::ChatSource::MtprotoProxy)
+    )
 }

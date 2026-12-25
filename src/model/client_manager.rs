@@ -168,14 +168,253 @@ impl ClientManager {
     /// This function is used to add a new session for a so far unknown account. This means it will
     /// go through the login process.
     pub(crate) fn add_new_client(&self, use_test_dc: bool) -> model::Client {
-        self.add_client(
+        let client = self.add_client(
             tdlib::create_client(),
             model::DatabaseInfo {
                 directory_base_name: generate_database_dir_base_name(),
                 use_test_dc,
             },
             false,
+        );
+        client.mark_sync_proxies_on_init();
+        client
+    }
+
+    pub(crate) fn client_ids(&self) -> Vec<ClientId> {
+        self.imp().0.borrow().keys().copied().collect()
+    }
+
+    pub(crate) async fn add_proxy_all(
+        &self,
+        source_client_id: ClientId,
+        proxy: tdlib::types::Proxy,
+        enable: bool,
+    ) -> Result<tdlib::types::AddedProxy, tdlib::types::Error> {
+        let tdlib::enums::AddedProxy::AddedProxy(added) =
+            tdlib::functions::add_proxy(proxy.clone(), enable, String::new(), source_client_id)
+                .await?;
+
+        for client_id in self.client_ids() {
+            if client_id == source_client_id {
+                continue;
+            }
+            let existing = tdlib::functions::get_proxies(client_id)
+                .await
+                .ok()
+                .and_then(|tdlib::enums::AddedProxies::AddedProxies(list)| {
+                    list.proxies
+                        .into_iter()
+                        .find(|item| proxies_match(&item.proxy, &proxy))
+                });
+            match existing {
+                Some(item) if enable => {
+                    if let Err(err) = tdlib::functions::enable_proxy(item.id, client_id).await {
+                        log::warn!(
+                            "Failed to enable mirrored proxy on client {client_id}: {err:?}"
+                        );
+                    }
+                }
+                Some(_) => {}
+                None => {
+                    if let Err(err) =
+                        tdlib::functions::add_proxy(proxy.clone(), enable, String::new(), client_id)
+                            .await
+                    {
+                        log::warn!("Failed to mirror added proxy to client {client_id}: {err:?}");
+                    }
+                }
+            }
+        }
+
+        Ok(added)
+    }
+
+    pub(crate) async fn edit_proxy_all(
+        &self,
+        source_client_id: ClientId,
+        source_proxy_id: i32,
+        old_proxy: tdlib::types::Proxy,
+        new_proxy: tdlib::types::Proxy,
+        enable: bool,
+        comment: String,
+    ) -> Result<tdlib::types::AddedProxy, tdlib::types::Error> {
+        let tdlib::enums::AddedProxy::AddedProxy(updated) = tdlib::functions::edit_proxy(
+            source_proxy_id,
+            new_proxy.clone(),
+            enable,
+            comment.clone(),
+            source_client_id,
         )
+        .await?;
+
+        for client_id in self.client_ids() {
+            if client_id == source_client_id {
+                continue;
+            }
+            let Ok(tdlib::enums::AddedProxies::AddedProxies(list)) =
+                tdlib::functions::get_proxies(client_id).await
+            else {
+                log::warn!("Failed to load proxies on client {client_id} while mirroring edit");
+                continue;
+            };
+            if let Some(item) = list
+                .proxies
+                .iter()
+                .find(|item| proxies_match(&item.proxy, &old_proxy))
+            {
+                if let Err(err) = tdlib::functions::edit_proxy(
+                    item.id,
+                    new_proxy.clone(),
+                    enable,
+                    comment.clone(),
+                    client_id,
+                )
+                .await
+                {
+                    log::warn!("Failed to mirror edited proxy to client {client_id}: {err:?}");
+                }
+            } else if let Some(item) = list
+                .proxies
+                .iter()
+                .find(|item| proxies_match(&item.proxy, &new_proxy))
+            {
+                if enable {
+                    if let Err(err) = tdlib::functions::enable_proxy(item.id, client_id).await {
+                        log::warn!(
+                            "Failed to enable mirrored proxy on client {client_id}: {err:?}"
+                        );
+                    }
+                }
+            } else if let Err(err) =
+                tdlib::functions::add_proxy(new_proxy.clone(), enable, comment.clone(), client_id)
+                    .await
+            {
+                log::warn!("Failed to add mirrored edited proxy to client {client_id}: {err:?}");
+            }
+        }
+
+        Ok(updated)
+    }
+
+    pub(crate) async fn enable_proxy_all(
+        &self,
+        source_client_id: ClientId,
+        source_proxy_id: i32,
+        proxy: tdlib::types::Proxy,
+    ) -> Result<(), tdlib::types::Error> {
+        tdlib::functions::enable_proxy(source_proxy_id, source_client_id).await?;
+
+        for client_id in self.client_ids() {
+            if client_id == source_client_id {
+                continue;
+            }
+            let existing = tdlib::functions::get_proxies(client_id)
+                .await
+                .ok()
+                .and_then(|tdlib::enums::AddedProxies::AddedProxies(list)| {
+                    list.proxies
+                        .into_iter()
+                        .find(|item| proxies_match(&item.proxy, &proxy))
+                });
+            let result = match existing {
+                Some(item) => tdlib::functions::enable_proxy(item.id, client_id).await,
+                None => tdlib::functions::add_proxy(proxy.clone(), true, String::new(), client_id)
+                    .await
+                    .map(|_| ()),
+            };
+            if let Err(err) = result {
+                log::warn!("Failed to mirror enabled proxy to client {client_id}: {err:?}");
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(crate) async fn disable_proxy_all(
+        &self,
+        source_client_id: ClientId,
+    ) -> Result<(), tdlib::types::Error> {
+        tdlib::functions::disable_proxy(source_client_id).await?;
+
+        for client_id in self.client_ids() {
+            if client_id == source_client_id {
+                continue;
+            }
+            if let Err(err) = tdlib::functions::disable_proxy(client_id).await {
+                log::warn!("Failed to mirror disabled proxy to client {client_id}: {err:?}");
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(crate) async fn remove_proxy_all(
+        &self,
+        source_client_id: ClientId,
+        source_proxy_id: i32,
+        proxy: tdlib::types::Proxy,
+    ) -> Result<(), tdlib::types::Error> {
+        tdlib::functions::remove_proxy(source_proxy_id, source_client_id).await?;
+
+        for client_id in self.client_ids() {
+            if client_id == source_client_id {
+                continue;
+            }
+            let Ok(tdlib::enums::AddedProxies::AddedProxies(list)) =
+                tdlib::functions::get_proxies(client_id).await
+            else {
+                continue;
+            };
+            for item in list
+                .proxies
+                .into_iter()
+                .filter(|item| proxies_match(&item.proxy, &proxy))
+            {
+                if let Err(err) = tdlib::functions::remove_proxy(item.id, client_id).await {
+                    log::warn!("Failed to mirror removed proxy to client {client_id}: {err:?}");
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    pub(crate) async fn sync_proxies_to_client(&self, target_client_id: ClientId) {
+        let Ok(tdlib::enums::AddedProxies::AddedProxies(target_list)) =
+            tdlib::functions::get_proxies(target_client_id).await
+        else {
+            return;
+        };
+        if !target_list.proxies.is_empty() {
+            return;
+        }
+
+        for source_client_id in self.client_ids() {
+            if source_client_id == target_client_id {
+                continue;
+            }
+            let Ok(tdlib::enums::AddedProxies::AddedProxies(source_list)) =
+                tdlib::functions::get_proxies(source_client_id).await
+            else {
+                continue;
+            };
+            if source_list.proxies.is_empty() {
+                continue;
+            }
+            for item in source_list.proxies {
+                if let Err(err) = tdlib::functions::add_proxy(
+                    item.proxy,
+                    item.is_enabled,
+                    item.comment,
+                    target_client_id,
+                )
+                .await
+                {
+                    log::warn!("Failed to sync proxy to new client {target_client_id}: {err:?}");
+                }
+            }
+            break;
+        }
     }
 
     fn add_client(
@@ -414,6 +653,30 @@ fn analyze_data_dir() -> Result<Vec<model::DatabaseInfo>, anyhow::Error> {
         .collect::<Vec<_>>();
 
     Ok(database_infos)
+}
+
+fn proxies_match(a: &tdlib::types::Proxy, b: &tdlib::types::Proxy) -> bool {
+    if !a.server.trim().eq_ignore_ascii_case(b.server.trim()) || a.port != b.port {
+        return false;
+    }
+
+    match (&a.r#type, &b.r#type) {
+        (tdlib::enums::ProxyType::Socks5(lhs), tdlib::enums::ProxyType::Socks5(rhs)) => {
+            lhs.username == rhs.username && lhs.password == rhs.password
+        }
+        (tdlib::enums::ProxyType::Mtproto(lhs), tdlib::enums::ProxyType::Mtproto(rhs)) => {
+            lhs.secret.eq_ignore_ascii_case(&rhs.secret)
+        }
+        (tdlib::enums::ProxyType::Http(lhs), tdlib::enums::ProxyType::Http(rhs)) => {
+            lhs.username == rhs.username
+                && lhs.password == rhs.password
+                && lhs.http_only == rhs.http_only
+        }
+        (tdlib::enums::ProxyType::Web(lhs), tdlib::enums::ProxyType::Web(rhs)) => {
+            lhs.path == rhs.path && lhs.secret.eq_ignore_ascii_case(&rhs.secret)
+        }
+        _ => false,
+    }
 }
 
 /// This function generates a new database directory name based on the current UNIX system time

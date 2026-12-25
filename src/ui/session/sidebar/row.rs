@@ -32,6 +32,8 @@ mod imp {
         #[template_child]
         pub(super) message_status_icon: TemplateChild<gtk::Image>,
         #[template_child]
+        pub(super) sponsored_label: TemplateChild<gtk::Label>,
+        #[template_child]
         pub(super) timestamp_label: TemplateChild<gtk::Label>,
         #[template_child]
         pub(super) subtitle_prefix_label: TemplateChild<gtk::Label>,
@@ -315,6 +317,18 @@ impl Row {
                 }
             ),
         );
+        item_signal_group.connect_notify_local(
+            Some("is-sponsored"),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, _| {
+                    obj.update_message_status_icon();
+                    obj.update_sponsored_label();
+                    obj.update_timestamp();
+                }
+            ),
+        );
         imp.item_signal_group.set(item_signal_group).unwrap();
 
         let chat_signal_group = glib::SignalGroup::new::<model::Chat>();
@@ -469,6 +483,7 @@ impl Row {
         imp.item.set(item);
 
         self.update_message_status_icon();
+        self.update_sponsored_label();
         self.update_timestamp();
         self.update_subtitle_prefix_label();
         self.update_minithumbnail();
@@ -486,7 +501,7 @@ impl Row {
             let chat = item.chat_();
             let icon = &imp.message_status_icon;
 
-            if chat.is_own_chat() {
+            if item.is_sponsored() || chat.is_own_chat() {
                 icon.set_visible(false);
             } else if let Some(message) = chat.last_message().filter(model::Message::is_outgoing) {
                 let (icon_name, css_class) = match message.sending_state() {
@@ -517,11 +532,21 @@ impl Row {
         }
     }
 
+    fn update_sponsored_label(&self) {
+        let is_sponsored = self.item().is_some_and(|item| item.is_sponsored());
+        self.imp().sponsored_label.set_visible(is_sponsored);
+    }
+
     fn update_timestamp(&self) {
         if let Some(item) = self.item() {
             let imp = self.imp();
             let chat = item.chat_();
             let label = &imp.timestamp_label;
+
+            if item.is_sponsored() {
+                label.set_visible(false);
+                return;
+            }
 
             let date = chat
                 .draft_message()

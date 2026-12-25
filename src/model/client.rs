@@ -32,6 +32,7 @@ mod imp {
     #[properties(wrapper_type = super::Client)]
     pub(crate) struct Client {
         pub(crate) queued_updates: RefCell<VecDeque<tdlib::enums::Update>>,
+        pub(super) sync_proxies_on_init: Cell<bool>,
         #[property(get, set, construct_only)]
         pub(super) client_manager: glib::WeakRef<model::ClientManager>,
         #[property(get, set, construct_only)]
@@ -99,6 +100,10 @@ impl Client {
 
     pub(crate) fn client_manager_(&self) -> model::ClientManager {
         self.client_manager().unwrap()
+    }
+
+    pub(crate) fn mark_sync_proxies_on_init(&self) {
+        self.imp().sync_proxies_on_init.set(true);
     }
 
     async fn init(&self) {
@@ -279,6 +284,8 @@ impl Client {
                         async move {
                             if let Err(e) = obj.send_tdlib_parameters().await {
                                 log::error!("Failed sensing tdlib parameters: {e:?}");
+                            } else if obj.imp().sync_proxies_on_init.replace(false) {
+                                obj.client_manager_().sync_proxies_to_client(obj.id()).await;
                             }
                         }
                     ));

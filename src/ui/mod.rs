@@ -11,6 +11,7 @@ use gtk::glib::prelude::*;
 
 pub(crate) use self::client_manager_view::ClientManagerView;
 pub(crate) use self::client_view::ClientView;
+pub(crate) use self::components::proxy_dialog_helpers;
 pub(crate) use self::components::AnimatedBin;
 pub(crate) use self::components::Avatar;
 pub(crate) use self::components::AvatarMapMarker;
@@ -29,6 +30,8 @@ pub(crate) use self::components::MediaPickerStickerPage;
 pub(crate) use self::components::MediaPreview;
 pub(crate) use self::components::MessageEntry;
 pub(crate) use self::components::PhoneNumberInput;
+pub(crate) use self::components::ProxyDialog;
+pub(crate) use self::components::ProxyLinkDialog;
 pub(crate) use self::components::RichTextView;
 pub(crate) use self::components::Snow;
 pub(crate) use self::components::SoftwareVideoPlayer;
@@ -189,6 +192,8 @@ pub(crate) fn init() {
     MessageVideo::static_type();
     MessageVoiceNote::static_type();
     PhoneNumberInput::static_type();
+    ProxyDialog::static_type();
+    ProxyLinkDialog::static_type();
     ProfilePreferencesPage::static_type();
     ProfilePhotoViewer::static_type();
     PreferencesWindow::static_type();

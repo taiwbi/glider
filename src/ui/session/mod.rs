@@ -128,6 +128,11 @@ mod imp {
                 let preferences = ui::PreferencesWindow::new(parent_window.as_ref(), widget);
                 preferences.present();
             });
+            klass.install_action("session.show-proxy", None, move |widget, _, _| {
+                if let Some(session) = widget.model() {
+                    ui::ProxyDialog::show(widget, &session.client_());
+                }
+            });
             klass.install_action("session.show-contacts", None, move |widget, _, _| {
                 let parent = widget.root().and_then(|r| r.downcast().ok());
                 let contacts = ui::ContactsWindow::new(parent.as_ref(), widget.clone());
