@@ -692,23 +692,32 @@ impl ChatActionBar {
 
             if let Some(message) = chat.message(id) {
                 if let Some(text) = message.editable_text() {
-                    utils::block_on(async move {
-                        let markdown_text = match tdlib::functions::get_markdown_text(
-                            text.clone(),
-                            client_id,
-                        )
-                        .await
-                        {
-                            Ok(tdlib::enums::FormattedText::FormattedText(text)) => text,
-                            Err(e) => {
-                                log::warn!("Error preparing message for editing: {e:?}");
-                                text
+                    utils::spawn(clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        #[weak]
+                        chat,
+                        async move {
+                            let markdown_text =
+                                match tdlib::functions::get_markdown_text(text.clone(), client_id)
+                                    .await
+                                {
+                                    Ok(tdlib::enums::FormattedText::FormattedText(text)) => text,
+                                    Err(e) => {
+                                        log::warn!("Error preparing message for editing: {e:?}");
+                                        text
+                                    }
+                                };
+                            if obj.imp().state.get() != ChatActionBarState::Editing(id)
+                                || obj.chat().as_ref() != Some(&chat)
+                            {
+                                return;
                             }
-                        };
-                        self.imp()
-                            .message_entry
-                            .set_formatted_text(Some(model::BoxedFormattedText(markdown_text)));
-                    });
+                            obj.imp()
+                                .message_entry
+                                .set_formatted_text(Some(model::BoxedFormattedText(markdown_text)));
+                        }
+                    ));
                 }
             }
         }

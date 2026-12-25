@@ -199,12 +199,6 @@ pub(crate) fn spawn<F: Future<Output = ()> + 'static>(fut: F) {
     ctx.spawn_local(fut);
 }
 
-/// Run a future on the default `MainContext` and block until finished
-pub(crate) fn block_on<F: Future>(fut: F) -> F::Output {
-    let ctx = glib::MainContext::default();
-    ctx.block_on(fut)
-}
-
 pub(crate) fn select_photo_size(
     mut sizes: Vec<tdlib::types::PhotoSize>,
     scale_factor: i32,
