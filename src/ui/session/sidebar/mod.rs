@@ -227,6 +227,12 @@ mod imp {
             if let Some(binding) = self.forum_title_binding.take() {
                 binding.unbind();
             }
+            if let Some(menu) = self.row_menu.get() {
+                menu.popdown();
+                if menu.parent().is_some() {
+                    menu.unparent();
+                }
+            }
             utils::unparent_children(&*self.obj());
         }
     }

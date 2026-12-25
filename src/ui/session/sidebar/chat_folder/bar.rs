@@ -60,7 +60,10 @@ mod imp {
 
         fn dispose(&self) {
             if let Some(popover_menu) = self.popover_menu.get() {
-                popover_menu.unparent();
+                popover_menu.popdown();
+                if popover_menu.parent().is_some() {
+                    popover_menu.unparent();
+                }
             }
             utils::unparent_children(&*self.obj());
         }

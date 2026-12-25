@@ -395,6 +395,12 @@ mod imp {
 
         fn dispose(&self) {
             self.obj().cancel_view_messages();
+            if let Some(menu) = self.message_menu.get() {
+                menu.popdown();
+                if menu.parent().is_some() {
+                    menu.unparent();
+                }
+            }
             if let Some(topic) = self.forum_topic.take() {
                 if let Some(handler) = self.forum_handler.take() {
                     topic.disconnect(handler);
