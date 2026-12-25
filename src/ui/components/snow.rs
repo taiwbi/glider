@@ -54,6 +54,7 @@ mod imp {
     #[derive(Default)]
     pub struct Snow {
         pub(super) snow_shader: RefCell<Option<gsk::GLShader>>,
+        pub(super) tick_callback: RefCell<Option<gtk::TickCallbackId>>,
         pub(super) time_start: Cell<i64>,
     }
 
@@ -67,12 +68,19 @@ mod imp {
     impl ObjectImpl for Snow {
         fn constructed(&self) {
             if super::Snow::correct_date() {
-                self.obj().add_tick_callback(|widget, _clock| {
+                let tick_id = self.obj().add_tick_callback(|widget, _clock| {
                     widget.queue_draw();
                     glib::ControlFlow::Continue
                 });
+                self.tick_callback.replace(Some(tick_id));
             } else {
                 self.obj().set_visible(false);
+            }
+        }
+
+        fn dispose(&self) {
+            if let Some(tick_id) = self.tick_callback.take() {
+                tick_id.remove();
             }
         }
     }
@@ -83,7 +91,10 @@ mod imp {
             widget.ensure_shader();
 
             if let Some(shader) = &*self.snow_shader.borrow() {
-                let frame_time = widget.frame_clock().unwrap().frame_time();
+                let Some(frame_clock) = widget.frame_clock() else {
+                    return;
+                };
+                let frame_time = frame_clock.frame_time();
                 let time = (frame_time - self.time_start.get()) as f32 / 1000000.0;
 
                 let color = self.obj().color();
@@ -130,15 +141,20 @@ impl Snow {
     fn ensure_shader(&self) {
         let imp = self.imp();
         if imp.snow_shader.borrow().is_none() {
-            let renderer = self.native().unwrap().renderer().unwrap();
+            let Some(renderer) = self.native().and_then(|native| native.renderer()) else {
+                return;
+            };
 
             let shader = {
                 let bytes = glib::Bytes::from_static(SNOW_SHADER);
                 let shader = gsk::GLShader::from_bytes(&bytes);
                 match shader.compile(&renderer) {
                     Err(e) => {
-                        // That shader isn't important
-                        log::error!("Couldn't compile snow shader: {}", e);
+                        // That shader isn't important and isn't supported by ngl/vulkan renderers
+                        log::debug!("Skipping snow shader: {e}");
+                        if let Some(tick_id) = imp.tick_callback.take() {
+                            tick_id.remove();
+                        }
                         self.set_visible(false);
                         None
                     }
@@ -147,7 +163,9 @@ impl Snow {
             };
 
             imp.snow_shader.replace(shader);
-            imp.time_start.set(self.frame_clock().unwrap().frame_time());
+            if let Some(frame_clock) = self.frame_clock() {
+                imp.time_start.set(frame_clock.frame_time());
+            }
         }
     }
 }
