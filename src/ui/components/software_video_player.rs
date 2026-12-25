@@ -252,6 +252,15 @@ impl SoftwareVideoPlayer {
         let _ = self.playbin.set_state(gst::State::Paused);
     }
 
+    pub(crate) fn position_and_duration(&self) -> Option<(u64, u64)> {
+        if self.shutdown_done.get() {
+            return None;
+        }
+        let duration = self.playbin.query_duration::<gst::ClockTime>()?;
+        let position = self.playbin.query_position::<gst::ClockTime>()?;
+        Some((position.seconds(), duration.seconds()))
+    }
+
     pub(crate) fn shutdown(&self) {
         if self.shutdown_done.replace(true) {
             return;

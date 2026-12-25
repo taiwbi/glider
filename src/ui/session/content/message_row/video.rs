@@ -29,7 +29,8 @@ mod imp {
         pub(super) content_kind: Cell<u8>,
         pub(super) downloaded_path: RefCell<Option<String>>,
         pub(super) generation: Cell<u64>,
-        pub(super) media: RefCell<Option<gtk::MediaFile>>,
+        pub(super) player: RefCell<Option<ui::SoftwareVideoPlayer>>,
+        pub(super) position_source: RefCell<Option<glib::SourceId>>,
         pub(super) forward_binding: RefCell<Option<gtk::ExpressionWatch>>,
         #[template_child]
         pub(super) video_note_forward_label: TemplateChild<gtk::Label>,
@@ -354,7 +355,7 @@ impl MessageVideo {
                 self.load_video(&path);
             }
         } else {
-            if imp.media.borrow().is_some() {
+            if imp.player.borrow().is_some() {
                 self.stop_video();
             }
             imp.picture.preview().set_downloaded(false);
@@ -364,10 +365,11 @@ impl MessageVideo {
     fn stop_video(&self) {
         let imp = self.imp();
         imp.generation.set(imp.generation.get().wrapping_add(1));
-        let media = imp.media.take();
-        if let Some(media) = media {
-            media.pause();
-            media.clear();
+        if let Some(source) = imp.position_source.take() {
+            source.remove();
+        }
+        if let Some(player) = imp.player.take() {
+            player.shutdown();
             imp.picture.preview().restore_thumbnail();
         }
         imp.downloaded_path.replace(None);
@@ -378,50 +380,76 @@ impl MessageVideo {
         let imp = self.imp();
         let generation = imp.generation.get();
         imp.downloaded_path.replace(Some(path.to_owned()));
-        let media = gtk::MediaFile::for_filename(path);
-        media.set_muted(true);
-        media.set_loop(true);
-        media.connect_prepared_notify(clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |media| {
-                if media.is_prepared() && obj.imp().generation.get() == generation {
-                    obj.imp().picture.preview().set_paintable(Some(media));
+        let player = match ui::SoftwareVideoPlayer::new(
+            path,
+            true,
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |texture| {
+                    if obj.imp().generation.get() == generation {
+                        obj.imp().picture.preview().set_paintable(Some(texture));
+                    }
                 }
-            }
-        ));
-        media.connect_error_notify(clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |media| {
-                if obj.imp().generation.get() == generation {
-                    if let Some(error) = media.error() {
+            ),
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |error| {
+                    if obj.imp().generation.get() == generation {
                         obj.stop_video();
                         if let Some(transfer) = obj.imp().download_button.transfer() {
-                            transfer.fail(&error.to_string());
+                            transfer.fail(error);
                         }
                     }
                 }
-            }
-        ));
-        if !imp.is_animation.get() {
-            media.connect_timestamp_notify(clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |media| {
-                    if obj.imp().generation.get() == generation {
-                        obj.update_remaining_time(
-                            ((media.duration() - media.timestamp()) / 1_000_000).max(0),
-                        );
-                    }
+            ),
+        ) {
+            Ok(player) => player,
+            Err(error) => {
+                log::warn!("Failed to create a video player: {error:?}");
+                imp.downloaded_path.replace(None);
+                if let Some(transfer) = imp.download_button.transfer() {
+                    transfer.fail(&error.to_string());
                 }
-            ));
+                return;
+            }
+        };
+
+        if !player.play() {
+            imp.downloaded_path.replace(None);
+            return;
         }
-        imp.media.replace(Some(media.clone()));
-        if media.is_prepared() {
-            imp.picture.preview().set_paintable(Some(&media));
+
+        if !imp.is_animation.get() {
+            let source = glib::timeout_add_local(
+                std::time::Duration::from_millis(500),
+                clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    #[upgrade_or]
+                    glib::ControlFlow::Break,
+                    move || {
+                        let imp = obj.imp();
+                        if imp.generation.get() != generation {
+                            return glib::ControlFlow::Break;
+                        }
+                        if let Some((position, duration)) = imp
+                            .player
+                            .borrow()
+                            .as_ref()
+                            .and_then(ui::SoftwareVideoPlayer::position_and_duration)
+                        {
+                            obj.update_remaining_time(duration.saturating_sub(position) as i64);
+                        }
+                        glib::ControlFlow::Continue
+                    }
+                ),
+            );
+            imp.position_source.replace(Some(source));
         }
-        media.play();
+
+        imp.player.replace(Some(player));
     }
 
     fn update_remaining_time(&self, time: i64) {
