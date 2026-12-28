@@ -1,3 +1,4 @@
+use adw::prelude::BinExt;
 use glib::closure;
 use glib::subclass::InitializingObject;
 use glib::Properties;
