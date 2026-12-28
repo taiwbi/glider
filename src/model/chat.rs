@@ -470,7 +470,7 @@ impl Chat {
         self.notify_unread_count()
     }
 
-    fn set_draft_message(&self, draft_message: Option<model::BoxedDraftMessage>) {
+    pub(crate) fn set_draft_message(&self, draft_message: Option<model::BoxedDraftMessage>) {
         if self.draft_message() == draft_message {
             return;
         }

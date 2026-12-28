@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
@@ -12,30 +14,73 @@ use crate::model;
 use crate::ui;
 use crate::utils;
 
-const TELEGRAM_URL_PREFIXES: [&str; 8] = [
+const TELEGRAM_URL_PREFIXES: [&str; 16] = [
     "https://t.me/",
     "http://t.me/",
+    "https://www.t.me/",
+    "http://www.t.me/",
     "https://t.dog/",
     "http://t.dog/",
+    "https://www.t.dog/",
+    "http://www.t.dog/",
     "https://telegram.me/",
     "http://telegram.me/",
+    "https://www.telegram.me/",
+    "http://www.telegram.me/",
     "https://telegram.dog/",
     "http://telegram.dog/",
+    "https://www.telegram.dog/",
+    "http://www.telegram.dog/",
 ];
+
+const RESERVED_TELEGRAM_PATHS: [&str; 20] = [
+    "c",
+    "s",
+    "join",
+    "joinchat",
+    "share",
+    "addstickers",
+    "addemoji",
+    "addlist",
+    "proxy",
+    "socks",
+    "m",
+    "iv",
+    "invoice",
+    "boost",
+    "giftcode",
+    "bg",
+    "addtheme",
+    "setlanguage",
+    "contact",
+    "login",
+];
+
+#[derive(Debug, PartialEq, Eq)]
+enum DirectTarget {
+    User {
+        user_id: i64,
+        message_id: Option<i64>,
+    },
+    Chat {
+        chat_id: i64,
+        message_id: Option<i64>,
+    },
+}
 
 pub(crate) fn open_link(widget: &impl IsA<gtk::Widget>, uri: &str) {
     let uri = uri.trim();
     if is_telegram_uri(uri) {
         if let Some(session_view) = resolve_session_view(widget.as_ref()) {
-            open_telegram_uri_in_session(&session_view, uri.to_owned());
+            open_telegram_uri_in_session(&session_view, uri.to_owned(), true);
         } else if is_preauth_telegram_uri(uri) {
             if let Some((target_widget, client)) = resolve_active_client(widget.as_ref()) {
                 open_preauth_telegram_uri(&target_widget, &client, uri.to_owned());
                 return;
             }
-            fallback_or_unsupported(widget.as_ref(), uri, None);
+            fallback_or_unsupported(widget.as_ref(), uri, None, true);
         } else {
-            fallback_or_unsupported(widget.as_ref(), uri, None);
+            fallback_or_unsupported(widget.as_ref(), uri, None, true);
         }
     } else {
         open_external_uri(widget, uri);
@@ -43,7 +88,7 @@ pub(crate) fn open_link(widget: &impl IsA<gtk::Widget>, uri: &str) {
 }
 
 pub(crate) fn open_external_telegram_uri(session_view: &ui::Session, uri: String) {
-    open_telegram_uri_in_session(session_view, uri);
+    open_telegram_uri_in_session(session_view, uri, false);
 }
 
 pub(crate) fn is_preauth_telegram_uri(uri: &str) -> bool {
@@ -52,6 +97,7 @@ pub(crate) fn is_preauth_telegram_uri(uri: &str) -> bool {
 
 pub(crate) fn open_preauth_telegram_uri(widget: &gtk::Widget, client: &model::Client, uri: String) {
     let client_id = client.id();
+    let normalized_uri = normalize_telegram_uri(&uri);
 
     utils::spawn(clone!(
         #[weak(rename_to = obj)]
@@ -60,7 +106,7 @@ pub(crate) fn open_preauth_telegram_uri(widget: &gtk::Widget, client: &model::Cl
         client,
         async move {
             let internal_link =
-                tdlib::functions::get_internal_link_type(uri.clone(), client_id).await;
+                tdlib::functions::get_internal_link_type(normalized_uri.clone(), client_id).await;
             match internal_link {
                 Ok(tdlib::enums::InternalLinkType::Proxy(info)) => {
                     show_proxy_from_internal_link(&obj, &client, info.proxy);
@@ -73,8 +119,8 @@ pub(crate) fn open_preauth_telegram_uri(widget: &gtk::Widget, client: &model::Cl
                 _ => {}
             }
 
-            if looks_like_proxy_uri(&uri) {
-                if let Some(proxy) = proxy_from_uri(&uri) {
+            if looks_like_proxy_uri(&normalized_uri) {
+                if let Some(proxy) = proxy_from_uri(&normalized_uri) {
                     ui::ProxyLinkDialog::show(&obj, &client, proxy);
                 } else {
                     show_toast(&obj, gettext("Invalid or unsupported proxy link."));
@@ -82,12 +128,12 @@ pub(crate) fn open_preauth_telegram_uri(widget: &gtk::Widget, client: &model::Cl
                 return;
             }
 
-            if let Some(code) = auth_code_from_uri(&uri) {
+            if let Some(code) = auth_code_from_uri(&normalized_uri) {
                 submit_auth_code(&obj, &client, code).await;
                 return;
             }
 
-            fallback_or_unsupported(&obj, &uri, None);
+            fallback_or_unsupported(&obj, &uri, None, false);
         }
     ));
 }
@@ -179,31 +225,43 @@ async fn submit_auth_code(widget: &gtk::Widget, client: &model::Client, code: St
     }
 }
 
-fn open_telegram_uri_in_session(session_view: &ui::Session, uri: String) {
+fn open_telegram_uri_in_session(
+    session_view: &ui::Session,
+    uri: String,
+    allow_external_fallback: bool,
+) {
     let Some(session) = session_view.model() else {
         return;
     };
     let client_id = session.client_().id();
+    let normalized_uri = normalize_telegram_uri(&uri);
 
     utils::spawn(clone!(
         #[weak(rename_to = obj)]
         session_view,
         async move {
-            if let Some(user_id) = telegram_user_id(&uri) {
-                obj.push_chat_by_id(user_id, None);
+            if let Some(target) = direct_target_from_uri(&normalized_uri) {
+                open_direct_target(&obj, &session, target, client_id).await;
                 return;
             }
 
             let internal_link =
-                tdlib::functions::get_internal_link_type(uri.clone(), client_id).await;
+                tdlib::functions::get_internal_link_type(normalized_uri.clone(), client_id).await;
             match internal_link {
                 Ok(tdlib::enums::InternalLinkType::Proxy(info)) => {
                     show_proxy_from_internal_link(obj.upcast_ref(), &session.client_(), info.proxy);
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::ChatInvite(info)) => {
-                    open_chat_invite(obj.upcast_ref(), &session, info.invite_link, uri, client_id)
-                        .await;
+                    open_chat_invite(
+                        obj.upcast_ref(),
+                        &session,
+                        info.invite_link,
+                        uri,
+                        client_id,
+                        allow_external_fallback,
+                    )
+                    .await;
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::ChatFolderInvite(info)) => {
@@ -211,17 +269,51 @@ fn open_telegram_uri_in_session(session_view: &ui::Session, uri: String) {
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::Message(info)) => {
-                    if !open_message_link(&obj, &session, info.url, &uri, client_id).await {
-                        fallback_or_unsupported(obj.upcast_ref(), &uri, None);
+                    if !open_message_link(
+                        &obj,
+                        &session,
+                        info.url,
+                        &uri,
+                        client_id,
+                        allow_external_fallback,
+                    )
+                    .await
+                    {
+                        fallback_or_unsupported(
+                            obj.upcast_ref(),
+                            &uri,
+                            None,
+                            allow_external_fallback,
+                        );
                     }
                     return;
                 }
+                Ok(tdlib::enums::InternalLinkType::MessageDraft(info)) => {
+                    open_message_draft(&obj, &session, info.text, client_id);
+                    return;
+                }
                 Ok(tdlib::enums::InternalLinkType::PublicChat(info)) => {
-                    open_public_chat(&obj, &session, info, &uri, client_id).await;
+                    open_public_chat(
+                        &obj,
+                        &session,
+                        info,
+                        &uri,
+                        client_id,
+                        allow_external_fallback,
+                    )
+                    .await;
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::BotStart(info)) => {
-                    open_bot_start(&obj, &session, info, &uri, client_id).await;
+                    open_bot_start(
+                        &obj,
+                        &session,
+                        info,
+                        &uri,
+                        client_id,
+                        allow_external_fallback,
+                    )
+                    .await;
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::StickerSet(info)) => {
@@ -229,15 +321,39 @@ fn open_telegram_uri_in_session(session_view: &ui::Session, uri: String) {
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::UserPhoneNumber(info)) => {
-                    open_user_phone_number(&obj, &session, info, &uri, client_id).await;
+                    open_user_phone_number(
+                        &obj,
+                        &session,
+                        info,
+                        &uri,
+                        client_id,
+                        allow_external_fallback,
+                    )
+                    .await;
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::UserToken(info)) => {
-                    open_user_token(&obj, &session, info, &uri, client_id).await;
+                    open_user_token(
+                        &obj,
+                        &session,
+                        info,
+                        &uri,
+                        client_id,
+                        allow_external_fallback,
+                    )
+                    .await;
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::BusinessChat(info)) => {
-                    open_business_chat(&obj, &session, info.link_name, &uri, client_id).await;
+                    open_business_chat(
+                        &obj,
+                        &session,
+                        info.link_name,
+                        &uri,
+                        client_id,
+                        allow_external_fallback,
+                    )
+                    .await;
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::DirectMessagesChat(info)) => {
@@ -247,6 +363,7 @@ fn open_telegram_uri_in_session(session_view: &ui::Session, uri: String) {
                         info.channel_username,
                         &uri,
                         client_id,
+                        allow_external_fallback,
                     )
                     .await;
                     return;
@@ -278,7 +395,12 @@ fn open_telegram_uri_in_session(session_view: &ui::Session, uri: String) {
                     {
                         open_external_uri(&obj, &info.fallback_url);
                     } else {
-                        fallback_or_unsupported(obj.upcast_ref(), &uri, None);
+                        fallback_or_unsupported(
+                            obj.upcast_ref(),
+                            &uri,
+                            None,
+                            allow_external_fallback,
+                        );
                     }
                     return;
                 }
@@ -291,18 +413,25 @@ fn open_telegram_uri_in_session(session_view: &ui::Session, uri: String) {
                     return;
                 }
                 Ok(tdlib::enums::InternalLinkType::UnknownDeepLink(info)) => {
-                    open_unknown_deep_link(obj.upcast_ref(), info.link, &uri, client_id).await;
+                    open_unknown_deep_link(
+                        obj.upcast_ref(),
+                        info.link,
+                        &uri,
+                        client_id,
+                        allow_external_fallback,
+                    )
+                    .await;
                     return;
                 }
                 Ok(_) => {
-                    fallback_or_unsupported(obj.upcast_ref(), &uri, None);
+                    fallback_or_unsupported(obj.upcast_ref(), &uri, None, allow_external_fallback);
                     return;
                 }
                 Err(_) => {}
             }
 
-            if looks_like_proxy_uri(&uri) {
-                if let Some(proxy) = proxy_from_uri(&uri) {
+            if looks_like_proxy_uri(&normalized_uri) {
+                if let Some(proxy) = proxy_from_uri(&normalized_uri) {
                     ui::ProxyLinkDialog::show(&obj, &session.client_(), proxy);
                 } else {
                     show_toast(&obj, gettext("Invalid or unsupported proxy link."));
@@ -310,18 +439,57 @@ fn open_telegram_uri_in_session(session_view: &ui::Session, uri: String) {
                 return;
             }
 
-            if let Some(invite_link) = chat_invite_link_from_uri(&uri) {
-                open_chat_invite(obj.upcast_ref(), &session, invite_link, uri, client_id).await;
+            if let Some(sticker_set_name) = sticker_set_name_from_uri(&normalized_uri) {
+                open_sticker_set(&obj, &session, sticker_set_name, client_id).await;
                 return;
             }
 
-            if looks_like_message_link(&uri)
-                && open_message_link(&obj, &session, uri.clone(), &uri, client_id).await
+            if let Some(phone_number) = phone_number_from_uri(&normalized_uri) {
+                open_user_phone_number(
+                    &obj,
+                    &session,
+                    tdlib::types::InternalLinkTypeUserPhoneNumber {
+                        phone_number,
+                        draft_text: String::new(),
+                        open_profile: false,
+                        unpaid_messages_token: String::new(),
+                    },
+                    &uri,
+                    client_id,
+                    allow_external_fallback,
+                )
+                .await;
+                return;
+            }
+
+            if let Some(invite_link) = chat_invite_link_from_uri(&normalized_uri) {
+                open_chat_invite(
+                    obj.upcast_ref(),
+                    &session,
+                    invite_link,
+                    uri,
+                    client_id,
+                    allow_external_fallback,
+                )
+                .await;
+                return;
+            }
+
+            if looks_like_message_link(&normalized_uri)
+                && open_message_link(
+                    &obj,
+                    &session,
+                    normalized_uri.clone(),
+                    &uri,
+                    client_id,
+                    allow_external_fallback,
+                )
+                .await
             {
                 return;
             }
 
-            if let Some((username, message_id)) = public_telegram_target(&uri) {
+            if let Some((username, message_id)) = public_telegram_target(&normalized_uri) {
                 if let Ok(tdlib::enums::Chat::Chat(chat)) =
                     tdlib::functions::search_public_chat(username, client_id).await
                 {
@@ -331,15 +499,71 @@ fn open_telegram_uri_in_session(session_view: &ui::Session, uri: String) {
                     } else if chat_is_known {
                         obj.push_chat_by_id(chat.id, None);
                     } else {
-                        fallback_or_unsupported(obj.upcast_ref(), &uri, None);
+                        fallback_or_unsupported(
+                            obj.upcast_ref(),
+                            &uri,
+                            None,
+                            allow_external_fallback,
+                        );
                     }
                     return;
                 }
             }
 
-            fallback_or_unsupported(obj.upcast_ref(), &uri, None);
+            fallback_or_unsupported(obj.upcast_ref(), &uri, None, allow_external_fallback);
         }
     ));
+}
+
+async fn open_direct_target(
+    session_view: &ui::Session,
+    session: &model::ClientStateSession,
+    target: DirectTarget,
+    client_id: i32,
+) {
+    match target {
+        DirectTarget::User {
+            user_id,
+            message_id,
+        } => {
+            if let Some(message_id) = message_id {
+                let chat_id = match tdlib::functions::create_private_chat(user_id, false, client_id)
+                    .await
+                {
+                    Ok(tdlib::enums::Chat::Chat(chat)) => chat.id,
+                    Err(error) => {
+                        log::warn!("Failed to open private chat for user {user_id}: {error:?}");
+                        show_toast(
+                            session_view,
+                            gettext_f("Failed to open chat: {error}", &[("error", &error.message)]),
+                        );
+                        return;
+                    }
+                };
+                if wait_for_chat(session, chat_id).await {
+                    session_view.show_message(chat_id, message_id);
+                } else {
+                    show_toast(session_view, gettext("Failed to open chat."));
+                }
+            } else {
+                session_view.push_chat_by_id(user_id, None);
+            }
+        }
+        DirectTarget::Chat {
+            chat_id,
+            message_id,
+        } => {
+            if !ensure_chat(session, chat_id, client_id).await {
+                show_toast(session_view, gettext("Failed to open chat."));
+                return;
+            }
+            if let Some(message_id) = message_id {
+                session_view.show_message(chat_id, message_id);
+            } else {
+                session_view.push_chat_by_id(chat_id, None);
+            }
+        }
+    }
 }
 
 async fn open_message_link(
@@ -348,12 +572,13 @@ async fn open_message_link(
     url: String,
     original_uri: &str,
     client_id: i32,
+    allow_external_fallback: bool,
 ) -> bool {
     let info = match tdlib::functions::get_message_link_info(url, client_id).await {
         Ok(tdlib::enums::MessageLinkInfo::MessageLinkInfo(info)) => info,
         Err(error) => {
             log::warn!("Failed to resolve message link: {error:?}");
-            if is_tg_uri(original_uri) {
+            if !allow_external_fallback || is_tg_scheme(original_uri) {
                 show_toast(
                     session_view,
                     gettext_f("Failed to open link: {error}", &[("error", &error.message)]),
@@ -365,7 +590,7 @@ async fn open_message_link(
     };
 
     if info.chat_id == 0 {
-        if is_tg_uri(original_uri) {
+        if !allow_external_fallback || is_tg_scheme(original_uri) {
             show_toast(session_view, gettext("Message not found."));
             return true;
         }
@@ -398,11 +623,249 @@ async fn open_message_link(
         return true;
     }
 
-    if is_tg_uri(original_uri) {
+    if !allow_external_fallback || is_tg_scheme(original_uri) {
         show_toast(session_view, gettext("Failed to open chat."));
         return true;
     }
     false
+}
+
+fn open_message_draft(
+    session_view: &ui::Session,
+    session: &model::ClientStateSession,
+    text: tdlib::types::FormattedText,
+    client_id: i32,
+) {
+    let dialog = adw::Dialog::builder()
+        .title(gettext("Share to Chat"))
+        .content_width(420)
+        .content_height(520)
+        .build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+
+    let search = gtk::SearchEntry::builder()
+        .placeholder_text(gettext("Search chats"))
+        .build();
+    content.append(&search);
+
+    let preview_text = text.text.trim();
+    if !preview_text.is_empty() {
+        let preview = gtk::Label::builder()
+            .label(preview_text)
+            .lines(2)
+            .wrap(true)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .xalign(0.0)
+            .css_classes(["dim-label", "caption"])
+            .build();
+        content.append(&preview);
+    }
+
+    let query = Rc::new(RefCell::new(String::new()));
+    let filter_query = Rc::clone(&query);
+    let filter = gtk::CustomFilter::new(move |item| {
+        let Some(item) = item.downcast_ref::<model::ChatListItem>() else {
+            return false;
+        };
+        let Some(chat) = item.chat() else {
+            return false;
+        };
+        if !can_share_to_chat(&chat) {
+            return false;
+        }
+        let needle = filter_query.borrow();
+        if needle.is_empty() {
+            return true;
+        }
+        chat_display_text(&chat)
+            .to_lowercase()
+            .contains(needle.as_str())
+    });
+
+    search.connect_search_changed(clone!(
+        #[strong]
+        query,
+        #[weak]
+        filter,
+        move |entry| {
+            query.replace(entry.text().trim().to_lowercase());
+            filter.changed(gtk::FilterChange::Different);
+        }
+    ));
+
+    let filter_model = gtk::FilterListModel::new(Some(session.main_chat_list()), Some(filter));
+    let selection_model = gtk::NoSelection::new(Some(filter_model));
+
+    let factory = gtk::SignalListItemFactory::new();
+    factory.connect_setup(|_, list_item| {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        row.set_margin_start(12);
+        row.set_margin_end(12);
+        row.set_margin_top(8);
+        row.set_margin_bottom(8);
+
+        let avatar = ui::Avatar::new();
+        avatar.set_size(40);
+        row.append(&avatar);
+
+        let label = gtk::Label::builder()
+            .hexpand(true)
+            .halign(gtk::Align::Start)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
+        row.append(&label);
+
+        list_item
+            .downcast_ref::<gtk::ListItem>()
+            .unwrap()
+            .set_child(Some(&row));
+    });
+    factory.connect_bind(|_, list_item| {
+        let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+        let Some(chat) = list_item
+            .item()
+            .and_downcast::<model::ChatListItem>()
+            .and_then(|item| item.chat())
+        else {
+            return;
+        };
+        let row = list_item.child().and_downcast::<gtk::Box>().unwrap();
+        let avatar = row.first_child().and_downcast::<ui::Avatar>().unwrap();
+        let label = avatar.next_sibling().and_downcast::<gtk::Label>().unwrap();
+        avatar.set_item(Some(chat.clone().upcast()));
+        label.set_label(&chat_display_text(&chat));
+    });
+    factory.connect_unbind(|_, list_item| {
+        let list_item = list_item.downcast_ref::<gtk::ListItem>().unwrap();
+        if let Some(row) = list_item.child().and_downcast::<gtk::Box>() {
+            if let Some(avatar) = row.first_child().and_downcast::<ui::Avatar>() {
+                avatar.set_item(None);
+                if let Some(label) = avatar.next_sibling().and_downcast::<gtk::Label>() {
+                    label.set_label("");
+                }
+            }
+        }
+    });
+
+    let list_view = gtk::ListView::builder()
+        .model(&selection_model)
+        .factory(&factory)
+        .single_click_activate(true)
+        .css_classes(["boxed-list", "forward-listview"])
+        .build();
+
+    list_view.connect_activate(clone!(
+        #[weak]
+        dialog,
+        #[weak]
+        session_view,
+        #[weak]
+        session,
+        move |list_view, position| {
+            let Some(chat) = list_view
+                .model()
+                .and_then(|model| model.item(position))
+                .and_downcast::<model::ChatListItem>()
+                .and_then(|item| item.chat())
+            else {
+                return;
+            };
+            dialog.close();
+            let text = text.clone();
+            let chat_id = chat.id();
+            utils::spawn(async move {
+                set_chat_draft_formatted_text(&session, chat_id, text, client_id).await;
+                session_view.push_chat_by_id(chat_id, None);
+            });
+        }
+    ));
+
+    let scrolled = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vexpand(true)
+        .child(&list_view)
+        .build();
+    content.append(&scrolled);
+
+    toolbar.set_content(Some(&content));
+    dialog.set_child(Some(&toolbar));
+
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed(clone!(
+        #[weak]
+        dialog,
+        #[upgrade_or]
+        glib::Propagation::Proceed,
+        move |_, key, _, _| {
+            if key == gtk::gdk::Key::Escape {
+                dialog.close();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        }
+    ));
+    dialog.add_controller(keys);
+
+    dialog.present(Some(session_view));
+}
+
+fn chat_display_text(chat: &model::Chat) -> String {
+    if chat.is_own_chat() {
+        gettext("Saved Messages")
+    } else if matches!(
+        chat.chat_type(),
+        model::ChatType::Private(user) if user.user_type().0 == tdlib::enums::UserType::Deleted
+    ) {
+        gettext("Deleted Account")
+    } else {
+        chat.title()
+    }
+}
+
+fn can_share_to_chat(chat: &model::Chat) -> bool {
+    if chat.is_forum() {
+        return false;
+    }
+
+    match chat.chat_type() {
+        model::ChatType::Private(user) => user.user_type().0 != tdlib::enums::UserType::Deleted,
+        model::ChatType::Secret(_) => true,
+        model::ChatType::BasicGroup(group) => can_send_in_group(chat, &group.status().0),
+        model::ChatType::Supergroup(supergroup) => {
+            if supergroup.is_channel() {
+                match supergroup.status().0 {
+                    tdlib::enums::ChatMemberStatus::Creator(_) => true,
+                    tdlib::enums::ChatMemberStatus::Administrator(admin) => {
+                        admin.rights.can_post_messages
+                    }
+                    _ => false,
+                }
+            } else {
+                can_send_in_group(chat, &supergroup.status().0)
+            }
+        }
+    }
+}
+
+fn can_send_in_group(chat: &model::Chat, status: &tdlib::enums::ChatMemberStatus) -> bool {
+    use tdlib::enums::ChatMemberStatus::*;
+
+    match status {
+        Creator(_) | Administrator(_) => true,
+        Member(_) => chat.permissions().0.can_send_basic_messages,
+        Restricted(data) => {
+            chat.permissions().0.can_send_basic_messages && data.permissions.can_send_basic_messages
+        }
+        Left | Banned(_) => false,
+    }
 }
 
 async fn open_public_chat(
@@ -411,6 +874,7 @@ async fn open_public_chat(
     info: tdlib::types::InternalLinkTypePublicChat,
     original_uri: &str,
     client_id: i32,
+    allow_external_fallback: bool,
 ) {
     let tdlib::enums::Chat::Chat(chat) =
         match tdlib::functions::search_public_chat(info.chat_username, client_id).await {
@@ -424,6 +888,7 @@ async fn open_public_chat(
                         "Failed to open chat: {error}",
                         &[("error", &error.message)],
                     )),
+                    allow_external_fallback,
                 );
                 return;
             }
@@ -434,6 +899,7 @@ async fn open_public_chat(
             session_view.upcast_ref(),
             original_uri,
             Some(gettext("Failed to open chat.")),
+            allow_external_fallback,
         );
         return;
     }
@@ -451,7 +917,7 @@ async fn open_public_chat(
             if !info.draft_text.is_empty()
                 && matches!(user.user_type().0, tdlib::enums::UserType::Regular)
             {
-                set_chat_draft_text(chat.id, info.draft_text, client_id).await;
+                set_chat_draft_text(session, chat.id, info.draft_text, client_id).await;
             }
         }
     }
@@ -465,6 +931,7 @@ async fn open_bot_start(
     info: tdlib::types::InternalLinkTypeBotStart,
     original_uri: &str,
     client_id: i32,
+    allow_external_fallback: bool,
 ) {
     let tdlib::enums::Chat::Chat(chat) =
         match tdlib::functions::search_public_chat(info.bot_username, client_id).await {
@@ -478,6 +945,7 @@ async fn open_bot_start(
                         "Failed to open chat: {error}",
                         &[("error", &error.message)],
                     )),
+                    allow_external_fallback,
                 );
                 return;
             }
@@ -488,6 +956,7 @@ async fn open_bot_start(
             session_view.upcast_ref(),
             original_uri,
             Some(gettext("Failed to open chat.")),
+            allow_external_fallback,
         );
         return;
     }
@@ -582,6 +1051,7 @@ async fn open_user_phone_number(
     info: tdlib::types::InternalLinkTypeUserPhoneNumber,
     original_uri: &str,
     client_id: i32,
+    allow_external_fallback: bool,
 ) {
     let tdlib::enums::User::User(user) =
         match tdlib::functions::search_user_by_phone_number(info.phone_number, false, client_id)
@@ -597,6 +1067,7 @@ async fn open_user_phone_number(
                         "Failed to open chat: {error}",
                         &[("error", &error.message)],
                     )),
+                    allow_external_fallback,
                 );
                 return;
             }
@@ -628,6 +1099,7 @@ async fn open_user_token(
     info: tdlib::types::InternalLinkTypeUserToken,
     original_uri: &str,
     client_id: i32,
+    allow_external_fallback: bool,
 ) {
     let tdlib::enums::User::User(user) =
         match tdlib::functions::search_user_by_token(info.token, client_id).await {
@@ -641,6 +1113,7 @@ async fn open_user_token(
                         "Failed to open chat: {error}",
                         &[("error", &error.message)],
                     )),
+                    allow_external_fallback,
                 );
                 return;
             }
@@ -692,7 +1165,7 @@ async fn open_private_user_chat(
     }
 
     if !draft_text.is_empty() {
-        set_chat_draft_text(chat_id, draft_text, client_id).await;
+        set_chat_draft_text(session, chat_id, draft_text, client_id).await;
     }
 
     open_chat_or_profile(session_view, session, chat_id, open_profile);
@@ -704,6 +1177,7 @@ async fn open_business_chat(
     link_name: String,
     original_uri: &str,
     client_id: i32,
+    allow_external_fallback: bool,
 ) {
     let tdlib::enums::BusinessChatLinkInfo::BusinessChatLinkInfo(info) =
         match tdlib::functions::get_business_chat_link_info(link_name, client_id).await {
@@ -717,6 +1191,7 @@ async fn open_business_chat(
                         "Failed to open link: {error}",
                         &[("error", &error.message)],
                     )),
+                    allow_external_fallback,
                 );
                 return;
             }
@@ -728,7 +1203,7 @@ async fn open_business_chat(
     }
 
     if !info.text.text.is_empty() {
-        set_chat_draft_formatted_text(info.chat_id, info.text, client_id).await;
+        set_chat_draft_formatted_text(session, info.chat_id, info.text, client_id).await;
     }
 
     session_view.push_chat_by_id(info.chat_id, None);
@@ -740,6 +1215,7 @@ async fn open_direct_messages_chat(
     channel_username: String,
     original_uri: &str,
     client_id: i32,
+    allow_external_fallback: bool,
 ) {
     let tdlib::enums::Chat::Chat(chat) =
         match tdlib::functions::search_public_chat(channel_username, client_id).await {
@@ -753,6 +1229,7 @@ async fn open_direct_messages_chat(
                         "Failed to open chat: {error}",
                         &[("error", &error.message)],
                     )),
+                    allow_external_fallback,
                 );
                 return;
             }
@@ -763,6 +1240,7 @@ async fn open_direct_messages_chat(
             session_view.upcast_ref(),
             original_uri,
             Some(gettext("Failed to open chat.")),
+            allow_external_fallback,
         );
         return;
     }
@@ -867,6 +1345,7 @@ async fn open_unknown_deep_link(
     link: String,
     original_uri: &str,
     client_id: i32,
+    allow_external_fallback: bool,
 ) {
     if let Ok(tdlib::enums::DeepLinkInfo::DeepLinkInfo(info)) =
         tdlib::functions::get_deep_link_info(link, client_id).await
@@ -877,7 +1356,7 @@ async fn open_unknown_deep_link(
         }
     }
 
-    fallback_or_unsupported(widget, original_uri, None);
+    fallback_or_unsupported(widget, original_uri, None, allow_external_fallback);
 }
 
 fn open_chat_or_profile(
@@ -897,8 +1376,14 @@ fn open_chat_or_profile(
     session_view.push_chat_by_id(chat_id, None);
 }
 
-async fn set_chat_draft_text(chat_id: i64, text: String, client_id: i32) {
+async fn set_chat_draft_text(
+    session: &model::ClientStateSession,
+    chat_id: i64,
+    text: String,
+    client_id: i32,
+) {
     set_chat_draft_formatted_text(
+        session,
         chat_id,
         tdlib::types::FormattedText {
             text,
@@ -910,6 +1395,7 @@ async fn set_chat_draft_text(chat_id: i64, text: String, client_id: i32) {
 }
 
 async fn set_chat_draft_formatted_text(
+    session: &model::ClientStateSession,
     chat_id: i64,
     text: tdlib::types::FormattedText,
     client_id: i32,
@@ -927,10 +1413,17 @@ async fn set_chat_draft_formatted_text(
         suggested_post_info: None,
     };
 
-    if let Err(error) =
-        tdlib::functions::set_chat_draft_message(chat_id, None, Some(draft), client_id).await
+    match tdlib::functions::set_chat_draft_message(chat_id, None, Some(draft.clone()), client_id)
+        .await
     {
-        log::warn!("Failed to set draft text from link for chat {chat_id}: {error:?}");
+        Ok(()) => {
+            if let Some(chat) = session.try_chat(chat_id) {
+                chat.set_draft_message(Some(model::BoxedDraftMessage(draft)));
+            }
+        }
+        Err(error) => {
+            log::warn!("Failed to set draft text from link for chat {chat_id}: {error:?}");
+        }
     }
 }
 
@@ -1008,6 +1501,7 @@ async fn open_chat_invite(
     invite_link: String,
     original_uri: String,
     client_id: i32,
+    allow_external_fallback: bool,
 ) {
     let info = match tdlib::functions::check_chat_invite_link(invite_link.clone(), client_id).await
     {
@@ -1038,7 +1532,7 @@ async fn open_chat_invite(
     }
 
     let Some(parent) = widget.root().and_downcast::<gtk::Window>() else {
-        fallback_or_unsupported(widget, &original_uri, None);
+        fallback_or_unsupported(widget, &original_uri, None, allow_external_fallback);
         return;
     };
 
@@ -1122,10 +1616,15 @@ async fn show_invited_chat(
     let _ = widget.activate_action("session.show-chat", Some(&chat_id.to_variant()));
 }
 
-fn fallback_or_unsupported(widget: &gtk::Widget, uri: &str, message: Option<String>) {
-    if is_tg_scheme(uri) {
-        // Never send `tg:` URIs back through OpenURI / GtkUriLauncher because
-        // Glider itself is a registered `x-scheme-handler/tg` handler.
+fn fallback_or_unsupported(
+    widget: &gtk::Widget,
+    uri: &str,
+    message: Option<String>,
+    allow_external_fallback: bool,
+) {
+    if !allow_external_fallback || is_tg_scheme(uri) {
+        // Never send `tg:` URIs or externally-received Telegram links back
+        // through OpenURI / GtkUriLauncher, preventing portal/browser loops.
         show_toast(
             widget,
             message.unwrap_or_else(|| gettext("This Telegram link is not supported.")),
@@ -1177,13 +1676,34 @@ pub(crate) fn is_tg_uri(uri: &str) -> bool {
 }
 
 pub(crate) fn is_telegram_uri(uri: &str) -> bool {
-    if is_tg_uri(uri) {
-        return true;
-    }
+    is_tg_uri(uri) || strip_telegram_http_prefix(uri).is_some()
+}
+
+fn strip_telegram_http_prefix(uri: &str) -> Option<&str> {
     let lower = uri.to_ascii_lowercase();
-    TELEGRAM_URL_PREFIXES
+    let prefix = TELEGRAM_URL_PREFIXES
         .iter()
-        .any(|prefix| lower.starts_with(prefix))
+        .find(|prefix| lower.starts_with(**prefix))?;
+    let rest = &uri[prefix.len()..];
+    (!rest.is_empty()).then_some(rest)
+}
+
+fn strip_web_preview_prefix(rest: &str) -> &str {
+    let stripped = rest.strip_prefix("s/").or_else(|| rest.strip_prefix("S/"));
+    match stripped {
+        Some(after) if !after.is_empty() && !after.starts_with(['?', '#']) => after,
+        _ => rest,
+    }
+}
+
+/// Canonicalizes Telegram HTTP(S) links (including `www.`, mirror domains, and
+/// `/s/` web preview paths) to `https://t.me/...` so TDLib resolves them cleanly.
+fn normalize_telegram_uri(uri: &str) -> String {
+    let Some(rest) = strip_telegram_http_prefix(uri) else {
+        return uri.to_owned();
+    };
+    let rest = strip_web_preview_prefix(rest);
+    format!("https://t.me/{rest}")
 }
 
 fn parse_tg_uri(uri: &str) -> Option<(String, &str)> {
@@ -1209,6 +1729,95 @@ fn auth_code_from_uri(uri: &str) -> Option<String> {
     (!code.is_empty()).then_some(code)
 }
 
+fn direct_target_from_uri(uri: &str) -> Option<DirectTarget> {
+    let (action, query) = parse_tg_uri(uri)?;
+    match action.as_str() {
+        "user" => {
+            let user_id = query_value(query, "id")?.parse().ok()?;
+            Some(DirectTarget::User {
+                user_id,
+                message_id: None,
+            })
+        }
+        "openmessage" => {
+            let message_id = query_value(query, "message_id")
+                .and_then(|id| id.parse().ok())
+                .filter(|&id| id != 0);
+            if let Some(chat_id) = query_value(query, "chat_id").and_then(|id| id.parse().ok()) {
+                Some(DirectTarget::Chat {
+                    chat_id,
+                    message_id,
+                })
+            } else {
+                let user_id = query_value(query, "user_id")?.parse().ok()?;
+                Some(DirectTarget::User {
+                    user_id,
+                    message_id,
+                })
+            }
+        }
+        _ => None,
+    }
+}
+
+fn looks_like_phone_number(value: &str) -> bool {
+    let mut digits = 0usize;
+    for ch in value.chars() {
+        if ch.is_ascii_digit() {
+            digits += 1;
+        } else if !matches!(ch, ' ' | '-' | '(' | ')' | '.') {
+            return false;
+        }
+    }
+    digits >= 5
+}
+
+fn phone_number_from_uri(uri: &str) -> Option<String> {
+    if let Some((action, query)) = parse_tg_uri(uri) {
+        if action == "resolve" {
+            let phone = percent_decode(query_value(query, "phone")?)
+                .trim()
+                .to_owned();
+            return (!phone.is_empty()).then_some(phone);
+        }
+        return None;
+    }
+
+    let rest = strip_telegram_http_prefix(uri)?;
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    let first = parts.next()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    let body = first.strip_prefix('+')?;
+    let decoded = percent_decode(body);
+    looks_like_phone_number(&decoded).then(|| format!("+{decoded}"))
+}
+
+fn sticker_set_name_from_uri(uri: &str) -> Option<String> {
+    if let Some((action, query)) = parse_tg_uri(uri) {
+        if matches!(action.as_str(), "addstickers" | "addemoji") {
+            let name = percent_decode(query_value(query, "set")?).trim().to_owned();
+            return (!name.is_empty()).then_some(name);
+        }
+        return None;
+    }
+
+    let rest = strip_telegram_http_prefix(uri)?;
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    let first = parts.next()?;
+    if !first.eq_ignore_ascii_case("addstickers") && !first.eq_ignore_ascii_case("addemoji") {
+        return None;
+    }
+    let name = percent_decode(parts.next()?).trim().to_owned();
+    if name.is_empty() || parts.next().is_some() {
+        return None;
+    }
+    Some(name)
+}
+
 fn chat_invite_link_from_uri(uri: &str) -> Option<String> {
     if let Some((action, query)) = parse_tg_uri(uri) {
         if action == "join" {
@@ -1218,17 +1827,14 @@ fn chat_invite_link_from_uri(uri: &str) -> Option<String> {
         return None;
     }
 
-    let lower = uri.to_ascii_lowercase();
-    let prefix = TELEGRAM_URL_PREFIXES
-        .iter()
-        .find(|prefix| lower.starts_with(**prefix))?;
-    let path = uri[prefix.len()..]
-        .split(['?', '#'])
-        .next()
-        .unwrap_or_default();
+    let rest = strip_telegram_http_prefix(uri)?;
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
     let mut parts = path.split('/').filter(|part| !part.is_empty());
     let first = parts.next()?;
     let hash = if let Some(hash) = first.strip_prefix('+') {
+        if looks_like_phone_number(hash) {
+            return None;
+        }
         hash
     } else if first.eq_ignore_ascii_case("join") || first.eq_ignore_ascii_case("joinchat") {
         parts.next()?
@@ -1240,13 +1846,6 @@ fn chat_invite_link_from_uri(uri: &str) -> Option<String> {
     }
 
     Some(format!("https://t.me/+{hash}"))
-}
-
-fn telegram_user_id(uri: &str) -> Option<i64> {
-    let (action, query) = parse_tg_uri(uri)?;
-    (action == "user")
-        .then(|| query_value(query, "id")?.parse().ok())
-        .flatten()
 }
 
 fn public_telegram_target(uri: &str) -> Option<(String, Option<i64>)> {
@@ -1262,20 +1861,11 @@ fn public_telegram_target(uri: &str) -> Option<(String, Option<i64>)> {
         return Some((username.to_owned(), message_id));
     }
 
-    let lower = uri.to_ascii_lowercase();
-    let prefix = TELEGRAM_URL_PREFIXES
-        .iter()
-        .find(|prefix| lower.starts_with(**prefix))?;
-    let path = uri[prefix.len()..]
-        .split(['?', '#'])
-        .next()
-        .unwrap_or_default();
+    let rest = strip_web_preview_prefix(strip_telegram_http_prefix(uri)?);
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
     let mut parts = path.split('/').filter(|part| !part.is_empty());
-    let mut username = parts.next()?;
-    if username == "s" {
-        username = parts.next()?;
-    }
-    if ["c", "join", "joinchat", "share", "addstickers", "addlist"]
+    let username = parts.next()?;
+    if RESERVED_TELEGRAM_PATHS
         .iter()
         .any(|name| username.eq_ignore_ascii_case(name))
         || username.starts_with('+')
@@ -1297,17 +1887,11 @@ fn looks_like_message_link(uri: &str) -> bool {
         };
     }
 
-    let lower = uri.to_ascii_lowercase();
-    let Some(prefix) = TELEGRAM_URL_PREFIXES
-        .iter()
-        .find(|prefix| lower.starts_with(**prefix))
-    else {
+    let Some(rest) = strip_telegram_http_prefix(uri) else {
         return false;
     };
-    let path = uri[prefix.len()..]
-        .split(['?', '#'])
-        .next()
-        .unwrap_or_default();
+    let rest = strip_web_preview_prefix(rest);
+    let path = rest.split(['?', '#']).next().unwrap_or_default();
     let parts = path
         .split('/')
         .filter(|part| !part.is_empty())
@@ -1320,14 +1904,10 @@ fn looks_like_proxy_uri(uri: &str) -> bool {
         return matches!(action.as_str(), "proxy" | "socks") && !query.is_empty();
     }
 
-    let lower = uri.to_ascii_lowercase();
-    let Some(prefix) = TELEGRAM_URL_PREFIXES
-        .iter()
-        .find(|prefix| lower.starts_with(**prefix))
-    else {
+    let Some(rest) = strip_telegram_http_prefix(uri) else {
         return false;
     };
-    let path = uri[prefix.len()..]
+    let path = rest
         .split(['?', '#'])
         .next()
         .unwrap_or_default()
@@ -1339,11 +1919,7 @@ fn proxy_from_uri(uri: &str) -> Option<tdlib::types::Proxy> {
     let (kind, query) = if let Some((action, query)) = parse_tg_uri(uri) {
         (action, query)
     } else {
-        let lower = uri.to_ascii_lowercase();
-        let prefix = TELEGRAM_URL_PREFIXES
-            .iter()
-            .find(|prefix| lower.starts_with(**prefix))?;
-        let rest = &uri[prefix.len()..];
+        let rest = strip_telegram_http_prefix(uri)?;
         let (path, query) = rest.split_once('?')?;
         (
             path.trim_matches('/').to_ascii_lowercase(),
@@ -1463,9 +2039,50 @@ mod tests {
             assert!(!is_tg_uri(uri), "{uri}");
         }
 
-        assert!(is_telegram_uri("https://t.me/glider_client"));
+        for uri in [
+            "https://t.me/glider_client",
+            "https://www.t.me/glider_client",
+            "https://t.me/s/glider_client/42",
+            "https://www.telegram.me/mybot?start=payload",
+            "http://telegram.dog/+qXFlDTUosFJhN2U0",
+            "https://www.t.dog/glider_client",
+        ] {
+            assert!(is_telegram_uri(uri), "{uri}");
+        }
+
+        assert!(!is_telegram_uri("https://t.me/"));
         assert!(!is_telegram_uri("https://example.com"));
         assert!(!is_telegram_uri("file:///tmp/test.txt"));
+    }
+
+    #[test]
+    fn normalizes_telegram_web_urls() {
+        for (input, expected) in [
+            ("https://t.me/glider_client", "https://t.me/glider_client"),
+            (
+                "https://www.t.me/glider_client/42",
+                "https://t.me/glider_client/42",
+            ),
+            ("https://t.me/s/glider_client", "https://t.me/glider_client"),
+            (
+                "https://www.telegram.me/s/glider_client/42?single",
+                "https://t.me/glider_client/42?single",
+            ),
+            (
+                "http://telegram.dog/mybot?start=abc",
+                "https://t.me/mybot?start=abc",
+            ),
+            (
+                "https://t.me/share/url?url=https%3A%2F%2Fexample.com",
+                "https://t.me/share/url?url=https%3A%2F%2Fexample.com",
+            ),
+            (
+                "tg://resolve?domain=glider_client",
+                "tg://resolve?domain=glider_client",
+            ),
+        ] {
+            assert_eq!(normalize_telegram_uri(input), expected);
+        }
     }
 
     #[test]
@@ -1476,18 +2093,26 @@ mod tests {
         assert!(is_preauth_telegram_uri(
             "tg:socks?server=127.0.0.1&port=1080"
         ));
+        assert!(is_preauth_telegram_uri(
+            "https://www.t.me/proxy?server=mt.example&port=443&secret=ee01"
+        ));
         assert!(is_preauth_telegram_uri("tg://login?code=12345"));
         assert!(is_preauth_telegram_uri("TG://LOGIN?code=54321"));
         assert!(!is_preauth_telegram_uri("tg://login?token=abc"));
         assert!(!is_preauth_telegram_uri(
             "tg://resolve?domain=glider_client"
         ));
+        assert!(!is_preauth_telegram_uri("https://t.me/glider_client"));
     }
 
     #[test]
     fn parses_public_telegram_targets() {
         assert_eq!(
             public_telegram_target("https://t.me/example/42"),
+            Some(("example".into(), Some(42)))
+        );
+        assert_eq!(
+            public_telegram_target("https://www.t.me/s/example/42"),
             Some(("example".into(), Some(42)))
         );
         assert_eq!(
@@ -1499,19 +2124,31 @@ mod tests {
             Some(("example".into(), Some(7)))
         );
         assert_eq!(public_telegram_target("https://t.me/+invite"), None);
+        assert_eq!(
+            public_telegram_target("https://t.me/addstickers/pack"),
+            None
+        );
+        assert_eq!(public_telegram_target("https://t.me/addemoji/pack"), None);
+        assert_eq!(public_telegram_target("https://t.me/proxy?server=a"), None);
         assert!(looks_like_message_link("https://t.me/c/123/456"));
         assert!(looks_like_message_link("https://t.me/example/42"));
+        assert!(looks_like_message_link("https://www.t.me/s/example/42"));
         assert!(looks_like_message_link(
             "tg://privatepost?channel=123&post=456"
         ));
         assert!(!looks_like_message_link("https://t.me/example"));
+        assert!(!looks_like_message_link("https://t.me/s/example"));
     }
 
     #[test]
-    fn parses_chat_invite_link_formats() {
+    fn distinguishes_chat_invites_and_phone_numbers() {
         for (uri, expected) in [
             (
                 "https://t.me/+qXFlDTUosFJhN2U0",
+                "https://t.me/+qXFlDTUosFJhN2U0",
+            ),
+            (
+                "https://www.t.me/+qXFlDTUosFJhN2U0",
                 "https://t.me/+qXFlDTUosFJhN2U0",
             ),
             (
@@ -1540,17 +2177,58 @@ mod tests {
             ),
         ] {
             assert_eq!(chat_invite_link_from_uri(uri).as_deref(), Some(expected));
+            assert_eq!(phone_number_from_uri(uri), None);
         }
 
         assert_eq!(chat_invite_link_from_uri("https://t.me/publicchat"), None);
+        assert_eq!(chat_invite_link_from_uri("https://t.me/+1234567890"), None);
+        assert_eq!(
+            phone_number_from_uri("https://t.me/+1234567890").as_deref(),
+            Some("+1234567890")
+        );
+        assert_eq!(
+            phone_number_from_uri("tg://resolve?phone=%2B1234567890").as_deref(),
+            Some("+1234567890")
+        );
     }
 
     #[test]
-    fn parses_telegram_user_ids() {
-        assert_eq!(telegram_user_id("tg://user?id=123456"), Some(123456));
-        assert_eq!(telegram_user_id("tg:user?id=123456"), Some(123456));
-        assert_eq!(telegram_user_id("TG://USER?id=123456"), Some(123456));
-        assert_eq!(telegram_user_id("tg://user?id=abc"), None);
+    fn parses_direct_targets_and_sticker_sets() {
+        assert_eq!(
+            direct_target_from_uri("tg://user?id=123456"),
+            Some(DirectTarget::User {
+                user_id: 123456,
+                message_id: None,
+            })
+        );
+        assert_eq!(
+            direct_target_from_uri("tg:openmessage?user_id=123456&message_id=789"),
+            Some(DirectTarget::User {
+                user_id: 123456,
+                message_id: Some(789),
+            })
+        );
+        assert_eq!(
+            direct_target_from_uri("TG://OPENMESSAGE?chat_id=-100123&message_id=42"),
+            Some(DirectTarget::Chat {
+                chat_id: -100123,
+                message_id: Some(42),
+            })
+        );
+        assert_eq!(direct_target_from_uri("tg://user?id=abc"), None);
+
+        assert_eq!(
+            sticker_set_name_from_uri("https://t.me/addstickers/Animals").as_deref(),
+            Some("Animals")
+        );
+        assert_eq!(
+            sticker_set_name_from_uri("https://www.t.me/addemoji/CustomSet").as_deref(),
+            Some("CustomSet")
+        );
+        assert_eq!(
+            sticker_set_name_from_uri("tg://addstickers?set=Animals").as_deref(),
+            Some("Animals")
+        );
     }
 
     #[test]
@@ -1587,7 +2265,7 @@ mod tests {
         );
 
         let socks_http =
-            proxy_from_uri("https://t.me/socks?server=proxy.example&port=1081").unwrap();
+            proxy_from_uri("https://www.t.me/socks?server=proxy.example&port=1081").unwrap();
         assert_eq!(socks_http.server, "proxy.example");
         assert_eq!(socks_http.port, 1081);
         assert_eq!(
@@ -1627,6 +2305,9 @@ mod tests {
         ));
         assert!(looks_like_proxy_uri(
             "https://t.me/socks?server=a&port=1080"
+        ));
+        assert!(looks_like_proxy_uri(
+            "https://www.t.me/proxy?server=a&port=443&secret=ee01"
         ));
         assert!(!looks_like_proxy_uri("https://t.me/example"));
         assert!(proxy_from_uri("tg://socks?server=&port=1080").is_none());
