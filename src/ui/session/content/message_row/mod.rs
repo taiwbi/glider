@@ -10,6 +10,7 @@ mod location;
 mod media_group;
 mod media_picture;
 mod photo;
+mod poll;
 mod reactions;
 mod reply;
 mod sticker;
@@ -49,6 +50,8 @@ pub(crate) use self::media_group::AlbumMosaic;
 pub(crate) use self::media_group::MessageMediaGroup;
 pub(crate) use self::media_picture::MediaPicture;
 pub(crate) use self::photo::MessagePhoto;
+pub(crate) use self::poll::MessagePoll;
+pub(crate) use self::poll::PollResultsDialog;
 pub(crate) use self::reactions::MessageAllReactionsMenu;
 pub(crate) use self::reactions::MessageReactionPill;
 pub(crate) use self::reactions::MessageReactions;
@@ -119,6 +122,17 @@ mod imp {
             klass.install_action("message-row.pin", None, move |widget, _, _| widget.pin());
             klass.install_action("message-row.unpin", None, move |widget, _, _| {
                 widget.unpin()
+            });
+            klass.install_action("message-row.poll-results", None, move |widget, _, _| {
+                widget.show_poll_results()
+            });
+            klass.install_action(
+                "message-row.poll-retract-vote",
+                None,
+                move |widget, _, _| widget.retract_poll_vote(),
+            );
+            klass.install_action("message-row.poll-stop", None, move |widget, _, _| {
+                widget.show_stop_poll_dialog()
             });
             klass.install_action("message-row.sponsored-info", None, move |widget, _, _| {
                 widget.show_sponsored_info()
@@ -355,6 +369,99 @@ impl Row {
                 }
             });
         }
+    }
+
+    fn show_poll_results(&self) {
+        let Ok(message) = self.message().downcast::<model::Message>() else {
+            return;
+        };
+        PollResultsDialog::show(self, &message);
+    }
+
+    fn retract_poll_vote(&self) {
+        let Ok(message) = self.message().downcast::<model::Message>() else {
+            return;
+        };
+        let chat_id = message.chat_().id();
+        let message_id = message.id();
+        let client_id = message.chat_().session_().client_().id();
+
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                if let Err(error) =
+                    tdlib::functions::set_poll_answer(chat_id, message_id, Vec::new(), client_id)
+                        .await
+                {
+                    log::warn!("Failed to retract poll vote: {error:?}");
+                    poll::show_plain_toast(
+                        &obj,
+                        gettext_f(
+                            "Could not retract vote: {error}",
+                            &[("error", &error.message)],
+                        ),
+                    );
+                }
+            }
+        ));
+    }
+
+    fn show_stop_poll_dialog(&self) {
+        let Ok(message) = self.message().downcast::<model::Message>() else {
+            return;
+        };
+        let dialog = adw::AlertDialog::builder()
+            .heading(gettext("Stop Poll?"))
+            .body(gettext(
+                "No one will be able to vote in this poll after it is stopped.",
+            ))
+            .build();
+        dialog.add_response("cancel", &gettext("_Cancel"));
+        dialog.add_response("stop", &gettext("_Stop Poll"));
+        dialog.set_close_response("cancel");
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_response_appearance("stop", adw::ResponseAppearance::Destructive);
+
+        let chat_id = message.chat_().id();
+        let message_id = message.id();
+        let client_id = message.chat_().session_().client_().id();
+
+        dialog.choose(
+            Some(self),
+            gio::Cancellable::NONE,
+            clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |response| {
+                    if response != "stop" {
+                        return;
+                    }
+                    utils::spawn(clone!(
+                        #[weak]
+                        obj,
+                        async move {
+                            match tdlib::functions::stop_poll(chat_id, message_id, client_id).await
+                            {
+                                Ok(()) => {
+                                    poll::show_plain_toast(&obj, gettext("Poll stopped"));
+                                }
+                                Err(error) => {
+                                    log::warn!("Failed to stop poll: {error:?}");
+                                    poll::show_plain_toast(
+                                        &obj,
+                                        gettext_f(
+                                            "Could not stop poll: {error}",
+                                            &[("error", &error.message)],
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                    ));
+                }
+            ),
+        );
     }
 
     fn show_sponsored_info(&self) {
@@ -835,6 +942,25 @@ impl Row {
         self.action_set_enabled("message-row.report-sponsored", can_report_sponsored);
 
         if let Some(message) = object.downcast_ref::<model::Message>() {
+            let (can_poll_results, can_poll_retract, can_poll_stop) =
+                if let tdlib::enums::MessageContent::MessagePoll(data) = message.content().0 {
+                    let poll = data.poll;
+                    let has_voted = poll.options.iter().any(|option| option.is_chosen);
+                    let sent = message.sending_state().is_none();
+                    (
+                        poll.can_get_voters && poll.total_voter_count > 0,
+                        sent && !poll.is_closed
+                            && poll.allows_revoting
+                            && poll.vote_restriction_reason.is_none()
+                            && has_voted,
+                        sent && !poll.is_closed && message.can_be_edited(),
+                    )
+                } else {
+                    (false, false, false)
+                };
+            self.action_set_enabled("message-row.poll-results", can_poll_results);
+            self.action_set_enabled("message-row.poll-retract-vote", can_poll_retract);
+            self.action_set_enabled("message-row.poll-stop", can_poll_stop);
             self.action_set_enabled("message-row.delete", message.can_be_deleted_only_for_self());
             self.action_set_enabled(
                 "message-row.revoke-delete",
@@ -854,11 +980,17 @@ impl Row {
             let can_delete_for_self = messages.iter().all(|m| m.can_be_deleted_only_for_self());
             let can_delete_for_all = messages.iter().all(|m| m.can_be_deleted_for_all_users());
 
+            self.action_set_enabled("message-row.poll-results", false);
+            self.action_set_enabled("message-row.poll-retract-vote", false);
+            self.action_set_enabled("message-row.poll-stop", false);
             self.action_set_enabled("message-row.delete", can_delete_for_self);
             self.action_set_enabled("message-row.revoke-delete", can_delete_for_all);
             self.action_set_enabled("message-row.pin", false);
             self.action_set_enabled("message-row.unpin", false);
         } else {
+            self.action_set_enabled("message-row.poll-results", false);
+            self.action_set_enabled("message-row.poll-retract-vote", false);
+            self.action_set_enabled("message-row.poll-stop", false);
             self.action_set_enabled("message-row.delete", false);
             self.action_set_enabled("message-row.revoke-delete", false);
             self.action_set_enabled("message-row.pin", false);
@@ -902,6 +1034,9 @@ impl Row {
                 }
                 MessagePhoto(_) => {
                     self.update_specific_content::<_, ui::MessagePhoto>(&message);
+                }
+                MessagePoll(_) => {
+                    self.update_specific_content::<_, ui::MessagePoll>(message_);
                 }
                 MessageSticker(data)
                     if matches!(

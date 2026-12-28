@@ -1,0 +1,57 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplPollResultsDialog : Adw.Dialog {
+  title: _("Poll Results");
+  content-width: 440;
+  content-height: 560;
+
+  Adw.ToastOverlay {
+    Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {}
+
+      content: ScrolledWindow {
+        hscrollbar-policy: never;
+
+        Adw.Clamp {
+          maximum-size: 560;
+
+          Box {
+            orientation: vertical;
+            spacing: 18;
+            margin-top: 16;
+            margin-bottom: 24;
+            margin-start: 16;
+            margin-end: 16;
+
+            Box {
+              orientation: vertical;
+              spacing: 4;
+
+              Label question_label {
+                xalign: 0;
+                wrap: true;
+                wrap-mode: word_char;
+                use-markup: true;
+                styles ["title-4"]
+              }
+
+              Label summary_label {
+                xalign: 0;
+                wrap: true;
+                wrap-mode: word_char;
+                styles ["caption", "dim-label", "numeric"]
+              }
+            }
+
+            Box groups_box {
+              orientation: vertical;
+              spacing: 18;
+            }
+          }
+        }
+      };
+    }
+  }
+}

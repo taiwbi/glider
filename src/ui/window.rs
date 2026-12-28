@@ -146,6 +146,10 @@ impl Window {
         self.imp().toast_overlay.add_toast(adw::Toast::new(title));
     }
 
+    pub(crate) fn add_toast(&self, toast: adw::Toast) {
+        self.imp().toast_overlay.add_toast(toast);
+    }
+
     pub(crate) fn new(app: &Application) -> Self {
         glib::Object::builder().property("application", app).build()
     }

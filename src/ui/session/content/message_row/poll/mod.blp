@@ -1,0 +1,167 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $PaplMessagePoll : $PaplMessageBase {
+  layout-manager: BinLayout {};
+
+  $PaplMessageBubble message_bubble {
+    styles ["poll"]
+
+    prefix: Box poll_box {
+      orientation: vertical;
+      spacing: 5;
+
+      Box header_box {
+        spacing: 6;
+
+        Box {
+          orientation: vertical;
+          hexpand: true;
+          spacing: 1;
+
+          Label question_label {
+            xalign: 0;
+            wrap: true;
+            wrap-mode: word_char;
+            use-markup: true;
+            styles ["poll-question"]
+          }
+
+          Label subtitle_label {
+            xalign: 0;
+            wrap: true;
+            wrap-mode: word_char;
+            styles ["caption", "dim-label", "poll-subtitle"]
+          }
+        }
+
+        Box {
+          spacing: 4;
+          valign: start;
+
+          Box timer_box {
+            spacing: 4;
+            valign: center;
+            visible: false;
+            styles ["poll-timer"]
+
+            Image {
+              icon-name: "alarm-symbolic";
+              pixel-size: 12;
+            }
+
+            Label timer_label {
+              styles ["caption", "numeric"]
+            }
+          }
+
+          Button hint_button {
+            icon-name: "poll-hint-symbolic";
+            valign: center;
+            visible: false;
+            tooltip-text: _("Show Explanation");
+            styles ["flat", "circular", "poll-hint-button"]
+
+            accessibility {
+              label: _("Show Quiz Explanation");
+            }
+          }
+        }
+      }
+
+      Label description_label {
+        xalign: 0;
+        wrap: true;
+        wrap-mode: word_char;
+        use-markup: true;
+        visible: false;
+        styles ["poll-description"]
+      }
+
+      Box notice_box {
+        spacing: 5;
+        visible: false;
+        styles ["poll-notice"]
+
+        Image {
+          icon-name: "dialog-information-symbolic";
+          pixel-size: 14;
+          valign: start;
+          margin-top: 1;
+        }
+
+        Label notice_label {
+          xalign: 0;
+          wrap: true;
+          wrap-mode: word_char;
+          hexpand: true;
+          styles ["caption"]
+        }
+      }
+
+      Box options_box {
+        orientation: vertical;
+        spacing: 4;
+        styles ["poll-options"]
+      }
+
+      Button add_option_button {
+        hexpand: true;
+        visible: false;
+        styles ["flat", "poll-add-option-button"]
+
+        Adw.ButtonContent {
+          icon-name: "list-add-symbolic";
+          label: _("Add Option…");
+        }
+      }
+
+      Box footer_box {
+        spacing: 6;
+        styles ["poll-footer"]
+
+        Box recent_voters_box {
+          spacing: 2;
+          valign: center;
+          visible: false;
+          styles ["poll-recent-voters"]
+        }
+
+        Label voter_count_label {
+          xalign: 0;
+          hexpand: true;
+          valign: center;
+          ellipsize: end;
+          styles ["caption", "dim-label", "numeric"]
+        }
+
+        Button vote_button {
+          label: _("Vote");
+          valign: center;
+          visible: false;
+          styles ["suggested-action", "caption-heading", "poll-vote-button"]
+        }
+
+        Button results_button {
+          valign: center;
+          visible: false;
+          styles ["flat", "poll-results-button"]
+
+          Box {
+            spacing: 4;
+
+            Label {
+              label: _("View Results");
+              styles ["caption-heading"]
+            }
+
+            Image {
+              icon-name: "go-next-symbolic";
+              pixel-size: 12;
+            }
+          }
+        }
+      }
+    };
+  }
+}

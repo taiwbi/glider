@@ -39,6 +39,24 @@ menu model {
     }
 
     item {
+      label: _("View Results");
+      action: "message-row.poll-results";
+      hidden-when: "action-disabled";
+    }
+
+    item {
+      label: _("Retract Vote");
+      action: "message-row.poll-retract-vote";
+      hidden-when: "action-disabled";
+    }
+
+    item {
+      label: _("Stop Poll");
+      action: "message-row.poll-stop";
+      hidden-when: "action-disabled";
+    }
+
+    item {
       label: _("Delete for Ever_yone");
       action: "message-row.revoke-delete";
       hidden-when: "action-disabled";

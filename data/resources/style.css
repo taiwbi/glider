@@ -1195,6 +1195,248 @@ messagebubble.media.with-sponsor-button:not(.video-note) .media-frame {
   border-bottom-right-radius: 0;
 }
 
+/* Telegram polls */
+messagebubble.poll {
+  min-width: 240px;
+}
+
+messagebubble.poll .message-bubble-content {
+  padding: 7px 9px 6px 9px;
+}
+
+.poll-question {
+  font-weight: 700;
+  font-size: 1.03em;
+}
+
+.poll-description {
+  font-size: 0.94em;
+  opacity: 0.9;
+}
+
+.poll-timer {
+  background-color: alpha(currentColor, 0.08);
+  border-radius: 9999px;
+  padding: 1px 6px;
+}
+
+.poll-timer.urgent {
+  background-color: alpha(@error_bg_color, 0.16);
+  color: @error_color;
+}
+
+button.poll-hint-button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: @accent_color;
+}
+
+.poll-notice {
+  background-color: alpha(currentColor, 0.06);
+  border-radius: 7px;
+  padding: 4px 7px;
+  opacity: 0.88;
+}
+
+.poll-option,
+button.poll-option {
+  border-radius: 8px;
+  border: none;
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+button.poll-option.votable,
+.poll-option.static {
+  padding: 8px 8px;
+}
+
+.poll-option.result,
+button.poll-option.result {
+  padding: 4px 8px 5px 8px;
+}
+
+button.poll-option {
+  font-weight: normal;
+  background-color: alpha(currentColor, 0.055);
+  box-shadow: none;
+}
+
+button.poll-option:hover {
+  background-color: alpha(currentColor, 0.10);
+}
+
+button.poll-option:active {
+  background-color: alpha(currentColor, 0.15);
+}
+
+button.poll-option.selected {
+  background-color: alpha(@accent_bg_color, 0.14);
+  box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, 0.45);
+}
+
+button.poll-option.selected:hover {
+  background-color: alpha(@accent_bg_color, 0.20);
+}
+
+.poll-option.static,
+.poll-option.result {
+  background-color: alpha(currentColor, 0.05);
+}
+
+button.poll-option.result:not(.chosen):not(.correct):not(.wrong):hover {
+  background-color: alpha(currentColor, 0.09);
+}
+
+.poll-option.result.chosen,
+.poll-option.static.chosen {
+  background-color: alpha(@accent_bg_color, 0.12);
+  box-shadow: inset 0 0 0 1px alpha(@accent_bg_color, 0.32);
+}
+
+.poll-option.result.correct {
+  background-color: alpha(@success_bg_color, 0.14);
+  box-shadow: inset 0 0 0 1px alpha(@success_bg_color, 0.38);
+}
+
+.poll-option.result.wrong {
+  background-color: alpha(@error_bg_color, 0.14);
+  box-shadow: inset 0 0 0 1px alpha(@error_bg_color, 0.38);
+}
+
+.poll-indicator {
+  border: 2px solid alpha(currentColor, 0.35);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.poll-indicator.radio {
+  border-radius: 9999px;
+}
+
+.poll-indicator.checkbox {
+  border-radius: 5px;
+}
+
+.poll-indicator.selected {
+  background-color: @accent_bg_color;
+  border-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+.poll-badge {
+  border-radius: 9999px;
+}
+
+.poll-badge.chosen {
+  background-color: @accent_bg_color;
+  color: @accent_fg_color;
+}
+
+.poll-badge.correct {
+  background-color: @success_bg_color;
+  color: @success_fg_color;
+}
+
+.poll-badge.wrong {
+  background-color: @error_bg_color;
+  color: @error_fg_color;
+}
+
+.poll-percentage {
+  min-width: 30px;
+}
+
+progressbar.poll-progress {
+  min-height: 4px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+
+progressbar.poll-progress trough {
+  min-height: 4px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 9999px;
+  background-color: alpha(currentColor, 0.12);
+}
+
+progressbar.poll-progress progress {
+  min-height: 4px;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 9999px;
+  background-color: alpha(currentColor, 0.38);
+}
+
+progressbar.poll-progress.chosen progress {
+  background-color: @accent_bg_color;
+}
+
+progressbar.poll-progress.correct progress {
+  background-color: @success_bg_color;
+}
+
+progressbar.poll-progress.wrong progress {
+  background-color: @error_bg_color;
+}
+
+button.poll-vote-button {
+  border-radius: 7px;
+  min-height: 24px;
+  min-width: 0;
+  padding: 0 10px;
+}
+
+button.poll-add-option-button {
+  border-radius: 8px;
+  min-height: 28px;
+  min-width: 0;
+  padding: 2px 8px;
+  color: @accent_color;
+}
+
+.poll-footer {
+  margin-top: 0;
+  padding-top: 4px;
+  min-height: 24px;
+  border-top: 1px solid alpha(currentColor, 0.08);
+}
+
+button.poll-results-button {
+  padding: 0 6px;
+  min-height: 24px;
+  min-width: 0;
+  border-radius: 7px;
+  color: @accent_color;
+}
+
+.poll-results-percent {
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background-color: alpha(currentColor, 0.08);
+}
+
+.poll-results-percent.chosen {
+  background-color: alpha(@accent_bg_color, 0.16);
+  color: @accent_color;
+}
+
+.poll-results-percent.correct {
+  background-color: alpha(@success_bg_color, 0.18);
+  color: @success_color;
+}
+
+.poll-results-percent.wrong {
+  background-color: alpha(@error_bg_color, 0.18);
+  color: @error_color;
+}
+
 @media (prefers-color-scheme: dark) {
   #new-login-icon {
     background-color: @dark_2;
@@ -1223,6 +1465,30 @@ messagebubble.media.with-sponsor-button:not(.video-note) .media-frame {
 
   messagebubble.document.outgoing .file > overlay > button.file-transfer {
     color: white;
+  }
+
+  messagebubble.outgoing.poll button.poll-hint-button,
+  messagebubble.outgoing.poll button.poll-results-button,
+  messagebubble.outgoing.poll button.poll-add-option-button {
+    color: @window_fg_color;
+  }
+
+  messagebubble.outgoing.poll .poll-option.result.chosen,
+  messagebubble.outgoing.poll .poll-option.static.chosen,
+  messagebubble.outgoing.poll button.poll-option.selected {
+    background-color: alpha(white, 0.14);
+    box-shadow: inset 0 0 0 1px alpha(white, 0.34);
+  }
+
+  messagebubble.outgoing.poll progressbar.poll-progress.chosen progress {
+    background-color: alpha(white, 0.85);
+  }
+
+  messagebubble.outgoing.poll .poll-badge.chosen,
+  messagebubble.outgoing.poll .poll-indicator.selected {
+    background-color: alpha(white, 0.9);
+    border-color: alpha(white, 0.9);
+    color: @dark_4;
   }
 
   .event-row {
@@ -1295,5 +1561,13 @@ messagebubble.media.with-sponsor-button:not(.video-note) .media-frame {
 
   .scroll-to-bottom {
     box-shadow: 0 0 0 1px @borders;
+  }
+
+  .poll-option {
+    box-shadow: inset 0 0 0 1px @borders;
+  }
+
+  progressbar.poll-progress trough {
+    box-shadow: inset 0 0 0 1px @borders;
   }
 }

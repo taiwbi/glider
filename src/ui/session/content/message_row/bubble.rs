@@ -18,6 +18,7 @@ use crate::ui;
 use crate::utils;
 
 const MAX_WIDTH: i32 = 400;
+const POLL_WIDTH: i32 = 320;
 const RICH_MAX_WIDTH: i32 = 560;
 const SENDER_COLOR_CLASSES: &[&str] = &[
     "sender-text-red",
@@ -37,6 +38,7 @@ mod imp {
     pub(crate) struct MessageBubble {
         pub(super) metadata_signals: OnceCell<glib::SignalGroup>,
         pub(super) force_hide_sender: Cell<bool>,
+        pub(super) indicators_in_footer: Cell<bool>,
         pub(super) sender_user: RefCell<Option<model::User>>,
         pub(super) sender_color_class: RefCell<Option<String>>,
         pub(super) sender_binding: RefCell<Option<gtk::ExpressionWatch>>,
@@ -215,8 +217,11 @@ mod imp {
 
     impl WidgetImpl for MessageBubble {
         fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let is_poll = self.obj().has_css_class("poll");
             let max_width = if self.obj().has_css_class("rich-message") {
                 RICH_MAX_WIDTH
+            } else if is_poll {
+                POLL_WIDTH
             } else {
                 MAX_WIDTH
             };
@@ -226,12 +231,22 @@ mod imp {
                 let (minimum, natural, minimum_baseline, natural_baseline) =
                     self.container.measure(orientation, for_size);
 
-                (
-                    minimum.min(max_width),
-                    natural.min(max_width),
-                    minimum_baseline,
-                    natural_baseline,
-                )
+                if is_poll {
+                    let min_width = minimum.min(POLL_WIDTH);
+                    (
+                        min_width,
+                        POLL_WIDTH.max(min_width),
+                        minimum_baseline,
+                        natural_baseline,
+                    )
+                } else {
+                    (
+                        minimum.min(max_width),
+                        natural.min(max_width),
+                        minimum_baseline,
+                        natural_baseline,
+                    )
+                }
             } else {
                 let adjusted_for_size = for_size.min(max_width);
                 self.container.measure(orientation, adjusted_for_size)
@@ -653,6 +668,12 @@ impl MessageBubble {
         self.imp().suffix_bin.set_child(prefix);
     }
 
+    pub(crate) fn set_indicators_in_footer(&self, in_footer: bool) {
+        if self.imp().indicators_in_footer.replace(in_footer) != in_footer {
+            self.update_indicators_position();
+        }
+    }
+
     fn update_sender_color(&self, sender_id: Option<i64>) {
         let imp = self.imp();
 
@@ -689,7 +710,7 @@ impl MessageBubble {
             imp.overlay.remove_overlay(&*imp.indicators);
         }
 
-        if has_reactions {
+        if has_reactions || imp.indicators_in_footer.get() {
             imp.indicators_bin.set_child(Some(&*imp.indicators));
             imp.indicators_bin.set_visible(true);
         } else if !imp.message_label.has_content() {

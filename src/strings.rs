@@ -467,6 +467,21 @@ pub(crate) fn message_content(message: &model::Message) -> String {
         MessageExpiredVideo => gettext("Video has expired"),
         MessageVideoNote(_) => gettext("Video Message"),
         MessageVoiceNote(data) => message_voice_note(&data.caption.text),
+        MessagePoll(data) => message_poll(&data.poll),
+        MessagePollOptionAdded(data) => gettext_f(
+            "{sender} added poll option \"{option}\"",
+            &[
+                ("sender", &message_sender(&sender, true)),
+                ("option", &data.text.text),
+            ],
+        ),
+        MessagePollOptionDeleted(data) => gettext_f(
+            "{sender} removed poll option \"{option}\"",
+            &[
+                ("sender", &message_sender(&sender, true)),
+                ("option", &data.text.text),
+            ],
+        ),
         MessageAnimatedEmoji(data) => data.emoji,
         MessageDice(data) => data.emoji,
         MessageCall(data) => message_call(
@@ -599,6 +614,26 @@ fn message_voice_note(caption: &str) -> String {
         gettext("Voice Message")
     } else {
         gettext_f("Voice Message, {caption}", &[("caption", caption)])
+    }
+}
+
+fn message_poll(poll: &tdlib::types::Poll) -> String {
+    let question = poll.question.text.trim();
+    match &poll.r#type {
+        tdlib::enums::PollType::Quiz(_) => {
+            if question.is_empty() {
+                gettext("Quiz")
+            } else {
+                gettext_f("Quiz: {question}", &[("question", question)])
+            }
+        }
+        tdlib::enums::PollType::Regular => {
+            if question.is_empty() {
+                gettext("Poll")
+            } else {
+                gettext_f("Poll: {question}", &[("question", question)])
+            }
+        }
     }
 }
 
@@ -878,6 +913,7 @@ fn message_pin_message(id: MessageId, chat: &model::Chat, sender: &model::Messag
             MessageVideo(_) | MessageExpiredVideo => gettext("{sender} pinned a video"),
             MessageVideoNote(_) => gettext("{sender} pinned a video message"),
             MessageVoiceNote(_) => gettext("{sender} pinned a voice message"),
+            MessagePoll(_) => gettext("{sender} pinned a poll"),
             _ => gettext("{sender} pinned a message"),
         },
         None => gettext("{sender} pinned a message"),

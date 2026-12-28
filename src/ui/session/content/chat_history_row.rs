@@ -125,6 +125,8 @@ impl ChatHistoryRow {
                             | MessageForumTopicEdited(_)
                             | MessageForumTopicIsClosedToggled(_)
                             | MessageForumTopicIsHiddenToggled(_)
+                            | MessagePollOptionAdded(_)
+                            | MessagePollOptionDeleted(_)
                             | MessageContactRegistered => {
                                 self.get_or_create_event_row()
                                     .set_label(&strings::message_content(message));

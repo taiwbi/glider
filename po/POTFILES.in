@@ -128,6 +128,10 @@ src/ui/session/content/message_row/mod.blp
 src/ui/session/content/message_row/mod.rs
 src/ui/session/content/message_row/photo.blp
 src/ui/session/content/message_row/photo.rs
+src/ui/session/content/message_row/poll/mod.blp
+src/ui/session/content/message_row/poll/mod.rs
+src/ui/session/content/message_row/poll/results_dialog.blp
+src/ui/session/content/message_row/poll/results_dialog.rs
 src/ui/session/content/message_row/reply.blp
 src/ui/session/content/message_row/reply.rs
 src/ui/session/content/message_row/sticker.blp
