@@ -12,6 +12,7 @@ mod fonts;
 mod i18n;
 mod model;
 mod strings;
+mod tray;
 mod types;
 mod utils;
 

@@ -16,6 +16,7 @@ gst = { version = "0.24", package = "gstreamer" }
 gtk = { version = "0.10", package = "gtk4", features = ["gnome_49", "blueprint"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap = "2"
+ksni = { version = "0.3", default-features = false, features = ["async-io"] }
 locale_config = "0.3"
 log = "0.4"
 ori = { path = "vendor/origami/origami", package = "origami" }
