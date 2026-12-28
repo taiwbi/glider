@@ -38,6 +38,7 @@ src/model/sponsored_message.rs
 src/model/supergroup.rs
 src/model/user.rs
 src/strings.rs
+src/tray.rs
 src/ui/client_manager_view.blp
 src/ui/client_manager_view.rs
 src/ui/client_view.blp

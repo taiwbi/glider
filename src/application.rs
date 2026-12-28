@@ -26,7 +26,7 @@ mod imp {
         pub(super) quitting: Cell<bool>,
         pub(super) background_hold: RefCell<Option<gio::ApplicationHoldGuard>>,
         pub(super) tray: RefCell<Option<tray::TrayHandle>>,
-        pub(super) tray_starting: Cell<bool>,
+        pub(super) tray_syncing: Cell<bool>,
         pub(super) tray_sender: OnceCell<async_channel::Sender<tray::TrayEvent>>,
     }
 
@@ -82,6 +82,7 @@ mod imp {
         fn shutdown(&self) {
             log::debug!("GtkApplication<Application>::shutdown");
 
+            self.obj().shutdown_tray();
             model::ClientManager::request_tdlib_shutdown();
             self.parent_shutdown();
         }
@@ -124,6 +125,8 @@ impl Application {
             move |_, _| {
                 // Closing the window must not be turned into "hide to background"
                 app.imp().quitting.set(true);
+                app.shutdown_tray();
+                app.release_background_hold();
                 // This is needed to trigger the delete event and saving the window state
                 app.main_window().close();
                 app.quit();
@@ -194,17 +197,33 @@ impl Application {
         if hold.is_none() {
             *hold = Some(self.hold());
         }
+        drop(hold);
+        self.sync_tray();
     }
 
     fn release_background_hold(&self) {
         self.imp().background_hold.borrow_mut().take();
+        self.sync_tray();
+    }
+
+    fn should_show_tray(&self) -> bool {
+        let imp = self.imp();
+        !imp.quitting.get()
+            && imp.background_hold.borrow().is_some()
+            && imp.settings.boolean("run-in-background")
+    }
+
+    fn shutdown_tray(&self) {
+        if let Some(handle) = self.imp().tray.borrow_mut().take() {
+            let _ = handle.0.shutdown();
+        }
     }
 
     fn setup_background(&self) {
         let settings = &self.imp().settings;
 
         // Handle the requests coming from the tray icon
-        let (sender, receiver) = async_channel::unbounded();
+        let (sender, receiver) = async_channel::bounded(16);
         utils::spawn(clone!(
             #[weak(rename_to = app)]
             self,
@@ -239,46 +258,54 @@ impl Application {
         );
     }
 
-    /// Shows the tray icon while the "run in background" option is enabled, removes it otherwise.
+    /// Shows the tray icon while running hidden in the background, removes it otherwise.
     fn sync_tray(&self) {
-        let imp = self.imp();
-
-        if !gio::Settings::new(config::APP_ID).boolean("run-in-background") {
-            if let Some(handle) = imp.tray.borrow_mut().take() {
-                let _ = handle.0.shutdown();
-            }
+        if self.imp().tray_syncing.replace(true) {
             return;
         }
 
-        if imp.tray.borrow().is_some() || imp.tray_starting.replace(true) {
+        if self.should_show_tray() == self.imp().tray.borrow().is_some() {
+            self.imp().tray_syncing.set(false);
             return;
         }
 
-        let sender = imp.tray_sender.get().unwrap().clone();
         utils::spawn(clone!(
             #[weak(rename_to = app)]
             self,
             async move {
-                // Inside a sandbox the well-known D-Bus name can't be owned
-                let sandboxed = std::path::Path::new("/.flatpak-info").exists();
-                let result = tray::GliderTray::new(sender)
-                    .disable_dbus_name(sandboxed)
-                    .assume_sni_available(true)
-                    .spawn()
-                    .await;
-                app.imp().tray_starting.set(false);
+                loop {
+                    let want_tray = app.should_show_tray();
+                    let has_tray = app.imp().tray.borrow().is_some();
 
-                match result {
-                    Ok(handle) => {
-                        // The option may have been turned off while the tray was starting
-                        if gio::Settings::new(config::APP_ID).boolean("run-in-background") {
-                            *app.imp().tray.borrow_mut() = Some(tray::TrayHandle(handle));
-                        } else {
-                            let _ = handle.shutdown();
+                    if want_tray && !has_tray {
+                        let sender = app.imp().tray_sender.get().unwrap().clone();
+                        // Inside a sandbox the well-known D-Bus name can't be owned
+                        let sandboxed = std::path::Path::new("/.flatpak-info").exists();
+                        match tray::GliderTray::new(sender)
+                            .disable_dbus_name(sandboxed)
+                            .assume_sni_available(true)
+                            .spawn()
+                            .await
+                        {
+                            Ok(handle) => {
+                                *app.imp().tray.borrow_mut() = Some(tray::TrayHandle(handle));
+                            }
+                            Err(err) => {
+                                log::warn!("Failed to create the tray icon: {}", err);
+                                break;
+                            }
                         }
+                    } else if !want_tray && has_tray {
+                        let handle = app.imp().tray.borrow_mut().take();
+                        if let Some(handle) = handle {
+                            handle.0.shutdown().await;
+                        }
+                    } else {
+                        break;
                     }
-                    Err(err) => log::warn!("Failed to create the tray icon: {}", err),
                 }
+
+                app.imp().tray_syncing.set(false);
             }
         ));
     }
