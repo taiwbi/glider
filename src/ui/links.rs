@@ -644,16 +644,15 @@ fn open_message_draft(
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
 
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
+    let header_box = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    header_box.set_margin_bottom(6);
+    header_box.set_margin_start(12);
+    header_box.set_margin_end(12);
 
     let search = gtk::SearchEntry::builder()
         .placeholder_text(gettext("Search chats"))
         .build();
-    content.append(&search);
+    header_box.append(&search);
 
     let preview_text = text.text.trim();
     if !preview_text.is_empty() {
@@ -665,8 +664,11 @@ fn open_message_draft(
             .xalign(0.0)
             .css_classes(["dim-label", "caption"])
             .build();
-        content.append(&preview);
+        header_box.append(&preview);
     }
+
+    let header_clamp = adw::Clamp::builder().child(&header_box).build();
+    toolbar.add_top_bar(&header_clamp);
 
     let query = Rc::new(RefCell::new(String::new()));
     let filter_query = Rc::clone(&query);
@@ -705,19 +707,18 @@ fn open_message_draft(
 
     let factory = gtk::SignalListItemFactory::new();
     factory.connect_setup(|_, list_item| {
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-        row.set_margin_start(12);
-        row.set_margin_end(12);
-        row.set_margin_top(8);
-        row.set_margin_bottom(8);
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 9);
+        row.set_margin_top(6);
+        row.set_margin_bottom(6);
 
         let avatar = ui::Avatar::new();
-        avatar.set_size(40);
+        avatar.set_size(32);
         row.append(&avatar);
 
         let label = gtk::Label::builder()
             .hexpand(true)
             .halign(gtk::Align::Start)
+            .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .build();
         row.append(&label);
@@ -758,7 +759,7 @@ fn open_message_draft(
         .model(&selection_model)
         .factory(&factory)
         .single_click_activate(true)
-        .css_classes(["boxed-list", "forward-listview"])
+        .css_classes(["navigation-sidebar"])
         .build();
 
     list_view.connect_activate(clone!(
@@ -787,15 +788,16 @@ fn open_message_draft(
         }
     ));
 
+    let clamp = adw::ClampScrollable::builder().child(&list_view).build();
     let scrolled = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .vexpand(true)
-        .child(&list_view)
+        .child(&clamp)
         .build();
-    content.append(&scrolled);
 
-    toolbar.set_content(Some(&content));
+    toolbar.set_content(Some(&scrolled));
     dialog.set_child(Some(&toolbar));
+    dialog.set_focus(Some(&search));
 
     let keys = gtk::EventControllerKey::new();
     keys.set_propagation_phase(gtk::PropagationPhase::Capture);
