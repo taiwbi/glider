@@ -243,6 +243,7 @@ jobs:
           /usr/bin/glider
           /usr/lib/glider
           /usr/share/applications/*
+          /usr/share/dbus-1/services/*
           /usr/share/glib-2.0/schemas/*
           /usr/share/icons/hicolor/*
           /usr/share/locale/*

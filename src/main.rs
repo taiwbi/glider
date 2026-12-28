@@ -34,6 +34,14 @@ pub(crate) static APPLICATION_OPTS: OnceLock<ApplicationOptions> = OnceLock::new
 pub(crate) static TEMP_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 fn main() -> glib::ExitCode {
+    // Prepare i18n before CLI option descriptions are built
+    gettextrs::setlocale(LocaleCategory::LcAll, "");
+    gettextrs::bindtextdomain(config::GETTEXT_PACKAGE, config::LOCALEDIR)
+        .expect("Unable to bind the text domain");
+    gettextrs::textdomain(config::GETTEXT_PACKAGE).expect("Unable to switch to the text domain");
+
+    glib::set_application_name("Glider");
+
     let app = setup_cli(Application::default());
 
     // Command line handling
@@ -44,29 +52,6 @@ fn main() -> glib::ExitCode {
             // ... and exit application.
             std::ops::ControlFlow::Break(glib::ExitCode::from(0))
         } else {
-            fonts::init().expect("Failed to initialize bundled fonts");
-            adw::init().expect("Failed to init GTK/libadwaita");
-            gst::init().expect("Failed to init GStreamer");
-            ui::init();
-
-            // Prepare i18n
-            gettextrs::setlocale(LocaleCategory::LcAll, "");
-            gettextrs::bindtextdomain(config::GETTEXT_PACKAGE, config::LOCALEDIR)
-                .expect("Unable to bind the text domain");
-            gettextrs::textdomain(config::GETTEXT_PACKAGE)
-                .expect("Unable to switch to the text domain");
-
-            glib::set_application_name("Glider");
-
-            gio::resources_register(
-                &gio::Resource::load(config::RESOURCES_FILE)
-                    .expect("Could not load gresource file"),
-            );
-            gio::resources_register(
-                &gio::Resource::load(config::UI_RESOURCES_FILE)
-                    .expect("Could not load UI gresource file"),
-            );
-
             let log_level = match dict.lookup::<String>("log-level").unwrap() {
                 Some(level) => log::Level::from_str(&level).expect("Error on parsing log-level"),
                 // Standard log levels if not specified by user

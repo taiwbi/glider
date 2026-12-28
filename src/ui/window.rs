@@ -179,6 +179,13 @@ impl Window {
         &self.imp().media_viewer
     }
 
+    pub(crate) fn open_external_uris(&self, uris: Vec<String>) {
+        if self.media_viewer().is_visible() {
+            self.media_viewer().close();
+        }
+        self.client_manager_view().open_external_uris(uris);
+    }
+
     fn handle_notifications(
         &self,
         notification_group: model::BoxedUpdateNotificationGroup,

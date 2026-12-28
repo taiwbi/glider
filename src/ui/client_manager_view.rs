@@ -1,5 +1,7 @@
+use std::cell::Cell;
 use std::cell::RefCell;
 
+use gettextrs::gettext;
 use glib::clone;
 use glib::Properties;
 use gtk::glib;
@@ -22,6 +24,11 @@ mod imp {
     #[template(resource = "/app/drey/paper-plane/ui/client_manager_view.ui")]
     pub(crate) struct ClientManagerView {
         pub(super) settings: utils::PaperPlaneSettings,
+        pub(super) pending_uris: RefCell<Vec<String>>,
+        pub(super) login_prompted: Cell<bool>,
+        pub(super) client_state_handler: RefCell<Option<(model::Client, glib::SignalHandlerId)>>,
+        pub(super) auth_state_handler:
+            RefCell<Option<(model::ClientStateAuth, glib::SignalHandlerId)>>,
         #[property(get, nullable)]
         pub(super) client_manager: model::ClientManager,
         /// The client from `client_manager` we currently show to the user
@@ -79,6 +86,7 @@ mod imp {
         }
 
         fn dispose(&self) {
+            self.obj().disconnect_state_handlers();
             self.animated_bin.unparent();
         }
     }
@@ -125,6 +133,8 @@ mod imp {
             }
 
             self.animated_bin.set_child(&ui::ClientView::from(&client));
+            obj.watch_client_state(&client);
+            obj.process_pending_uris(true);
         }
     }
 }
@@ -136,6 +146,146 @@ glib::wrapper! {
 }
 
 impl ClientManagerView {
+    pub(crate) fn active_session_view(&self) -> Option<ui::Session> {
+        self.imp()
+            .animated_bin
+            .child()
+            .and_downcast::<ui::ClientView>()
+            .and_then(|view| view.session())
+    }
+
+    pub(crate) fn open_external_uris(&self, uris: Vec<String>) {
+        let telegram_uris: Vec<String> = uris
+            .into_iter()
+            .map(|uri| uri.trim().to_owned())
+            .filter(|uri| !uri.is_empty())
+            .filter(|uri| {
+                if ui::links::is_telegram_uri(uri) {
+                    true
+                } else {
+                    log::warn!("Ignoring unsupported incoming URI: {uri}");
+                    false
+                }
+            })
+            .collect();
+
+        if telegram_uris.is_empty() {
+            utils::show_toast(self, gettext("This link is not supported."));
+            return;
+        }
+
+        self.imp().pending_uris.replace(telegram_uris);
+        self.imp().login_prompted.set(false);
+        self.process_pending_uris(true);
+    }
+
+    fn disconnect_auth_state_handler(&self) {
+        if let Some((auth, handler)) = self.imp().auth_state_handler.take() {
+            auth.disconnect(handler);
+        }
+    }
+
+    fn disconnect_state_handlers(&self) {
+        self.disconnect_auth_state_handler();
+        if let Some((client, handler)) = self.imp().client_state_handler.take() {
+            client.disconnect(handler);
+        }
+    }
+
+    fn watch_client_state(&self, client: &model::Client) {
+        self.disconnect_state_handlers();
+
+        let handler = client.connect_state_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |client| {
+                obj.watch_auth_state(client);
+                obj.process_pending_uris(true);
+            }
+        ));
+        self.imp()
+            .client_state_handler
+            .replace(Some((client.clone(), handler)));
+        self.watch_auth_state(client);
+    }
+
+    fn watch_auth_state(&self, client: &model::Client) {
+        self.disconnect_auth_state_handler();
+
+        let Some(auth) = client.state().and_downcast::<model::ClientStateAuth>() else {
+            return;
+        };
+        let handler = auth.connect_state_notify(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.process_pending_uris(true);
+            }
+        ));
+        self.imp().auth_state_handler.replace(Some((auth, handler)));
+    }
+
+    fn process_pending_uris(&self, allow_defer: bool) {
+        if self.imp().pending_uris.borrow().is_empty() {
+            return;
+        }
+        let Some(client) = self.active_client() else {
+            return;
+        };
+        let Some(state) = client.state() else {
+            return;
+        };
+
+        if state.is::<model::ClientStateSession>() {
+            if let Some(session_view) = self.active_session_view() {
+                let uris = self.imp().pending_uris.take();
+                self.imp().login_prompted.set(false);
+                for uri in uris {
+                    ui::links::open_external_telegram_uri(&session_view, uri);
+                }
+            } else if allow_defer {
+                glib::idle_add_local_once(clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    move || {
+                        obj.process_pending_uris(false);
+                    }
+                ));
+            }
+            return;
+        }
+
+        if let Some(auth) = state.downcast_ref::<model::ClientStateAuth>() {
+            // `auth.state()` stays `None` while TDLib initializes `td.binlog` on
+            // cold startup. Hold URIs silently until TDLib either transitions to
+            // `ClientStateSession` or explicitly requests interactive login.
+            if auth.state().is_none() {
+                return;
+            }
+
+            let mut remaining = Vec::new();
+            let mut preauth = Vec::new();
+            for uri in self.imp().pending_uris.take() {
+                if ui::links::is_preauth_telegram_uri(&uri) {
+                    preauth.push(uri);
+                } else {
+                    remaining.push(uri);
+                }
+            }
+
+            if !remaining.is_empty() {
+                self.imp().pending_uris.replace(remaining);
+                if !self.imp().login_prompted.replace(true) {
+                    utils::show_toast(self, gettext("Log in to open this Telegram link."));
+                }
+            }
+
+            for uri in preauth {
+                ui::links::open_preauth_telegram_uri(self.upcast_ref(), &client, uri);
+            }
+        }
+    }
+
     pub(crate) fn add_new_client(&self, use_test_dc: bool) {
         self.set_active_client(self.client_manager().add_new_client(use_test_dc));
     }

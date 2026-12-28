@@ -157,4 +157,7 @@
   <developer_name translatable="no">Mahdi Tayebi</developer_name>
   <translation type="gettext">@gettext-package@</translation>
   <launchable type="desktop-id">@app-id@.desktop</launchable>
+  <provides>
+    <mediatype>x-scheme-handler/tg</mediatype>
+  </provides>
 </component>

@@ -11,6 +11,7 @@ use gtk::prelude::*;
 use ksni::TrayMethods;
 
 use crate::config;
+use crate::fonts;
 use crate::model;
 use crate::tray;
 use crate::ui;
@@ -21,7 +22,7 @@ mod imp {
 
     #[derive(Debug, Default)]
     pub(crate) struct Application {
-        pub(super) window: OnceCell<glib::WeakRef<ui::Window>>,
+        pub(super) window: RefCell<Option<glib::WeakRef<ui::Window>>>,
         pub(super) settings: utils::PaperPlaneSettings,
         pub(super) quitting: Cell<bool>,
         pub(super) background_hold: RefCell<Option<gio::ApplicationHoldGuard>>,
@@ -43,20 +44,25 @@ mod imp {
         fn activate(&self) {
             log::debug!("GtkApplication<Application>::activate");
 
-            let obj = self.obj();
+            self.obj().ensure_main_window();
+        }
 
-            if let Some(window) = self.window.get() {
-                obj.release_background_hold();
-                window.upgrade().unwrap().present();
-                return;
+        fn open(&self, files: &[gio::File], hint: &str) {
+            log::debug!(
+                "GtkApplication<Application>::open (count={}, hint={hint:?})",
+                files.len()
+            );
+
+            let window = self.obj().ensure_main_window();
+            let uris: Vec<String> = files
+                .iter()
+                .map(|file| file.uri().to_string())
+                .filter(|uri| !uri.is_empty())
+                .collect();
+
+            if !uris.is_empty() {
+                window.open_external_uris(uris);
             }
-
-            let window = ui::Window::new(&obj);
-            self.window
-                .set(window.downgrade())
-                .expect("Window already set.");
-
-            obj.main_window().present();
         }
 
         fn startup(&self) {
@@ -66,7 +72,22 @@ mod imp {
             log::info!("Version: {} ({})", config::VERSION, config::PROFILE);
             log::info!("Datadir: {}", config::PKGDATADIR);
 
+            fonts::init().expect("Failed to initialize bundled fonts");
+            adw::init().expect("Failed to init GTK/libadwaita");
+
+            gio::resources_register(
+                &gio::Resource::load(config::RESOURCES_FILE)
+                    .expect("Could not load gresource file"),
+            );
+            gio::resources_register(
+                &gio::Resource::load(config::UI_RESOURCES_FILE)
+                    .expect("Could not load UI gresource file"),
+            );
+
             self.parent_startup();
+
+            gst::init().expect("Failed to init GStreamer");
+            ui::init();
 
             let obj = self.obj();
 
@@ -108,12 +129,34 @@ impl Application {
     pub(crate) fn new() -> Self {
         glib::Object::builder()
             .property("application-id", config::APP_ID)
+            .property("flags", gio::ApplicationFlags::HANDLES_OPEN)
             .property("resource-base-path", "/app/drey/paper-plane/")
             .build()
     }
 
+    fn existing_window(&self) -> Option<ui::Window> {
+        self.imp()
+            .window
+            .borrow()
+            .as_ref()
+            .and_then(glib::WeakRef::upgrade)
+    }
+
+    fn ensure_main_window(&self) -> ui::Window {
+        if let Some(window) = self.existing_window() {
+            self.release_background_hold();
+            window.present();
+            return window;
+        }
+
+        let window = ui::Window::new(self);
+        self.imp().window.replace(Some(window.downgrade()));
+        window.present();
+        window
+    }
+
     fn main_window(&self) -> ui::Window {
-        self.imp().window.get().unwrap().upgrade().unwrap()
+        self.ensure_main_window()
     }
 
     fn setup_gactions(&self) {
@@ -128,7 +171,9 @@ impl Application {
                 app.shutdown_tray();
                 app.release_background_hold();
                 // This is needed to trigger the delete event and saving the window state
-                app.main_window().close();
+                if let Some(window) = app.existing_window() {
+                    window.close();
+                }
                 app.quit();
             }
         ));
@@ -153,9 +198,7 @@ impl Application {
             self,
             move |_, data| {
                 let (client_id, chat_id) = data.unwrap().get().unwrap();
-                app.release_background_hold();
-                app.main_window().present();
-                app.main_window().select_chat(client_id, chat_id);
+                app.ensure_main_window().select_chat(client_id, chat_id);
             }
         ));
         self.add_action(&action_select_chat);

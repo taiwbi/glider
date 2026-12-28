@@ -518,6 +518,15 @@ impl PreferencesWindow {
         }
     }
 
+    pub(crate) fn select_page(&self, name: &str) {
+        let imp = self.imp();
+        if imp.stack.child_by_name(name).is_some() {
+            imp.stack.set_visible_child_name(name);
+            imp.navigation_view.pop_to_page(&*imp.preferences_page);
+            imp.split_view.set_show_content(true);
+        }
+    }
+
     pub(crate) fn session(&self) -> &ui::Session {
         self.imp().session.get().unwrap()
     }

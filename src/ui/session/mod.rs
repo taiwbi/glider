@@ -124,9 +124,7 @@ mod imp {
             klass.bind_template();
 
             klass.install_action("session.show-preferences", None, move |widget, _, _| {
-                let parent_window = widget.root().and_then(|r| r.downcast().ok());
-                let preferences = ui::PreferencesWindow::new(parent_window.as_ref(), widget);
-                preferences.present();
+                widget.show_preferences_page(None);
             });
             klass.install_action("session.show-proxy", None, move |widget, _, _| {
                 if let Some(session) = widget.model() {
@@ -473,6 +471,77 @@ impl Session {
 
     pub(crate) fn sidebar(&self) -> Sidebar {
         self.imp().sidebar.get()
+    }
+
+    pub(crate) fn show_preferences_page(&self, page: Option<&str>) {
+        let parent_window = self.root().and_then(|r| r.downcast().ok());
+        let preferences = ui::PreferencesWindow::new(parent_window.as_ref(), self);
+        if let Some(page) = page {
+            preferences.select_page(page);
+        }
+        preferences.present();
+    }
+
+    pub(crate) fn show_forum_topic(
+        &self,
+        chat_id: ChatId,
+        forum_topic_id: i32,
+        message_id: Option<i64>,
+    ) {
+        let Some(session) = self.model() else {
+            return;
+        };
+
+        self.cancel_pending_forum();
+        let generation = self.imp().navigation_generation.get();
+
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let chat = match session.try_chat(chat_id) {
+                    Some(chat) => Some(chat),
+                    None => match tdlib::functions::get_chat(chat_id, session.client_().id()).await
+                    {
+                        Ok(tdlib::enums::Chat::Chat(data)) => {
+                            wait_for_chat(&session, data.id).await
+                        }
+                        Err(e) => {
+                            log::warn!("Failed to get forum chat {chat_id}: {e:?}");
+                            None
+                        }
+                    },
+                };
+                if obj.imp().navigation_generation.get() != generation {
+                    return;
+                }
+                let Some(chat) = chat else {
+                    utils::show_toast(&obj, gettextrs::gettext("Failed to open chat."));
+                    return;
+                };
+                if !chat.is_forum() {
+                    if let Some(message_id) = message_id {
+                        obj.show_message_in_chat(&chat, message_id);
+                    } else {
+                        obj.push_chat_by_id(chat_id, None);
+                    }
+                    return;
+                }
+
+                obj.imp().sidebar.show_forum(&chat);
+                let list = chat.forum_topics();
+                obj.watch_forum_list(&list);
+                match list.fetch(forum_topic_id).await {
+                    Ok(topic) if obj.imp().navigation_generation.get() == generation => {
+                        obj.show_loaded_forum_topic(&topic, message_id, true);
+                    }
+                    Err(error) if obj.imp().navigation_generation.get() == generation => {
+                        utils::show_toast(&obj, error.message);
+                    }
+                    _ => {}
+                }
+            }
+        ));
     }
 
     pub(crate) fn select_chat(&self, id: ChatId) {

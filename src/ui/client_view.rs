@@ -75,6 +75,10 @@ impl From<&crate::model::Client> for ClientView {
 }
 
 impl ClientView {
+    pub(crate) fn session(&self) -> Option<ui::Session> {
+        self.imp().bin.child().and_downcast::<ui::Session>()
+    }
+
     fn setup_expressions(&self) {
         Self::this_expression("model")
             .chain_property::<crate::model::Client>("state")

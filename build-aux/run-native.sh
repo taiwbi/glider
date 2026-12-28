@@ -300,21 +300,27 @@ meson compile -C "$BUILD_DIR"
 meson install -C "$BUILD_DIR"
 glib-compile-schemas "$PREFIX/share/glib-2.0/schemas"
 
-# Register the dev desktop entry and icons with the user's desktop environment so
-# GNOME Shell recognizes the app ID and accepts GNotifications.
+# Register the dev desktop entry, D-Bus service, and icons with the user's
+# desktop environment so GNOME Shell and portals recognize the app ID, accept
+# GNotifications, and route tg:// links via D-Bus activation.
 if [[ "$PROFILE" == "development" ]]; then
   USER_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
   USER_APPS_DIR="$USER_DATA_DIR/applications"
+  USER_DBUS_DIR="$USER_DATA_DIR/dbus-1/services"
   USER_ICONS_SCALABLE="$USER_DATA_DIR/icons/hicolor/scalable/apps"
   USER_ICONS_SYMBOLIC="$USER_DATA_DIR/icons/hicolor/symbolic/apps"
-  mkdir -p "$USER_APPS_DIR" "$USER_ICONS_SCALABLE" "$USER_ICONS_SYMBOLIC"
+  mkdir -p "$USER_APPS_DIR" "$USER_DBUS_DIR" "$USER_ICONS_SCALABLE" "$USER_ICONS_SYMBOLIC"
 
   if [[ -f "$PREFIX/share/applications/$APP_ID.desktop" ]]; then
-    sed "s|^Exec=.*|Exec=\"$SOURCE_DIR/build-aux/run-native.sh\" --dev --run-only|" \
+    sed "s|^Exec=.*|Exec=\"$SOURCE_DIR/build-aux/run-native.sh\" --dev --run-only -- %U|" \
       "$PREFIX/share/applications/$APP_ID.desktop" > "$USER_APPS_DIR/$APP_ID.desktop"
     if command -v update-desktop-database >/dev/null 2>&1; then
       update-desktop-database -q "$USER_APPS_DIR" || true
     fi
+  fi
+  if [[ -f "$PREFIX/share/dbus-1/services/$APP_ID.service" ]]; then
+    sed "s|^Exec=.*|Exec=\"$SOURCE_DIR/build-aux/run-native.sh\" --dev --run-only -- --gapplication-service|" \
+      "$PREFIX/share/dbus-1/services/$APP_ID.service" > "$USER_DBUS_DIR/$APP_ID.service"
   fi
   if [[ -f "$PREFIX/share/icons/hicolor/scalable/apps/$APP_ID.svg" ]]; then
     cp -f "$PREFIX/share/icons/hicolor/scalable/apps/$APP_ID.svg" "$USER_ICONS_SCALABLE/"
