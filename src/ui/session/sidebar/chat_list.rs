@@ -61,6 +61,11 @@ mod imp {
         }
 
         fn dispose(&self) {
+            if let Some(handler_id) = self.marked_as_unread_handler_id.take() {
+                if let Some(chat) = self.selected_chat.upgrade() {
+                    chat.disconnect(handler_id);
+                }
+            }
             utils::unparent_children(&*self.obj());
         }
     }
@@ -76,7 +81,9 @@ mod imp {
             }
 
             if let Some(handler_id) = self.marked_as_unread_handler_id.take() {
-                obj.selected_chat().unwrap().disconnect(handler_id);
+                if let Some(chat) = obj.selected_chat() {
+                    chat.disconnect(handler_id);
+                }
             }
 
             match selected_chat {
@@ -88,7 +95,15 @@ mod imp {
                             self,
                             move |chat, _| {
                                 if chat.is_marked_as_unread() {
-                                    obj.set_selected_chat(None);
+                                    if let Some(session) = obj
+                                        .obj()
+                                        .ancestor(ui::Session::static_type())
+                                        .and_downcast::<ui::Session>()
+                                    {
+                                        session.close_chat(chat);
+                                    } else {
+                                        obj.set_selected_chat(None);
+                                    }
                                 }
                             }
                         ),

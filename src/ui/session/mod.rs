@@ -202,12 +202,6 @@ mod imp {
     impl ObjectImpl for Session {
         fn constructed(&self) {
             self.parent_constructed();
-            let obj = self.obj();
-            self.sidebar.connect_selected_chat_notify(clone!(
-                #[weak]
-                obj,
-                move |_| obj.cancel_pending_forum()
-            ));
         }
 
         fn dispose(&self) {
@@ -265,17 +259,15 @@ impl From<&model::ClientStateSession> for Session {
 
 impl Session {
     pub(crate) fn activate_chat(&self, chat: &model::Chat) {
+        self.cancel_pending_forum();
         self.imp().sidebar.close_search_page();
-        self.imp().sidebar.set_selected_chat(Some(chat));
+        self.imp().content.set_chat(Some(chat));
         self.imp().content.show_selected_chat();
+        self.imp().sidebar.set_selected_chat(Some(chat));
         if chat.is_forum() {
             self.open_forum(chat, None, false);
         } else {
-            self.imp()
-                .navigation_generation
-                .set(self.imp().navigation_generation.get().wrapping_add(1));
             self.imp().sidebar.close_forum();
-            self.imp().content.show_selected_chat();
             self.imp().split_view.set_show_content(true);
             if let Some(history) = self.imp().content.top_chat_history() {
                 history.focus_entry();
@@ -424,18 +416,37 @@ impl Session {
     }
 
     pub(crate) fn sync_visible_conversation(&self) {
-        if let Some(topic) = self
-            .imp()
+        let imp = self.imp();
+        let visible_chat = imp.content.visible_chat();
+        imp.sidebar.set_selected_chat(visible_chat.as_ref());
+
+        if let Some(topic) = imp
             .content
             .top_chat_history()
             .and_then(|history| history.forum_topic())
         {
-            self.imp().sidebar.show_forum(&topic.chat_());
-            self.imp().sidebar.select_forum_topic(&topic);
+            imp.sidebar.show_forum(&topic.chat_());
+            imp.sidebar.select_forum_topic(&topic);
             self.watch_forum_list(&topic.chat_().forum_topics());
-        } else if !self.imp().forum_first_pending.get() {
-            self.imp().sidebar.close_forum();
+        } else if !imp.forum_first_pending.get() {
+            imp.sidebar.close_forum();
         }
+    }
+
+    pub(crate) fn close_chat(&self, chat: &model::Chat) {
+        let imp = self.imp();
+        if imp.content.visible_chat().as_ref() != Some(chat) {
+            return;
+        }
+
+        self.cancel_pending_forum();
+        while imp.content.visible_chat().as_ref() == Some(chat) {
+            if !imp.content.pop_chat() {
+                imp.content.set_chat(None);
+                break;
+            }
+        }
+        self.sync_visible_conversation();
     }
 
     pub(crate) fn select_forum_topic(&self, topic: &model::ForumTopic) {
@@ -458,6 +469,7 @@ impl Session {
         } else {
             self.imp().content.show_forum_topic(topic, message_id);
         }
+        self.imp().sidebar.set_selected_chat(Some(&topic.chat_()));
         self.imp().split_view.set_show_content(true);
     }
 
@@ -778,21 +790,11 @@ impl Session {
         let imp = self.imp();
 
         if imp.content.pop_chat() {
-            if let Some(topic) = imp
-                .content
-                .top_chat_history()
-                .and_then(|history| history.forum_topic())
-            {
-                imp.sidebar.show_forum(&topic.chat_());
-                imp.sidebar.select_forum_topic(&topic);
-            } else {
-                imp.sidebar.close_forum();
-            }
+            self.sync_visible_conversation();
             return;
         }
 
-        imp.navigation_generation
-            .set(imp.navigation_generation.get().wrapping_add(1));
+        self.cancel_pending_forum();
         if imp.split_view.is_collapsed() {
             if let Some(topic) = imp
                 .content
@@ -809,6 +811,7 @@ impl Session {
         }
 
         imp.sidebar.close_forum();
+        imp.content.set_chat(None);
         imp.sidebar.set_selected_chat(Option::<model::Chat>::None);
         imp.split_view.set_show_content(false);
     }

@@ -690,9 +690,7 @@ impl ChatHistory {
                 {
                     Ok(_) => {
                         // Unselect recently left chat
-                        utils::ancestor::<_, ui::Session>(self)
-                            .sidebar()
-                            .set_selected_chat(Option::<model::Chat>::None);
+                        utils::ancestor::<_, ui::Session>(self).close_chat(&chat);
                     }
                     Err(e) => log::warn!("Failed to leave chat: {:?}", e),
                 }

@@ -204,7 +204,7 @@ impl Content {
         self.imp().chat.upgrade()
     }
 
-    fn set_chat(&self, chat: Option<&model::Chat>) {
+    pub(crate) fn set_chat(&self, chat: Option<&model::Chat>) {
         if self.chat().as_ref() == chat {
             return;
         }
@@ -285,6 +285,25 @@ impl Content {
         let page = Self::chat_page(&history, &topic.name());
         self.imp().nav_view.push(&page);
         history.set_forum_topic(Some(topic));
+        self.sync_visible_conversation();
+    }
+
+    /// Returns the chat currently shown to the user, whether it's on the root
+    /// page (including a forum while its topics are loading) or a pushed page.
+    pub(crate) fn visible_chat(&self) -> Option<model::Chat> {
+        let imp = self.imp();
+        let page = imp.nav_view.visible_page()?;
+
+        if page.tag().as_deref() == Some("root") {
+            self.chat()
+        } else {
+            let history = page.child().and_downcast::<ChatHistory>()?;
+            history
+                .comments_source()
+                .map(|source| source.chat_())
+                .or_else(|| history.forum_topic().map(|topic| topic.chat_()))
+                .or_else(|| history.chat())
+        }
     }
 
     /// Returns the currently visible `ChatHistory`, whether it's the root one
@@ -332,6 +351,7 @@ impl Content {
         // from links/replies can't hit the infallible ancestor helper unrooted.
         self.imp().nav_view.push(&page);
         chat_history.set_chat(Some(chat));
+        self.sync_visible_conversation();
     }
 
     pub(crate) fn push_comments(&self, message: &model::Message) {
@@ -347,6 +367,7 @@ impl Content {
         let page = Self::chat_page(&history, &gettextrs::gettext("Comments"));
         self.imp().nav_view.push(&page);
         history.load_comments(message);
+        self.sync_visible_conversation();
     }
 
     pub(crate) fn push_direct_messages_chat(&self, chat: &model::Chat) {
@@ -355,6 +376,7 @@ impl Content {
         let page = Self::chat_page(&chat_history, &chat.title());
         self.imp().nav_view.push(&page);
         chat_history.set_chat(Some(chat));
+        self.sync_visible_conversation();
     }
 
     pub(crate) fn push_direct_messages_topic(&self, chat: &model::Chat, topic_id: i64) {
@@ -370,6 +392,16 @@ impl Content {
         let page = Self::chat_page(&chat_history, &title);
         self.imp().nav_view.push(&page);
         chat_history.set_chat(Some(chat));
+        self.sync_visible_conversation();
+    }
+
+    fn sync_visible_conversation(&self) {
+        if let Some(session) = self
+            .ancestor(crate::ui::Session::static_type())
+            .and_downcast::<crate::ui::Session>()
+        {
+            session.sync_visible_conversation();
+        }
     }
 
     /// Pops the top-most pushed chat page, if any. Returns `false` when

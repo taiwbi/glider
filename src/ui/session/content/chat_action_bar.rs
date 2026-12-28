@@ -151,13 +151,12 @@ mod imp {
                         .await
                     {
                         Ok(tdlib::enums::ChatJoinResult::Success(_)) => {
-                            if matches!(
+                            widget.update_stack_page();
+                            if !matches!(
                                 widget.scope(),
                                 model::ChatHistoryScope::Thread(_)
                                     | model::ChatHistoryScope::Forum(_)
                             ) {
-                                widget.update_stack_page();
-                            } else {
                                 let session = utils::ancestor::<_, ui::Session>(&widget);
                                 session.sidebar().set_selected_chat(Some(&chat));
                             }

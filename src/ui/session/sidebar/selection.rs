@@ -207,6 +207,12 @@ impl Selection {
 
         imp.model.replace(model);
 
+        let position = self
+            .selected_chat()
+            .map(|chat| self.find_item_position(&chat, 0, n_items))
+            .unwrap_or(gtk::INVALID_LIST_POSITION);
+        imp.item_position.set(position);
+
         self.items_changed(0, n_items_before, n_items);
 
         self.notify("model");
