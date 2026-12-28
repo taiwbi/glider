@@ -7,6 +7,10 @@
         <attribute name="label" translatable="yes">_Contacts</attribute>
         <attribute name="action">session.show-contacts</attribute>
       </item>
+      <item>
+        <attribute name="label" translatable="yes">_Saved Messages</attribute>
+        <attribute name="action">win.open-saved-messages</attribute>
+      </item>
     </section>
     <section>
       <item>

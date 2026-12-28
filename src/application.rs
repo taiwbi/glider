@@ -388,6 +388,7 @@ impl Application {
     // Sets up keyboard shortcuts
     fn setup_accels(&self) {
         self.set_accels_for_action("app.quit", &["<primary>q"]);
+        self.set_accels_for_action("win.open-saved-messages", &["<primary>0", "<primary>KP_0"]);
     }
 
     fn load_color_scheme(&self) {

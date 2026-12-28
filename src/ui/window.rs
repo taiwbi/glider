@@ -53,6 +53,8 @@ mod imp {
 
             let obj = &*self.obj();
 
+            obj.setup_gactions();
+
             let client_manager = obj.client_manager_view().client_manager();
             client_manager.connect_update_notification_group(clone!(
                 #[weak]
@@ -146,6 +148,27 @@ impl Window {
 
     pub(crate) fn new(app: &Application) -> Self {
         glib::Object::builder().property("application", app).build()
+    }
+
+    fn setup_gactions(&self) {
+        let action_open_saved_messages = gio::SimpleAction::new("open-saved-messages", None);
+        action_open_saved_messages.connect_activate(clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, _| {
+                window.open_saved_messages();
+            }
+        ));
+        self.add_action(&action_open_saved_messages);
+    }
+
+    pub(crate) fn open_saved_messages(&self) {
+        if self.media_viewer().is_visible() {
+            self.media_viewer().close();
+        }
+        if let Some(session) = self.client_manager_view().active_session_view() {
+            session.open_saved_messages();
+        }
     }
 
     pub(crate) fn select_chat(&self, client_id: ClientId, chat_id: ChatId) {

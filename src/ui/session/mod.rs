@@ -277,6 +277,9 @@ impl Session {
             self.imp().sidebar.close_forum();
             self.imp().content.show_selected_chat();
             self.imp().split_view.set_show_content(true);
+            if let Some(history) = self.imp().content.top_chat_history() {
+                history.focus_entry();
+            }
         }
     }
 
@@ -544,28 +547,50 @@ impl Session {
         ));
     }
 
+    pub(crate) fn open_saved_messages(&self) {
+        if let Some(me) = self.model().and_then(|session| session.me()) {
+            self.select_chat(me.id());
+        }
+    }
+
     pub(crate) fn select_chat(&self, id: ChatId) {
-        match self.model().unwrap().try_chat(id) {
+        let Some(session) = self.model() else {
+            return;
+        };
+
+        match session.try_chat(id) {
             Some(chat) => self.activate_chat(&chat),
-            None => utils::spawn(clone!(
-                #[weak(rename_to = obj)]
-                self,
-                async move {
-                    match tdlib::functions::create_private_chat(
-                        id,
-                        true,
-                        obj.model().unwrap().client_().id(),
-                    )
-                    .await
-                    {
-                        Ok(tdlib::enums::Chat::Chat(data)) => obj
-                            .imp()
-                            .sidebar
-                            .set_selected_chat(obj.model().unwrap().try_chat(data.id).as_ref()),
-                        Err(e) => log::warn!("Failed to create private chat: {:?}", e),
+            None => {
+                self.cancel_pending_forum();
+                let generation = self.imp().navigation_generation.get();
+                utils::spawn(clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    async move {
+                        let Some(session) = obj.model() else {
+                            return;
+                        };
+                        match tdlib::functions::create_private_chat(
+                            id,
+                            true,
+                            session.client_().id(),
+                        )
+                        .await
+                        {
+                            Ok(tdlib::enums::Chat::Chat(data)) => {
+                                let chat = match wait_for_chat(&session, data.id).await {
+                                    Some(chat) => chat,
+                                    None => session.upsert_chat(data),
+                                };
+                                if obj.imp().navigation_generation.get() == generation {
+                                    obj.activate_chat(&chat);
+                                }
+                            }
+                            Err(e) => log::warn!("Failed to create private chat: {:?}", e),
+                        }
                     }
-                }
-            )),
+                ));
+            }
         }
     }
 
