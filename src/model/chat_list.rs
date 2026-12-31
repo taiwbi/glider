@@ -181,8 +181,7 @@ impl ChatList {
         imp.is_loading.set(true);
         self.notify_is_loading();
 
-        let result =
-            tdlib::functions::load_chats(Some(self.list_type().0), limit, client_id).await;
+        let result = tdlib::functions::load_chats(Some(self.list_type().0), limit, client_id).await;
 
         let added = self.len() > len_before;
         imp.last_load_added_items.set(added);
