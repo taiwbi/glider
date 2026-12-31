@@ -38,6 +38,8 @@ mod imp {
         pub(super) toast_overlay: TemplateChild<adw::ToastOverlay>,
 
         #[template_child]
+        pub(super) scrolled_window: TemplateChild<gtk::ScrolledWindow>,
+        #[template_child]
         pub(super) list_view: TemplateChild<gtk::ListView>,
 
         #[template_child]
@@ -160,9 +162,27 @@ impl ForwardWindow {
             false
         });
 
-        let filter_model = gtk::FilterListModel::new(Some(session.main_chat_list()), Some(filter));
+        let main_chat_list = session.main_chat_list();
+        let filter_model = gtk::FilterListModel::new(Some(main_chat_list.clone()), Some(filter));
         let selection_model = gtk::NoSelection::new(Some(filter_model));
         imp.list_view.set_model(Some(&selection_model));
+
+        imp.scrolled_window.connect_edge_reached(clone!(
+            #[weak]
+            main_chat_list,
+            move |_, edge| {
+                if edge == gtk::PositionType::Bottom
+                    && !main_chat_list.is_fully_loaded()
+                    && !main_chat_list.is_loading()
+                {
+                    utils::spawn(async move {
+                        let _ = main_chat_list
+                            .load_more(model::ChatList::PAGE_LOAD_LIMIT)
+                            .await;
+                    });
+                }
+            }
+        ));
 
         imp.list_view.connect_activate(clone!(
             #[weak(rename_to = obj)]

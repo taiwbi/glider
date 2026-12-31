@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::cell::OnceCell;
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -21,6 +22,7 @@ mod imp {
     pub(crate) struct Avatar {
         /// A `Chat` or `User`
         pub(super) item: RefCell<Option<glib::Object>>,
+        pub(super) load_generation: Cell<u64>,
         pub(super) user_signal_group: OnceCell<glib::SignalGroup>,
         pub(super) chat_signal_group: OnceCell<glib::SignalGroup>,
         #[template_child]
@@ -181,11 +183,16 @@ impl Avatar {
     }
 
     fn load_image(&self, avatar: Option<model::Avatar>, session: model::ClientStateSession) {
+        let generation = self.imp().load_generation.get();
         if let Some(avatar) = avatar {
             let file = avatar.0;
             if file.local.is_downloading_completed {
-                let texture = gdk::Texture::from_filename(&file.local.path).unwrap();
-                self.imp().avatar.set_custom_image(Some(&texture));
+                match gdk::Texture::from_filename(&file.local.path) {
+                    Ok(texture) => self.imp().avatar.set_custom_image(Some(&texture)),
+                    Err(e) => {
+                        log::warn!("Failed to load cached avatar '{}': {e:?}", file.local.path);
+                    }
+                }
             } else {
                 let file_id = file.id;
 
@@ -195,7 +202,7 @@ impl Avatar {
                     #[weak]
                     session,
                     async move {
-                        obj.download_avatar(file_id, &session).await;
+                        obj.download_avatar(file_id, generation, &session).await;
                     }
                 ));
             }
@@ -206,6 +213,8 @@ impl Avatar {
 
     fn update_avatar(&self) {
         let imp = self.imp();
+        imp.load_generation
+            .set(imp.load_generation.get().wrapping_add(1));
 
         imp.avatar.set_custom_image(gdk::Paintable::NONE);
         imp.avatar.set_icon_name(None);
@@ -247,11 +256,26 @@ impl Avatar {
         }
     }
 
-    async fn download_avatar(&self, file_id: i32, session: &model::ClientStateSession) {
+    async fn download_avatar(
+        &self,
+        file_id: i32,
+        generation: u64,
+        session: &model::ClientStateSession,
+    ) {
         match session.download_file(file_id).await {
             Ok(file) => {
-                let texture = gdk::Texture::from_filename(file.local.path).unwrap();
-                self.imp().avatar.set_custom_image(Some(&texture));
+                if self.imp().load_generation.get() != generation {
+                    return;
+                }
+                match gdk::Texture::from_filename(&file.local.path) {
+                    Ok(texture) => self.imp().avatar.set_custom_image(Some(&texture)),
+                    Err(e) => {
+                        log::warn!(
+                            "Failed to load downloaded avatar '{}': {e:?}",
+                            file.local.path
+                        );
+                    }
+                }
             }
             Err(e) => {
                 log::warn!("Failed to download an avatar: {e:?}");

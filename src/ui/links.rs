@@ -794,6 +794,23 @@ fn open_message_draft(
         .vexpand(true)
         .child(&clamp)
         .build();
+    let main_chat_list = session.main_chat_list();
+    scrolled.connect_edge_reached(clone!(
+        #[weak]
+        main_chat_list,
+        move |_, edge| {
+            if edge == gtk::PositionType::Bottom
+                && !main_chat_list.is_fully_loaded()
+                && !main_chat_list.is_loading()
+            {
+                utils::spawn(async move {
+                    let _ = main_chat_list
+                        .load_more(model::ChatList::PAGE_LOAD_LIMIT)
+                        .await;
+                });
+            }
+        }
+    ));
 
     toolbar.set_content(Some(&scrolled));
     dialog.set_child(Some(&toolbar));

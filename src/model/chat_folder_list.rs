@@ -151,8 +151,6 @@ impl ChatFolderList {
 
                 self.items_changed(position, 0, 1);
 
-                chat_list.fetch();
-
                 chat_list
             })
     }
@@ -197,8 +195,6 @@ impl ChatFolderList {
                 drop(list);
 
                 self.delegate_items_changed(position, 0, 1);
-
-                chat_list.fetch();
 
                 chat_list
             }

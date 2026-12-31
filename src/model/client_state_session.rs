@@ -284,8 +284,26 @@ impl ClientStateSession {
     }
 
     pub(crate) fn fetch_chats(&self) {
-        self.archive_chat_list().fetch();
-        self.main_chat_list().fetch();
+        utils::spawn(clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                // Load only the initial page of the main chat list so startup
+                // doesn't fire an unbounded burst of loadChats requests.
+                let _ = obj
+                    .main_chat_list()
+                    .load_more(model::ChatList::INITIAL_LOAD_LIMIT)
+                    .await;
+
+                // Probe the archive list with a single chat to decide whether
+                // to show the Archive header button without eagerly loading
+                // every archived chat.
+                let archive = obj.archive_chat_list();
+                if archive.len() == 0 && !archive.is_fully_loaded() {
+                    let _ = archive.load_more(1).await;
+                }
+            }
+        ));
     }
 
     /// Fetches the contacts of the user.

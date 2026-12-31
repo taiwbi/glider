@@ -186,6 +186,9 @@ impl Avatar {
             } else {
                 unreachable!("Unexpected item type: {:?}", item);
             }
+        } else {
+            self.set_is_online(false);
+            imp.avatar.set_item(None);
         }
 
         imp.item.replace(item);

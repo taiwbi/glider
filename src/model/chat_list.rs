@@ -44,6 +44,11 @@ mod imp {
     pub(crate) struct ChatList {
         // order -> item
         pub(super) list: RefCell<BTreeMap<i64, model::ChatListItem>>,
+        pub(super) is_fully_loaded: Cell<bool>,
+        pub(super) last_load_failed: Cell<bool>,
+        pub(super) last_load_added_items: Cell<bool>,
+        #[property(get)]
+        pub(super) is_loading: Cell<bool>,
         #[property(get, set, construct_only)]
         pub(super) session: glib::WeakRef<model::ClientStateSession>,
         #[property(get, set, construct_only)]
@@ -123,6 +128,9 @@ glib::wrapper! {
 }
 
 impl ChatList {
+    pub(crate) const INITIAL_LOAD_LIMIT: i32 = 30;
+    pub(crate) const PAGE_LOAD_LIMIT: i32 = 30;
+
     pub(crate) fn new(
         session: &model::ClientStateSession,
         list_type: tdlib::enums::ChatList,
@@ -141,28 +149,72 @@ impl ChatList {
         self.session().unwrap()
     }
 
-    pub(crate) fn fetch(&self) {
-        utils::spawn(clone!(
-            #[weak(rename_to = obj)]
-            self,
-            async move {
-                let result = tdlib::functions::load_chats(
-                    Some(obj.list_type().0),
-                    20,
-                    obj.session_().client_().id(),
-                )
-                .await;
+    pub(crate) fn is_fully_loaded(&self) -> bool {
+        self.imp().is_fully_loaded.get()
+    }
 
-                if let Err(err) = result {
-                    // Error 404 means that all chats have been loaded
-                    if err.code != 404 {
-                        log::error!("Received an error for LoadChats: {}", err.code);
-                    }
-                } else {
-                    obj.fetch();
-                }
+    pub(crate) fn last_load_failed(&self) -> bool {
+        self.imp().last_load_failed.get()
+    }
+
+    pub(crate) fn last_load_added_items(&self) -> bool {
+        self.imp().last_load_added_items.get()
+    }
+
+    /// Loads at most one page of chats from TDLib for this chat list.
+    ///
+    /// Returns `Ok(true)` if TDLib loaded a batch and more chats may still exist,
+    /// `Ok(false)` if this list is already loading or fully loaded (404), or
+    /// `Err` if TDLib returned another error.
+    pub(crate) async fn load_more(&self, limit: i32) -> Result<bool, tdlib::types::Error> {
+        let imp = self.imp();
+        if imp.is_fully_loaded.get() || imp.is_loading.get() {
+            return Ok(false);
+        }
+
+        let Some(session) = self.session() else {
+            return Ok(false);
+        };
+        let client_id = session.client_().id();
+        let len_before = self.len();
+
+        imp.is_loading.set(true);
+        self.notify_is_loading();
+
+        let result =
+            tdlib::functions::load_chats(Some(self.list_type().0), limit, client_id).await;
+
+        let added = self.len() > len_before;
+        imp.last_load_added_items.set(added);
+
+        match result {
+            Ok(()) => {
+                imp.last_load_failed.set(false);
+                imp.is_loading.set(false);
+                self.notify_is_loading();
+                Ok(true)
             }
-        ));
+            Err(err) if err.code == 404 => {
+                // Error 404 means that all chats have been loaded
+                imp.last_load_failed.set(false);
+                imp.is_fully_loaded.set(true);
+                imp.is_loading.set(false);
+                self.notify_is_loading();
+                Ok(false)
+            }
+            Err(err) => {
+                imp.last_load_failed.set(true);
+                imp.is_loading.set(false);
+                self.notify_is_loading();
+                log::error!(
+                    "Received an error for LoadChats ({:?}): {} {}",
+                    self.list_type().0,
+                    err.code,
+                    err.message
+                );
+                Err(err)
+            }
+        }
     }
 
     pub(crate) fn update_chat_position(
@@ -184,13 +236,28 @@ impl ChatList {
                     item.update(position);
 
                     self.insert_item(imp.list.borrow_mut(), item, position.order);
+                } else if matches!(self.list_type().0, tdlib::enums::ChatList::Archive)
+                    && self.len() == 0
+                    && !self.is_fully_loaded()
+                    && !self.is_loading()
+                {
+                    // Probe for another archived chat so the Archive button stays
+                    // visible if only the top probed chat was unarchived.
+                    utils::spawn(clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        async move {
+                            let _ = obj.load_more(1).await;
+                        }
+                    ));
                 }
             }
-            None => self.insert_item(
+            None if position.order != 0 => self.insert_item(
                 list,
                 model::ChatListItem::new(chat, position),
                 position.order,
             ),
+            None => {}
         }
     }
 
