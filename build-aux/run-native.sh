@@ -156,13 +156,13 @@ fi
 
 # 2. Ensure blueprint-compiler is available
 if ! command -v blueprint-compiler >/dev/null 2>&1 && [[ ! -x "$PREFIX/bin/blueprint-compiler" ]]; then
-  echo "==> [1/5] Building blueprint-compiler v0.20.4 locally"
+  echo "==> [1/5] Building blueprint-compiler v0.22.2 locally"
   if ! python3 -c 'import gi' >/dev/null 2>&1; then
     echo "Error: python3-gobject (gi) is required to run blueprint-compiler." >&2
     exit 1
   fi
-  BP_URL="https://gitlab.gnome.org/GNOME/blueprint-compiler/-/archive/v0.20.4/blueprint-compiler-v0.20.4.tar.gz"
-  BP_SHA256="6f0f72fbce0919045047f30b56590e71cd82c66b890c37fe765a40494fd34feb"
+  BP_URL="https://gitlab.gnome.org/GNOME/blueprint-compiler/-/archive/v0.22.2/blueprint-compiler-v0.22.2.tar.gz"
+  BP_SHA256="ba4dddeb22a1929ed5987e74cb69c592e22bc74f0c04cfdb9028b907cf688af6"
   curl -fsSL "$BP_URL" -o "$WORK_DIR/blueprint-compiler.tar.gz"
   echo "$BP_SHA256  $WORK_DIR/blueprint-compiler.tar.gz" | sha256sum -c -
   rm -rf "$WORK_DIR/bp-src" "$WORK_DIR/bp-build"
@@ -251,8 +251,8 @@ if ! compgen -G "$LIBDIR/libgtk-4.so.1*" >/dev/null; then
   echo "System GTK4 version: $GTK_VER"
   rm -rf "$WORK_DIR/gtk" "$WORK_DIR/gtk-build"
   if ! git clone --depth 1 --branch "$GTK_VER" https://gitlab.gnome.org/GNOME/gtk.git "$WORK_DIR/gtk"; then
-    echo "Tag $GTK_VER not found, falling back to 4.22.4"
-    git clone --depth 1 --branch 4.22.4 https://gitlab.gnome.org/GNOME/gtk.git "$WORK_DIR/gtk"
+    echo "Tag $GTK_VER not found, falling back to 4.24.2"
+    git clone --depth 1 --branch 4.24.2 https://gitlab.gnome.org/GNOME/gtk.git "$WORK_DIR/gtk"
   fi
   patch -d "$WORK_DIR/gtk" -p1 < "$SOURCE_DIR/build-aux/gtk-reversed-list.patch"
   patch -d "$WORK_DIR/gtk" -p1 < "$SOURCE_DIR/build-aux/gtk-text-view-keyboard-lifetime.patch"

@@ -72,8 +72,8 @@ test (
   ],
   env: [
     'CARGO_HOME=@0@'.format(cargo_home),
-    'PATH=/app/bin:/usr/bin:/usr/lib/sdk/llvm20/bin:/usr/lib/sdk/rust-stable/bin',
-    'LIBCLANG_PATH=/usr/lib/sdk/llvm20/lib',
+    'PATH=/app/bin:/usr/bin:/usr/lib/sdk/llvm22/bin:/usr/lib/sdk/rust-stable/bin',
+    'LIBCLANG_PATH=/usr/lib/sdk/llvm22/lib',
   ],
   timeout: 300, # Give cargo more time
 )

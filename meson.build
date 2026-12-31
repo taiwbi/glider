@@ -11,10 +11,10 @@ gnome = import('gnome')
 base_id = 'ir.taiwbi.Glider'
 bin_name = 'glider-tg'
 
-dependency('glib-2.0', version: '>= 2.86')
-dependency('gio-2.0', version: '>= 2.86')
+dependency('glib-2.0', version: '>= 2.88')
+dependency('gio-2.0', version: '>= 2.88')
 dependency('fontconfig', version: '>= 2.12.5')
-dependency('gtk4', version: '>= 4.20')
+dependency('gtk4', version: '>= 4.22')
 dependency('libadwaita-1', version: '>= 1.9')
 dependency('shumate-1.0', version: '>= 1')
 dependency('tdjson', version: '== 1.8.72')

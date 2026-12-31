@@ -9,15 +9,15 @@ name = "glider-tg"
 path = "src/main.rs"
 
 [dependencies]
-adw = { version = "0.8", package = "libadwaita", features = ["v1_9"] }
+adw = { version = "0.9", package = "libadwaita", features = ["v1_9"] }
 anyhow = "1"
 async-channel = "2"
 ellipse = "0.2"
 emojis = "0.7"
 futures = { version = "0.3", default-features = false }
 gettext-rs = { version = "0.7", features = ["gettext-system"] }
-gst = { version = "0.24", package = "gstreamer" }
-gtk = { version = "0.10", package = "gtk4", features = ["gnome_49", "blueprint"] }
+gst = { version = "0.25", package = "gstreamer" }
+gtk = { version = "0.11", package = "gtk4", features = ["gnome_50", "blueprint"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 indexmap = "2"
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }
@@ -28,7 +28,7 @@ pretty_env_logger = "0.5"
 qrcode-generator = { version = "4", default-features = false }
 regex = "1"
 rlt = { package = "gtk-rlottie", path = "vendor/gtk-rlottie" }
-shumate = { version = "0.7", package = "libshumate" }
+shumate = { version = "0.8", package = "libshumate" }
 tdlib = { package = "tdlib-rs", git = "https://github.com/taiwbi/tdlib-rs", tag = "v1.5.0", default-features = false, features = ["pkg-config"] }
 temp-dir = "0.1"
 thiserror = "1"

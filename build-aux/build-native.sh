@@ -64,8 +64,8 @@ GTK_VER="$(pkg-config --modversion gtk4)"
 echo "System GTK4 version: $GTK_VER"
 rm -rf "$WORK_DIR/gtk" "$WORK_DIR/gtk-build"
 if ! git clone --depth 1 --branch "$GTK_VER" https://gitlab.gnome.org/GNOME/gtk.git "$WORK_DIR/gtk"; then
-  echo "Tag $GTK_VER not found, falling back to 4.22.4"
-  git clone --depth 1 --branch 4.22.4 https://gitlab.gnome.org/GNOME/gtk.git "$WORK_DIR/gtk"
+  echo "Tag $GTK_VER not found, falling back to 4.24.2"
+  git clone --depth 1 --branch 4.24.2 https://gitlab.gnome.org/GNOME/gtk.git "$WORK_DIR/gtk"
 fi
 patch -d "$WORK_DIR/gtk" -p1 < "$SOURCE_DIR/build-aux/gtk-reversed-list.patch"
 patch -d "$WORK_DIR/gtk" -p1 < "$SOURCE_DIR/build-aux/gtk-text-view-keyboard-lifetime.patch"

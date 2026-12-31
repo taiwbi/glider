@@ -96,7 +96,7 @@ For a Git checkout, populate the ignored dependency directory before starting a 
 build-aux/dist-vendor.sh "$PWD" "$PWD"
 ```
 
-The Flatpak manifests use GNOME 50 and build the patched GTK dependency.
+The Flatpak manifests use GNOME 51 and build the patched GTK dependency.
 
 ### Gnome Builder
 
@@ -110,12 +110,12 @@ The following packages are required to build Glider:
 
 - meson
 - cargo
-- GLib/GIO >= 2.86
-- GTK >= 4.20 (the Flatpak manifests build GTK 4.22.4 with `build-aux/gtk-reversed-list.patch`)
+- GLib/GIO >= 2.88
+- GTK >= 4.22 (the Flatpak manifests build GTK 4.24.2 with `build-aux/gtk-reversed-list.patch` and `build-aux/gtk-text-view-keyboard-lifetime.patch`)
 - libadwaita >= 1.9
 - libshumate >= 1.0.0
 - Fontconfig >= 2.12.5
-- Blueprint compiler (the Flatpak manifests use 0.20.4)
+- Blueprint compiler (the Flatpak manifests use 0.22.2)
 - [TDLib 1.8.72](https://github.com/tdlib/td/commit/efc8bd090f5e26358dab9019714202c79ce5723e)
 - [Telegram API Credentials](https://my.telegram.org/) (optional, but recommended)
 

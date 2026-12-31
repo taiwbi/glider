@@ -1,11 +1,11 @@
 {
     "id": "ir.taiwbi.Glider.Devel",
     "runtime": "org.gnome.Platform",
-    "runtime-version": "50",
+    "runtime-version": "51",
     "sdk": "org.gnome.Sdk",
     "sdk-extensions": [
         "org.freedesktop.Sdk.Extension.rust-stable",
-        "org.freedesktop.Sdk.Extension.llvm20"
+        "org.freedesktop.Sdk.Extension.llvm22"
     ],
     "command": "glider-tg",
     "finish-args": [
@@ -20,10 +20,10 @@
         "--env=RUST_BACKTRACE=1"
     ],
     "build-options": {
-        "append-path": "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin:/app/bin",
+        "append-path": "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm22/bin:/app/bin",
         "env": {
             "CARGO_REGISTRIES_CRATES_IO_PROTOCOL": "sparse",
-            "LIBCLANG_PATH": "/usr/lib/sdk/llvm20/lib"
+            "LIBCLANG_PATH": "/usr/lib/sdk/llvm22/lib"
         },
         "build-args": [
             "--share=network"
@@ -57,8 +57,8 @@
             "sources": [
                 {
                     "type": "archive",
-                    "url": "https://gitlab.gnome.org/GNOME/blueprint-compiler/-/archive/v0.20.4/blueprint-compiler-v0.20.4.tar.gz",
-                    "sha256": "6f0f72fbce0919045047f30b56590e71cd82c66b890c37fe765a40494fd34feb"
+                    "url": "https://gitlab.gnome.org/GNOME/blueprint-compiler/-/archive/v0.22.2/blueprint-compiler-v0.22.2.tar.gz",
+                    "sha256": "ba4dddeb22a1929ed5987e74cb69c592e22bc74f0c04cfdb9028b907cf688af6"
                 }
             ]
         },
@@ -77,7 +77,7 @@
                 {
                     "type": "git",
                     "url": "https://gitlab.gnome.org/GNOME/gtk.git",
-                    "tag": "4.22.4"
+                    "tag": "4.24.2"
                 },
                 {
                     "type": "patch",
@@ -156,7 +156,7 @@
                 {
                     "type": "git",
                     "url": "https://gitlab.gnome.org/GNOME/libshumate/",
-                    "tag": "1.4.1"
+                    "tag": "1.7.1"
                 }
             ]
         },
