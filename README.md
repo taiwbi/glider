@@ -10,9 +10,6 @@
   <a href="https://github.com/taiwbi/glider/actions/workflows/ci.yml">
     <img src="https://github.com/taiwbi/glider/actions/workflows/ci.yml/badge.svg" alt="CI status"/>
   </a>
-  <a href="https://repology.org/project/paper-plane/versions">
-    <img src="https://repology.org/badge/tiny-repos/paper-plane.svg" alt="Packaging status">
-  </a>
   <a href="https://t.me/glider_client">
     <img src="https://img.shields.io/static/v1?label=Chat&message=@glider_client&color=blue&logo=telegram" alt="Telegram group">
   </a>
@@ -24,13 +21,10 @@
   <img width=600 src="data/resources/screenshots/screenshot1.png" alt="Screenshot"/>
 </p>
 
-Glider is a fork of Paper Plane, an alternative Telegram client.
+Glider is a fork of [Paper Plane](https://github.com/paper-plane-developers/paper-plane), an alternative Telegram client.
 It uses libadwaita for its user interface and strives to meet the design principles of the GNOME desktop.
 
-**Glider 0.3.0** is the revived fork of Paper Plane, following Paper Plane's last beta in November 2023.
-It is actively developed and continues to add new Telegram features.
-
-Features include:
+Features include, more are being added with each release:
 
 - Multiple accounts, chat folders, archives and search.
 - Text, photos, videos, albums, files, emoji, stickers and GIFs.
@@ -45,58 +39,45 @@ Features include:
 
 ### Glider Releases
 
-Download the package for your distribution from the [Glider releases](https://github.com/taiwbi/glider/releases) page (along with `SHA256SUMS` to verify integrity):
+Download the package for your distribution from the [Glider releases](https://github.com/taiwbi/glider/releases) page:
 
 ```shell
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
 - **Flatpak (Universal Linux)**:
-  ```shell
-  flatpak install --user ./glider-0.3.0-x86_64.flatpak
-  flatpak run ir.taiwbi.Glider
-  ```
+    ```shell
+    flatpak install --user ./glider-0.3.0-x86_64.flatpak
+    flatpak run ir.taiwbi.Glider
+    ```
 - **Ubuntu (`.deb`)**:
-  ```shell
-  sudo apt install ./glider_0.3.0_amd64.deb
-  ```
+    ```shell
+    sudo apt install ./glider_0.3.0_amd64.deb
+    ```
 - **Fedora (`.rpm`)**:
-  ```shell
-  sudo dnf install ./glider-0.3.0-1.*.x86_64.rpm
-  ```
+    ```shell
+    sudo dnf install ./glider-0.3.0-1.*.x86_64.rpm
+    ```
 - **Arch Linux (`.pkg.tar.zst`)**:
-  ```shell
-  sudo pacman -U ./glider-0.3.0-1-x86_64.pkg.tar.zst
-  ```
-
-The application ID is `ir.taiwbi.Glider`.
-Starting after `0.3.0`, the `.deb`, `.rpm`, and Arch packages and the installed binary are named `glider-tg` (replacing older `glider` packages on upgrade).
-See [Telegram API Credentials](#telegram-api-credentials) before signing in.
+    ```shell
+    sudo pacman -U ./glider-0.3.0-1-x86_64.pkg.tar.zst
+    ```
 
 ### Development builds
 
-Successful runs on [Glider CI](https://github.com/taiwbi/glider/actions/workflows/ci.yml) provide a `glider-x86_64` artifact.
-Unzip it and install `glider-x86_64.flatpak` with `flatpak install --user`.
-Main-branch builds use `ir.taiwbi.Glider.Devel` and have separate account data; tagged builds use the release application ID (`ir.taiwbi.Glider`).
+Successful runs on [Glider CI](https://github.com/taiwbi/glider/actions/workflows/ci.yml) provide built package artifacts for all the four package formats. Download and install them the same way as the release packages above. Keep in mind the development builds use Telegram's test application ID and hash, not Glider's!
 
 ## Telegram API Credentials
 
-Telegram requires custom clients to provide an API ID and hash. Packagers should obtain credentials at [my.telegram.org](https://my.telegram.org/) and set the `tg_api_id` and `tg_api_hash` Meson options. Local builds and pull-request CI use Telegram's public test credentials by default. Using unofficial clients or shared test credentials may lead to account restrictions. For personal builds, use your own credentials as shown below.
-
-For GitHub push and tagged-release builds, configure the repository's Actions secrets named `TELEGRAM_API_ID` and `TELEGRAM_API_HASH` under **Settings → Secrets and variables → Actions**. Both are required for push builds. CI injects them into the selected Flatpak manifest only during the build and disables build caching for those runs. Pull-request builds never receive these secrets. Do not commit personal credentials to either manifest.
-
-The credentials are compiled into the desktop app, so a distributed package cannot keep them confidential. GitHub Secrets keep them out of the tracked source and mask their values in CI logs; they do not make credentials embedded in a package inaccessible.
+Telegram requires custom clients to provide an API ID and hash. Packagers should obtain credentials at [my.telegram.org](https://my.telegram.org/) and set the `tg_api_id` and `tg_api_hash` Meson options. Local builds and pull-request CI use Telegram's public test credentials by default. Using unofficial clients or shared test credentials may lead to account restrictions.
 
 ## Build Instructions
 
-Release source archives include the Cargo dependencies needed for offline builds.
-For a Git checkout, populate the ignored dependency directory before starting a sandboxed build:
+Release source archives include the Cargo dependencies needed for offline builds. For a Git checkout, populate the ignored dependency directory before starting a sandboxed build:
 
 ```shell
 build-aux/dist-vendor.sh "$PWD" "$PWD"
 ```
-
-The Flatpak manifests use GNOME 51 and build the patched GTK dependency.
 
 ### Gnome Builder
 
@@ -111,12 +92,12 @@ The following packages are required to build Glider:
 - meson
 - cargo
 - GLib/GIO >= 2.88
-- GTK >= 4.22 (the Flatpak manifests build GTK 4.24.2 with `build-aux/gtk-reversed-list.patch` and `build-aux/gtk-text-view-keyboard-lifetime.patch`)
+- GTK >= 4.22
 - libadwaita >= 1.9
 - libshumate >= 1.0.0
 - Fontconfig >= 2.12.5
-- Blueprint compiler (the Flatpak manifests use 0.22.2)
-- [TDLib 1.8.72](https://github.com/tdlib/td/commit/efc8bd090f5e26358dab9019714202c79ce5723e)
+- Blueprint compiler
+- [tdlib-rs v1.5.0](https://github.com/taiwbi/tdlib-rs/tree/v1.5.0) (TDLib 1.8.72)
 - [Telegram API Credentials](https://my.telegram.org/) (optional, but recommended)
 
 Additionally, Glider requires the following GStreamer plugins installed in your system to correctly show all media files:
@@ -126,20 +107,38 @@ Additionally, Glider requires the following GStreamer plugins installed in your 
 
 #### Instructions
 
+The easiest way to build and run Glider natively is with the repository's helper script:
+
 ```shell
-meson setup _build -Dtg_api_id=ID -Dtg_api_hash=HASH
-ninja -C _build
-sudo ninja -C _build install
+./build-aux/run-native.sh
 ```
+
+It automatically prepares vendored Cargo crates, `blueprint-compiler`, prebuilt TDLib 1.8.72, `rlottie`, and the patched GTK4 under `build/native/`, then compiles and launches Glider.
+
+Common options:
+
+```shell
+# Build and run the debug/development profile (ir.taiwbi.Glider.Devel)
+./build-aux/run-native.sh --dev
+
+# Build only without launching
+./build-aux/run-native.sh --no-run
+
+# Supply your own Telegram API credentials
+TG_API_ID=ID TG_API_HASH=HASH ./build-aux/run-native.sh
+```
+
+Run `./build-aux/run-native.sh --help` for the full list of options. For staged builds (e.g. packaging), you can use `./build-aux/build-native.sh <source_dir> <work_dir> <stage_dir>`.
 
 ## Contribution
 
-Any type of participation is encouraged. If you want to translate, you can refer to [our weblate project](https://hosted.weblate.org/engage/paper-plane). But also design and art contributions are welcome. For this [our design repository](https://github.com/paper-plane-developers/paper-plane-designs) is the first place to go.
+The best contribution you can make is reporting accurate and detailed issues, including steps to reproduce, expected vs. actual behavior, and any relevant logs or screenshots.
 
-If you want to contribute code, please keep your commits in the style of [conventional commits](https://www.conventionalcommits.org/en/v1.0.0). The only difference we make is that we capitalize the actual description after the colon ":" at the beginning of the sentence.
-
+Please note that pull requests aren't accepted at this time, as I want to keep changes closely reviewed to help prevent security issues. Thank you for understanding!
 
 ## Acknowledgment
+
+Thank you to the [Paper Plane](https://github.com/paper-plane-developers/paper-plane) developers for everything they have done and for starting and building this project.
 
 The general code architecture was heavily inspired by [Fractal](https://gitlab.gnome.org/GNOME/fractal).
 
