@@ -21,7 +21,7 @@ APP_ARGS=()
 
 usage() {
   cat <<'EOF'
-Usage: build-aux/run-native.sh [options] [-- <glider args>]
+Usage: build-aux/run-native.sh [options] [-- <glider-tg args>]
 
 Compiles and runs Glider natively (no Flatpak) into build/native/prefix.
 
@@ -102,7 +102,7 @@ else
 fi
 
 BUILD_DIR="$WORK_DIR/glider-build-$PROFILE"
-BIN_PATH="$PREFIX/bin/glider"
+BIN_PATH="$PREFIX/bin/glider-tg"
 
 run_binary() {
   if [[ ! -x "$BIN_PATH" ]]; then

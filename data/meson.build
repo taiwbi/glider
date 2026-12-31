@@ -3,6 +3,7 @@ subdir('resources')
 subdir('fonts')
 # Desktop file
 desktop_conf = configuration_data()
+desktop_conf.set('bin-name', bin_name)
 desktop_conf.set('icon', application_id)
 desktop_file = i18n.merge_file(
   type: 'desktop',
@@ -31,6 +32,7 @@ endif
 # D-Bus service file
 service_conf = configuration_data()
 service_conf.set('app-id', application_id)
+service_conf.set('bin-name', bin_name)
 service_conf.set('bindir', bindir)
 configure_file(
   input: '@0@.service.in'.format(base_id),

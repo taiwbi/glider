@@ -142,7 +142,7 @@ jobs:
 
           mkdir -p "$STAGE/DEBIAN"
           cat > "$STAGE/DEBIAN/control" <<EOF
-          Package: glider
+          Package: glider-tg
           Version: ${VERSION}
           Architecture: amd64
           Section: net
@@ -150,6 +150,8 @@ jobs:
           Maintainer: Mahdi Tayebi <taiwbii@proton.me>
           Homepage: https://github.com/taiwbi/glider
           Depends: libglib2.0-0t64 | libglib2.0-0, libgtk-4-1, libadwaita-1-0, libshumate-1.0-1, libfontconfig1, libgstreamer1.0-0, gstreamer1.0-plugins-good, gstreamer1.0-libav, libssl3t64 | libssl3, zlib1g
+          Replaces: glider (<< 0.3.1~)
+          Conflicts: glider (<< 0.3.1~)
           Description: Modern Telegram client for Linux using GTK4 and LibAdwaita
            Glider is an alternative Telegram client built with Rust, GTK4, and
            LibAdwaita, designed to integrate cleanly with the GNOME desktop.
@@ -166,10 +168,10 @@ jobs:
           chmod 0755 "$STAGE/DEBIAN/postinst" "$STAGE/DEBIAN/postrm"
 
           mkdir -p dist-deb
-          dpkg-deb --build --root-owner-group "$STAGE" "dist-deb/glider_${VERSION}_amd64.deb"
+          dpkg-deb --build --root-owner-group "$STAGE" "dist-deb/glider-tg_${VERSION}_amd64.deb"
       - uses: actions/upload-artifact@v7
         with:
-          name: glider-deb-amd64
+          name: glider-tg-deb-amd64
           path: dist-deb/*.deb
 
   rpm:
@@ -209,18 +211,19 @@ jobs:
 
           RPMTOP="/tmp/rpmbuild"
           mkdir -p "$RPMTOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          cat > "$RPMTOP/SPECS/glider.spec" <<EOF
+          cat > "$RPMTOP/SPECS/glider-tg.spec" <<EOF
           %define _build_id_links none
           %define debug_package %{nil}
           %global __provides_exclude_from ^/usr/lib/glider/.*$
           %global __requires_exclude ^(libtdjson|librlottie|libgtk-4)\\.so.*$
 
-          Name:           glider
+          Name:           glider-tg
           Version:        ${VERSION}
           Release:        1%{?dist}
           Summary:        Modern Telegram client for Linux using GTK4 and LibAdwaita
           License:        GPL-3.0-or-later
           URL:            https://github.com/taiwbi/glider
+          Obsoletes:      glider < 0.3.1~
           Requires:       glib2 >= 2.86
           Requires:       gtk4 >= 4.20
           Requires:       libadwaita >= 1.9
@@ -240,7 +243,7 @@ jobs:
           cp -a ${STAGE}/* %{buildroot}/
 
           %files
-          /usr/bin/glider
+          /usr/bin/glider-tg
           /usr/lib/glider
           /usr/share/applications/*
           /usr/share/dbus-1/services/*
@@ -261,12 +264,12 @@ jobs:
           update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || :
           EOF
 
-          rpmbuild --define "_topdir $RPMTOP" -bb "$RPMTOP/SPECS/glider.spec"
+          rpmbuild --define "_topdir $RPMTOP" -bb "$RPMTOP/SPECS/glider-tg.spec"
           mkdir -p dist-rpm
           cp "$RPMTOP"/RPMS/x86_64/*.rpm dist-rpm/
       - uses: actions/upload-artifact@v7
         with:
-          name: glider-rpm-x86_64
+          name: glider-tg-rpm-x86_64
           path: dist-rpm/*.rpm
 
   arch:
@@ -304,7 +307,7 @@ jobs:
           PKGWORK="/tmp/arch-pkg"
           mkdir -p "$PKGWORK"
           cat > "$PKGWORK/PKGBUILD" <<EOF
-          pkgname=glider
+          pkgname=glider-tg
           pkgver=${VERSION}
           pkgrel=1
           pkgdesc="Modern Telegram client for Linux using GTK4 and LibAdwaita"
@@ -312,6 +315,7 @@ jobs:
           url="https://github.com/taiwbi/glider"
           license=('GPL-3.0-or-later')
           depends=('glib2' 'gtk4' 'libadwaita' 'libshumate' 'fontconfig' 'gstreamer' 'gst-plugins-good' 'gst-libav' 'openssl' 'zlib')
+          conflicts=('glider<0.3.1')
           options=('!strip' '!debug')
 
           package() {
@@ -324,7 +328,7 @@ jobs:
           cp "$PKGWORK"/*.pkg.tar.zst dist-arch/
       - uses: actions/upload-artifact@v7
         with:
-          name: glider-arch-x86_64
+          name: glider-tg-arch-x86_64
           path: dist-arch/*.pkg.tar.zst
 
   release:
@@ -371,17 +375,17 @@ jobs:
       - name: Download Debian/Ubuntu package
         uses: actions/download-artifact@v8
         with:
-          name: glider-deb-amd64
+          name: glider-tg-deb-amd64
           path: release-assets
       - name: Download Fedora package
         uses: actions/download-artifact@v8
         with:
-          name: glider-rpm-x86_64
+          name: glider-tg-rpm-x86_64
           path: release-assets
       - name: Download Arch Linux package
         uses: actions/download-artifact@v8
         with:
-          name: glider-arch-x86_64
+          name: glider-tg-arch-x86_64
           path: release-assets
       - name: Rename Flatpak and generate checksums
         env:

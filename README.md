@@ -70,6 +70,7 @@ sha256sum --ignore-missing -c SHA256SUMS
   ```
 
 The application ID is `ir.taiwbi.Glider`.
+Starting after `0.3.0`, the `.deb`, `.rpm`, and Arch packages and the installed binary are named `glider-tg` (replacing older `glider` packages on upgrade).
 See [Telegram API Credentials](#telegram-api-credentials) before signing in.
 
 ### Development builds

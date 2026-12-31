@@ -7,7 +7,7 @@
     "org.freedesktop.Sdk.Extension.rust-stable",
     "org.freedesktop.Sdk.Extension.llvm20"
   ],
-  "command": "glider",
+  "command": "glider-tg",
   "finish-args": [
     "--socket=fallback-x11",
     "--socket=wayland",

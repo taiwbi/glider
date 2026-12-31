@@ -4,6 +4,10 @@ version = "0.3.0"
 authors = ["Marco Melorio <marco.melorio@protonmail.com>", "Marcus Behrendt <marcus.behrendt.86@gmail.com>"]
 edition = "2021"
 
+[[bin]]
+name = "glider-tg"
+path = "src/main.rs"
+
 [dependencies]
 adw = { version = "0.8", package = "libadwaita", features = ["v1_9"] }
 anyhow = "1"
