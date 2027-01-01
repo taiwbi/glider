@@ -47,6 +47,22 @@
   <url type="translate">https://hosted.weblate.org/engage/paper-plane</url>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.4.0" date="2027-01-01">
+      <description translatable="no">
+        <p>Glider 0.4.0 brings polls and quizzes, rich message rendering, proxy management, a tg:// scheme handler, optional background mode with a tray icon, a software video player, and upgrades to GNOME 51 and TDLib 1.8.72. The native binary and .deb, .rpm, and Arch Linux packages have been renamed from glider to glider-tg.</p>
+        <ul>
+          <li>View and vote in Telegram polls and quizzes with live results, countdown timers, and explanations.</li>
+          <li>Added rich message rendering, a proxy management dialog for SOCKS5 and MTProto proxies, and x-scheme-handler/tg deep link handling.</li>
+          <li>Redesigned the Share to Chat dialog, added a Ctrl+0 Saved Messages shortcut, and opened chats, topics, and direct message topics at the first unread message.</li>
+          <li>Added an optional Run in Background preference using the Background portal with a StatusNotifierItem tray icon.</li>
+          <li>Rendered sponsored messages with media, sponsor avatars, action buttons, info dialogs, and reporting with toast feedback.</li>
+          <li>Replaced gtk::MediaFile with SoftwareVideoPlayer across videos, GIFs, stickers, and WebM previews, and improved stability and responsiveness.</li>
+          <li>Switched to paginated chat loading and lazy pinned message fetching, and improved notification handling and sidebar selection sync.</li>
+          <li>Consolidated dark and high-contrast styles into style.css using media queries.</li>
+          <li>Upgraded to GNOME 51, GTK 4.24 bindings, TDLib 1.8.72, and taiwbi/tdlib-rs v1.5.0, and renamed the native binary and Linux packages to glider-tg.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-12-22">
       <description translatable="no">
         <p>Glider 0.3.0 is the first full release of Glider, featuring a modern GNOME 50 and LibAdwaita interface, extensive new Telegram capabilities, and native Linux packages for Flatpak, Ubuntu, Fedora, and Arch Linux.</p>

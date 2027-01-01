@@ -47,20 +47,20 @@ sha256sum --ignore-missing -c SHA256SUMS
 
 - **Flatpak (Universal Linux)**:
     ```shell
-    flatpak install --user ./glider-0.3.0-x86_64.flatpak
+    flatpak install --user ./glider-0.4.0-x86_64.flatpak
     flatpak run ir.taiwbi.Glider
     ```
 - **Ubuntu (`.deb`)**:
     ```shell
-    sudo apt install ./glider_0.3.0_amd64.deb
+    sudo apt install ./glider-tg_0.4.0_amd64.deb
     ```
 - **Fedora (`.rpm`)**:
     ```shell
-    sudo dnf install ./glider-0.3.0-1.*.x86_64.rpm
+    sudo dnf install ./glider-tg-0.4.0-1.*.x86_64.rpm
     ```
 - **Arch Linux (`.pkg.tar.zst`)**:
     ```shell
-    sudo pacman -U ./glider-0.3.0-1-x86_64.pkg.tar.zst
+    sudo pacman -U ./glider-tg-0.4.0-1-x86_64.pkg.tar.zst
     ```
 
 ### Development builds
